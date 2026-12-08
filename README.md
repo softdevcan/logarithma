@@ -3,7 +3,7 @@
 > High-performance graph algorithms for Python — from classic Dijkstra to cutting-edge research.
 
 [![PyPI version](https://img.shields.io/pypi/v/logarithma.svg)](https://pypi.org/project/logarithma/)
-[![Python 3.8+](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 Logarithma is a Python library for graph algorithms built on [NetworkX](https://networkx.org/). It provides clean, well-tested implementations of shortest path and traversal algorithms, including the **Breaking the Sorting Barrier** SSSP algorithm (Duan et al., 2025) — the first Python implementation of an algorithm that surpasses Dijkstra's classical O(n log n) sorting barrier.
@@ -27,7 +27,7 @@ pip install "logarithma[fast]"
 python setup_ext.py build_ext --inplace
 ```
 
-**Requirements:** Python 3.8+, NumPy ≥ 1.20, NetworkX ≥ 2.6
+**Requirements:** Python 3.12+, NumPy ≥ 1.26, NetworkX ≥ 3.2
 
 ## Quick Start
 
@@ -47,8 +47,8 @@ distances = lg.dijkstra(G, 'A')
 
 # Shortest path to D
 result = lg.dijkstra_with_path(G, 'A', 'D')
-print(result['path'])    # ['A', 'C', 'D']
-print(result['distance']) # 10
+print(result['paths']['D'])      # ['A', 'C', 'D']
+print(result['distances']['D'])  # 10
 ```
 
 ## Algorithms
