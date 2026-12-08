@@ -1,0 +1,9 @@
+# PROTOTYPE — throwaway spike, not part of the logarithma package.
+[build-system]
+requires = ["maturin>=1.16,<2"]
+build-backend = "maturin"
+
+[project]
+name = "lg_spike"
+version = "0.0.0"
+requires-python = ">=3.10"

@@ -1,0 +1,19 @@
+# PROTOTYPE — throwaway spike, not part of the logarithma package.
+[package]
+name = "lg_spike"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "lg_spike"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.30", features = ["extension-module"] }
+numpy = "0.30"
+rayon = "1"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1

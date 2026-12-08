@@ -1,0 +1,6 @@
+# PROTOTYPE helper: forwards GNU dlltool calls from rustc to zig's llvm-dlltool (Windows, no MSVC).
+[package]
+name = "dlltool"
+version = "0.0.0"
+edition = "2021"
+publish = false
