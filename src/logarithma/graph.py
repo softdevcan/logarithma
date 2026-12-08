@@ -3,9 +3,11 @@ Compiled graph
 ==============
 
 :class:`Graph` is an immutable snapshot of a NetworkX graph in compressed
-sparse row (CSR) form, held by the Rust core.  Converting costs about as much
-as one NetworkX Dijkstra run; queries on the snapshot then skip the conversion.
-Build one when you run many queries on the same graph.
+sparse row (CSR) form, held by the Rust core.  Converting costs about a
+quarter of one NetworkX Dijkstra run (100k nodes / 400k edges: 0.11 s, see
+``tests/benchmarks/results/2026-12-08_graph_conversion.json``); queries on the
+snapshot then skip the conversion.  Build one when you run several queries on
+the same graph.
 """
 
 from __future__ import annotations
@@ -15,104 +17,23 @@ from typing import Any, Iterator, List, Optional, Tuple
 import networkx as nx
 
 from logarithma import _core
+from logarithma.algorithms.exceptions import UnsupportedInputError
 
 
-class Graph:
-    """Immutable CSR snapshot of a NetworkX graph for fast repeated queries.
+class NodeView:
+    """Read-only view of a :class:`Graph`'s nodes (like ``G.nodes`` in NetworkX).
 
-    Semantics follow NetworkX's weighted shortest-path functions:
-
-    * the weight of an edge is ``data.get(weight, 1)``;
-    * a multigraph's parallel edges collapse to their minimum weight;
-    * an undirected edge is stored as two arcs;
-    * neighbour order is ``G.adj`` order.
-
-    Mutating the source graph afterwards does not affect the snapshot.
-
-    Example:
-        >>> import networkx as nx
-        >>> import logarithma as lg
-        >>> G = nx.DiGraph()
-        >>> G.add_edge("a", "b", weight=2.5)
-        >>> g = lg.Graph.from_networkx(G)
-        >>> g.number_of_nodes(), g.number_of_arcs()
-        (2, 1)
-        >>> "a" in g
-        True
-
-    Raises:
-        InvalidWeightError: (from :meth:`from_networkx`) if an edge weight is NaN
-            or not a real number.
+    ``n in g.nodes`` is O(1); iteration yields nodes in snapshot order;
+    calling it (``g.nodes()``) returns the view itself.
     """
 
     __slots__ = ("_core",)
 
     def __init__(self, core: "_core.CsrGraph"):
-        if not isinstance(core, _core.CsrGraph):
-            raise TypeError("use Graph.from_networkx(G) to build a Graph")
         self._core = core
 
-    @classmethod
-    def from_networkx(cls, graph: nx.Graph, weight: str = "weight") -> "Graph":
-        """Snapshot ``graph`` (``Graph``, ``DiGraph``, ``MultiGraph``, ``MultiDiGraph`` or a view).
-
-        Args:
-            graph:  The NetworkX graph.
-            weight: Edge attribute holding the weight; missing attributes count as 1.
-
-        Raises:
-            InvalidWeightError: If an edge weight is NaN or not a real number.
-        """
-        return cls(_core.CsrGraph.from_networkx(graph, weight))
-
-    # -- structure --------------------------------------------------------
-
-    def number_of_nodes(self) -> int:
-        return self._core.number_of_nodes
-
-    def number_of_arcs(self) -> int:
-        """Stored arcs: an undirected edge counts twice, a self-loop once."""
-        return self._core.number_of_arcs
-
-    def is_directed(self) -> bool:
-        return self._core.is_directed
-
-    def is_multigraph(self) -> bool:
-        """Whether the source graph was a multigraph (parallel edges are already collapsed)."""
-        return self._core.is_multigraph
-
-    @property
-    def weight(self) -> str:
-        """Edge attribute the weights were read from."""
-        return self._core.weight
-
-    @property
-    def nodes(self) -> List[Any]:
-        """Nodes in snapshot order (a copy)."""
-        return self._core.nodes()
-
-    def arcs(self) -> List[Tuple[Any, Any, float]]:
-        """All arcs as ``(u, v, weight)`` in storage order."""
-        return self._core.arcs()
-
-    def negative_arc(self) -> Optional[Tuple[Any, Any, float]]:
-        """The first arc with a negative weight, or ``None``."""
-        return self._core.negative_arc()
-
-    def to_networkx(self) -> nx.Graph:
-        """A ``DiGraph`` (or ``Graph``) with the snapshot's nodes and weights.
-
-        Parallel edges of a multigraph source come back as one edge with the minimum weight.
-        """
-        G = nx.DiGraph() if self.is_directed() else nx.Graph()
-        G.add_nodes_from(self.nodes)
-        G.add_weighted_edges_from(self.arcs(), weight=self.weight)
-        return G
-
-    # -- container protocol ----------------------------------------------
-
-    def __len__(self) -> int:
-        return len(self._core)
+    def __call__(self) -> "NodeView":
+        return self
 
     def __contains__(self, node: Any) -> bool:
         try:
@@ -121,8 +42,166 @@ class Graph:
             return False
 
     def __iter__(self) -> Iterator[Any]:
+        return iter(self._core.nodes())
+
+    def __len__(self) -> int:
+        return len(self._core)
+
+    def __repr__(self) -> str:
+        return f"NodeView({tuple(self)!r})"
+
+
+def _check_inputs(graph: Any, weight: Any) -> None:
+    if not isinstance(graph, nx.Graph):
+        raise UnsupportedInputError(
+            "graph", f"expected a NetworkX graph (Graph, DiGraph, MultiGraph, MultiDiGraph or a view), got {type(graph).__name__}"
+        )
+    if not isinstance(weight, str):
+        raise UnsupportedInputError(
+            "weight", f"expected an edge-attribute name (str), got {type(weight).__name__}; "
+            "callable and None weights are not supported by the compiled core"
+        )
+
+
+class Graph:
+    """Immutable CSR snapshot of a NetworkX graph for fast repeated queries.
+
+    ``lg.Graph(G)`` (or ``lg.Graph.from_networkx(G)``) compiles ``G`` once.
+    Semantics follow NetworkX's weighted shortest-path functions:
+
+    * the weight of an edge is ``data.get(weight, 1)``, stored as a float
+      (integers above 2**53 lose precision);
+    * a multigraph's parallel edges collapse to their minimum weight, so the
+      snapshot itself is never a multigraph (see :attr:`from_multigraph`);
+    * an undirected edge is stored as two arcs (a self-loop as one);
+    * neighbour order is ``G.adj`` order.
+
+    Mutating the source graph afterwards does not affect the snapshot.
+    Not exported by ``from logarithma import *`` (it would shadow
+    ``networkx.Graph``); use ``lg.Graph``.
+
+    Example:
+        >>> import networkx as nx
+        >>> import logarithma as lg
+        >>> G = nx.DiGraph()
+        >>> G.add_edge("a", "b", weight=2.5)
+        >>> g = lg.Graph(G)
+        >>> g.number_of_nodes(), g.number_of_edges()
+        (2, 1)
+        >>> "a" in g.nodes
+        True
+
+    Raises:
+        InvalidWeightError:    If an edge weight is NaN or not a real number.
+        UnsupportedInputError: If ``graph`` is not a NetworkX graph or ``weight`` is not a str.
+    """
+
+    __slots__ = ("_core", "_n_edges", "__weakref__")
+
+    def __init__(self, graph: nx.Graph, weight: str = "weight"):
+        _check_inputs(graph, weight)
+        self._core = _core.CsrGraph.from_networkx(graph, weight)
+        self._n_edges: Optional[int] = None
+
+    @classmethod
+    def from_networkx(cls, graph: nx.Graph, weight: str = "weight") -> "Graph":
+        """Same as ``Graph(graph, weight)``.
+
+        Args:
+            graph:  ``Graph``, ``DiGraph``, ``MultiGraph``, ``MultiDiGraph`` or a view of one.
+            weight: Edge attribute holding the weight; missing attributes count as 1.
+
+        Raises:
+            InvalidWeightError:    If an edge weight is NaN or not a real number.
+            UnsupportedInputError: If ``graph`` is not a NetworkX graph or ``weight`` is not a str.
+        """
+        return cls(graph, weight)
+
+    # -- structure --------------------------------------------------------
+
+    def number_of_nodes(self) -> int:
+        """Number of nodes (as ``G.number_of_nodes()``)."""
+        return self._core.number_of_nodes
+
+    def number_of_edges(self) -> int:
+        """Number of edges as NetworkX counts them for a simple graph:
+        arcs for a directed snapshot, (arcs + self-loops) / 2 for an undirected one.
+        Parallel edges of a multigraph source count once."""
+        if self._n_edges is None:
+            arcs = self._core.number_of_arcs
+            if not self.is_directed():
+                loops = sum(1 for u, v, _ in self._core.arcs() if u == v)
+                arcs = (arcs + loops) // 2
+            self._n_edges = arcs
+        return self._n_edges
+
+    def number_of_arcs(self) -> int:
+        """Stored arcs: an undirected edge counts twice, a self-loop once."""
+        return self._core.number_of_arcs
+
+    def is_directed(self) -> bool:
+        """Whether the source graph was directed (as ``G.is_directed()``)."""
+        return self._core.is_directed
+
+    def is_multigraph(self) -> bool:
+        """Always ``False``: parallel edges were collapsed when compiling."""
+        return False
+
+    @property
+    def from_multigraph(self) -> bool:
+        """Whether the source graph was a multigraph."""
+        return self._core.is_multigraph
+
+    @property
+    def weight(self) -> str:
+        """Edge attribute the weights were read from."""
+        return self._core.weight
+
+    @property
+    def nodes(self) -> NodeView:
+        """Read-only node view: ``n in g.nodes`` (O(1)), ``list(g.nodes)``, ``len(g.nodes)``."""
+        return NodeView(self._core)
+
+    def arcs(self) -> List[Tuple[Any, Any, float]]:
+        """All arcs as ``(u, v, weight)`` in storage order (weights are floats)."""
+        return self._core.arcs()
+
+    def negative_arc(self) -> Optional[Tuple[Any, Any, float]]:
+        """The first arc with a negative weight, or ``None``."""
+        return self._core.negative_arc()
+
+    def to_networkx(self) -> nx.Graph:
+        """A ``DiGraph`` (or ``Graph``) with the snapshot's structure and weights only.
+
+        Node, edge and graph attributes other than the weight are not kept; weights
+        come back as floats under :attr:`weight`; parallel edges of a multigraph source
+        come back as one edge with the minimum weight.
+        """
+        G = nx.DiGraph() if self.is_directed() else nx.Graph()
+        G.add_nodes_from(self.nodes)
+        G.add_weighted_edges_from(self.arcs(), weight=self.weight)
+        return G
+
+    # -- protocols ----------------------------------------------------------
+
+    def __len__(self) -> int:
+        return len(self._core)
+
+    def __contains__(self, node: Any) -> bool:
+        return node in self.nodes
+
+    def __iter__(self) -> Iterator[Any]:
         return iter(self.nodes)
+
+    def __reduce__(self):
+        # Rebuilt from structure + weights (nodes, weights and arc order within a
+        # row survive; the multigraph origin flag does not).
+        return (_rebuild, (self.to_networkx(), self.weight))
 
     def __repr__(self) -> str:
         kind = "directed" if self.is_directed() else "undirected"
-        return f"<logarithma.Graph {kind}, {self.number_of_nodes()} nodes, {self.number_of_arcs()} arcs>"
+        return f"<logarithma.Graph {kind}, {self.number_of_nodes()} nodes, {self.number_of_edges()} edges>"
+
+
+def _rebuild(graph: nx.Graph, weight: str) -> Graph:
+    return Graph(graph, weight)

@@ -32,14 +32,15 @@ def test_directed_basic():
     G.add_edge("b", "c")  # missing weight -> 1
     G.add_node("z")
     g = lg.Graph.from_networkx(G)
-    assert g.is_directed() and not g.is_multigraph()
-    assert g.number_of_nodes() == len(g) == 4
-    assert g.number_of_arcs() == 2
-    assert g.nodes == ["a", "b", "c", "z"]
+    assert g.is_directed() and not g.is_multigraph() and not g.from_multigraph
+    assert g.number_of_nodes() == len(g) == len(g.nodes) == 4
+    assert g.number_of_arcs() == g.number_of_edges() == 2
+    assert list(g.nodes) == list(g.nodes()) == ["a", "b", "c", "z"]
     assert g.arcs() == [("a", "b", 2.5), ("b", "c", 1.0)]
     assert "z" in g and "q" not in g and [1] not in g
-    assert list(g) == g.nodes
-    assert "directed, 4 nodes, 2 arcs" in repr(g)
+    assert "z" in g.nodes and "q" not in g.nodes and [1] not in g.nodes
+    assert list(g) == list(g.nodes)
+    assert "directed, 4 nodes, 2 edges" in repr(g)
 
 
 def test_undirected_stores_both_directions_and_self_loop_once():
@@ -50,6 +51,7 @@ def test_undirected_stores_both_directions_and_self_loop_once():
     assert not g.is_directed()
     assert sorted(g.arcs()) == [(1, 2, 3.0), (2, 1, 3.0), (2, 2, 1.0)]
     assert g.number_of_arcs() == 3
+    assert g.number_of_edges() == G.number_of_edges() == 2
 
 
 @pytest.mark.parametrize("cls", [nx.MultiGraph, nx.MultiDiGraph])
@@ -58,8 +60,8 @@ def test_multigraph_parallel_edges_collapse_to_min(cls):
     G.add_edge(0, 1, weight=5)
     G.add_edge(0, 1, weight=2)
     G.add_edge(0, 1, weight=7)
-    g = lg.Graph.from_networkx(G)
-    assert g.is_multigraph()
+    g = lg.Graph(G)
+    assert g.from_multigraph and not g.is_multigraph()
     assert (0, 1, 2.0) in g.arcs()
     assert g.number_of_arcs() == (1 if G.is_directed() else 2)
 
@@ -85,9 +87,7 @@ def test_snapshot_is_independent_of_later_mutation():
     G.add_edge(1, 2)
     G[0][1]["weight"] = 9
     assert g.arcs() == [(0, 1, 1.0)]
-    nodes = g.nodes
-    nodes.append("x")
-    assert g.nodes == [0, 1]  # nodes returns a copy
+    assert list(g.nodes) == [0, 1]
 
 
 def test_empty_and_isolated():
@@ -136,9 +136,34 @@ def test_invalid_weight_in_multigraph_parallel_edge():
         lg.Graph.from_networkx(G)
 
 
-def test_direct_construction_rejected():
-    with pytest.raises(TypeError):
-        lg.Graph(object())
+@pytest.mark.parametrize("graph,weight,param", [
+    ({"a": {"b": {}}}, "weight", "graph"),
+    (nx.DiGraph([(0, 1)]), lambda u, v, d: 1, "weight"),
+    (nx.DiGraph([(0, 1)]), None, "weight"),
+])
+def test_unsupported_input(graph, weight, param):
+    with pytest.raises(lg.UnsupportedInputError) as exc:
+        lg.Graph(graph, weight)
+    assert exc.value.parameter == param and isinstance(exc.value, lg.GraphError)
+
+
+def test_pickle_weakref_and_exceptions_pickle():
+    import pickle
+    import weakref
+
+    G = nx.DiGraph([("a", "b", {"weight": 2}), ("b", "c", {"weight": 3})])
+    g = lg.Graph(G)
+    h = pickle.loads(pickle.dumps(g))
+    assert list(h.nodes) == list(g.nodes) and h.arcs() == g.arcs() and h.weight == g.weight
+    assert weakref.ref(g)() is g
+    e = pickle.loads(pickle.dumps(InvalidWeightError("u", "v", "x", "not a real number")))
+    assert (e.u, e.v, e.reason) == ("u", "v", "not a real number")
+
+
+def test_not_in_star_import():
+    ns = {}
+    exec("from logarithma import *", ns)
+    assert "Graph" not in ns and "UnsupportedInputError" in ns
 
 
 # -- property: every oracle family -------------------------------------------
@@ -149,7 +174,9 @@ def test_arcs_match_adjacency_order_and_round_trip(family):
     for seed in range(15):
         G, _ = make_graph(family, seed)
         g = lg.Graph.from_networkx(G)
-        assert g.nodes == list(G)
+        assert list(g.nodes) == list(G)
+        if not G.is_multigraph():
+            assert g.number_of_edges() == G.number_of_edges()
         assert g.arcs() == _adj_arcs(G)
         H = g.to_networkx()
         assert H.is_directed() == G.is_directed()

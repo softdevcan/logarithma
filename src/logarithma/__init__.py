@@ -76,6 +76,7 @@ from .algorithms import (
     NotDAGError,
     UndirectedGraphRequiredError,
     InvalidWeightError,
+    UnsupportedInputError,
 )
 from .algorithms.traversal import bfs, bfs_path, dfs, dfs_path, detect_cycle
 from .graph import Graph
@@ -123,8 +124,9 @@ __all__ = [
     'NotDAGError',
     'UndirectedGraphRequiredError',
     'InvalidWeightError',
-    # Compiled graph
-    'Graph',
+    'UnsupportedInputError',
+    # lg.Graph is public but kept out of __all__: `from logarithma import *` would
+    # otherwise shadow networkx.Graph.
     # Metadata
     '__version__',
     '__author__',
