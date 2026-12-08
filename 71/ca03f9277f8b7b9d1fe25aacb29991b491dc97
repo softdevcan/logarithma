@@ -1,0 +1,40 @@
+tests/benchmarks/results/2026-12-08_v0.9_unweighted.json
+  s_98f72b94977d5e::t_8530fdf40dab74 1-260
+tests/unit/test_nx_backend.py
+  s_98f72b94977d5e::t_c6af94aaa336e1 334-382
+  s_98f72b94977d5e::t_8812d2ecd33097 315,326-327
+rust/CLAUDE.md
+  s_98f72b94977d5e::t_8812d2ecd33097 12
+rust/src/py.rs
+  s_98f72b94977d5e::t_180b6a15e549a5 186-198,274-279,299,301-304,372-375,407-410,412-415,472,474,480-481,493-495,497,508,615-632,754
+src/logarithma/graph.py
+  s_98f72b94977d5e::t_ec625f3c98c03b 77-79,108-109,205-219,234-235
+src/logarithma/nx_backend.py
+  s_98f72b94977d5e::t_8812d2ecd33097 30-36,87-88,90
+scripts/dev/bench.py
+  s_98f72b94977d5e::t_8530fdf40dab74 11-13,65-77,92-99,131,156-161,165
+tests/benchmarks/results/2026-12-08_v0.9_graph_conversion_with_pred.json
+  s_98f72b94977d5e::t_047214249af3a3 1-29
+CHANGELOG.md
+  s_98f72b94977d5e::t_8812d2ecd33097 15-40
+README.md
+  s_98f72b94977d5e::t_8812d2ecd33097 96-106,118-125
+rust/src/sssp.rs
+  s_98f72b94977d5e::t_180b6a15e549a5 60-61,65-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.8",
+  "base_commit_sha": "71ca03f9277f8b7b9d1fe25aacb29991b491dc97",
+  "prompts": {},
+  "sessions": {
+    "s_98f72b94977d5e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "611b2e93-2bc5-47d5-96e8-8b9b61d28428",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "softdevcan <akyildirimcan@gmail.com>"
+    }
+  }
+}
