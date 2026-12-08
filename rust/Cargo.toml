@@ -1,6 +1,6 @@
 [package]
 name = "logarithma-core"
-version = "0.7.0"  # kept equal to pyproject.toml by scripts/dev/check.py (version gate)
+version = "0.8.0"  # kept equal to pyproject.toml by scripts/dev/check.py (version gate)
 edition = "2021"
 publish = false
 description = "Rust core of the logarithma Python package"

@@ -51,3 +51,33 @@ def test_topological_sort_undirected_error_message():
     assert "requires a directed graph" in str(exc.value)
 
 
+def _multigraph():
+    M = nx.MultiGraph()
+    M.add_edge(0, 1, weight=5)
+    M.add_edge(0, 1, weight=7)
+    M.add_edge(1, 2, weight=3)
+    return M  # shortest 0 -> 2 = 8 (parallel edges: minimum weight 5)
+
+
+@pytest.mark.xfail(strict=True, reason="astar reads MultiGraph G[u][v] as the key dict -> weight 1")
+def test_astar_multigraph_weights():
+    assert lg.astar(_multigraph(), 0, 2)["distance"] == 8
+
+
+@pytest.mark.xfail(strict=True, reason="johnson reads MultiGraph G[u][v] as the key dict -> weight 1")
+def test_johnson_multigraph_weights():
+    assert lg.johnson(_multigraph())["distances"][0][1] == 5
+
+
+@pytest.mark.xfail(strict=True, reason="prim_mst reads MultiGraph G[u][v] as the key dict -> weight 1")
+def test_prim_multigraph_weights():
+    assert lg.prim_mst(_multigraph())["total_weight"] == 8
+
+
+@pytest.mark.xfail(strict=True, reason="prim_mst heap compares nodes on equal weights -> TypeError")
+def test_prim_mixed_node_types():
+    G = nx.Graph()
+    G.add_edge(1, "a", weight=1)  # two equal-weight edges out of the start node:
+    G.add_edge(1, 2, weight=1)    # the heap then compares "a" with 2
+    assert lg.prim_mst(G)["total_weight"] == 2
+

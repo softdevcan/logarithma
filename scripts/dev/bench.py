@@ -14,6 +14,7 @@ Graph: random directed G(n, m = degree*n), uniform(0,1) weights, fixed seed.
 from __future__ import annotations
 
 import argparse
+import os
 import datetime as dt
 import json
 import math
@@ -107,6 +108,7 @@ def main() -> int:
     graphs = {n: make(n, a.degree) for n in a.sizes}
     base = {n: best_of(ALGOS["nx.dijkstra"], graphs[n], a.repeat) for n in a.sizes}
     report = {"date": dt.date.today().isoformat(), "python": platform.python_version(), "rust_core": core,
+              "cpu_count": os.cpu_count(), "platform": platform.platform(),
               "degree": a.degree, "sizes": a.sizes, "nx_dijkstra_s": base, "algos": {}}
     for name in a.algos:
         ts = [best_of(ALGOS[name], graphs[n], a.repeat) for n in a.sizes]

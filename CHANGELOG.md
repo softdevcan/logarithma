@@ -5,9 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.8.0] - 2026-12-08
+
+**Faster shortest paths for NetworkX, with identical results.** logarithma is now a NetworkX
+backend: the Dijkstra family runs on the Rust core and returns NetworkX's results (values,
+types, equal-length path choice, exceptions). `lg.Graph` compiles a graph once for repeated
+queries; `lg.dijkstra_batch` runs many sources in parallel.
+
+### Known issues
+Tracked as strict-xfail repros in `tests/unit/test_known_bugs.py`:
+- `breaking_barrier_sssp` (experimental) returns wrong distances / misses reachable nodes on a
+  small fraction of graphs, and raises `AttributeError` (not a `GraphError`) on undirected input.
+- `bfs_path(G, s, target=0)` ignores a target node equal to `0`.
+- `topological_sort` on an undirected graph raises `UndirectedGraphRequiredError`, whose message
+  says the opposite.
+- Multigraph edge weights are still read incorrectly (no error) by `astar`, `johnson` and
+  `prim_mst` (the Dijkstra family, `bellman_ford`, `floyd_warshall` and `kruskal_mst` are correct).
+- `prim_mst` raises `TypeError` on mixed-type node labels with equal edge weights.
 
 ### Changed (breaking)
+- NetworkX 3.4+ required (was 3.2+): the backend relies on `nx.config.backend_priority.algos`.
+- Integer edge weights beyond 2**53 (not exact as float64) are rejected with `InvalidWeightError`
+  by the `lg.*` Dijkstra functions; the NetworkX backend hands such graphs to NetworkX.
 - `dijkstra`, `dijkstra_with_path` and `bidirectional_dijkstra` run on the Rust core and follow
   NetworkX semantics exactly (same settle order, same path among equal-length paths; checked on
   2,100 random graphs against `nx.single_source_dijkstra*` / `nx.bidirectional_dijkstra`):
@@ -36,8 +55,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   same graph 12.7x, 64 sources via `dijkstra_batch` 32x. Search state is reused per `lg.Graph`,
   so a query costs O(nodes reached): nearby point-to-point queries stay cheap on large graphs.
   Results are returned as NetworkX-ordered dicts, which costs part of the raw kernel speed.
-- Integer weights beyond 2**53 (not exact as float64) are rejected with `InvalidWeightError` by
-  the `lg.*` functions; the NetworkX backend hands such graphs to NetworkX.
 - `lg.Graph`: immutable CSR snapshot of any NetworkX graph (incl. multigraphs and views), built
   in the Rust core. Weight semantics match NetworkX (`data.get(weight, 1)`, minimum over parallel
   edges); neighbour order follows `G.adj`. Converting 100k nodes / 400k edges takes ~0.11 s.
@@ -57,6 +74,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `dijkstra` / `dijkstra_with_path` raised `TypeError` on mixed-type node labels.
 - Multigraph edge weights were read incorrectly by the Dijkstra family.
 - `plot_shortest_path_comparison` unpacked the `dijkstra_with_path` dict into its keys.
+- `plot_graph_interactive` failed with plotly 6 (`titleside` / `titlefont_size` were removed).
+- `examples/visualization/01` and `02` crashed (plotly 6; `dijkstra_with_path` / `bfs_path` /
+  `bfs` result shapes); all example scripts run again.
 
 ## [0.7.0] - 2026-12-08
 
