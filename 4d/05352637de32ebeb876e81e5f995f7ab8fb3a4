@@ -1,0 +1,27 @@
+tests/unit/test_graph.py
+  s_98f72b94977d5e::t_544c4654243491 35-38,41-43,54,63-64,90,139-166,177-179
+src/logarithma/algorithms/__init__.py
+  s_98f72b94977d5e::t_544c4654243491 46-51,96
+src/logarithma/__init__.py
+  s_98f72b94977d5e::t_544c4654243491 79,127-129
+src/logarithma/graph.py
+  s_98f72b94977d5e::t_e329d78bfce28b 6-10,20-63,69,72-76,80-81,88-89,91,95-96,99,101-104,108,111,115-116,118,123,126-137,143,147-152,161-163,166,174,176-178,185,191,196-200,203-207
+src/logarithma/algorithms/exceptions.py
+  s_98f72b94977d5e::t_9162bf3eebfb62 19-29,36,48,63,85,91,105,119,138,161,170-185
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.8",
+  "base_commit_sha": "4d05352637de32ebeb876e81e5f995f7ab8fb3a4",
+  "prompts": {},
+  "sessions": {
+    "s_98f72b94977d5e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "611b2e93-2bc5-47d5-96e8-8b9b61d28428",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "softdevcan <akyildirimcan@gmail.com>"
+    }
+  }
+}
