@@ -1,0 +1,18 @@
+[package]
+name = "logarithma-core"
+version = "0.6.0"  # kept equal to pyproject.toml by scripts/dev/check.py (version gate)
+edition = "2021"
+publish = false
+description = "Rust core of the logarithma Python package"
+license = "MIT"
+
+[lib]
+name = "_core"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+pyo3 = { version = "0.30", features = ["abi3-py312"] }
+
+[profile.release]
+lto = "fat"
+codegen-units = 1

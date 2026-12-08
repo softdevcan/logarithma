@@ -2,14 +2,16 @@
 One-command quality gate.  Terse: one line per gate, details only on failure.
 
     python scripts/dev/check.py           # all gates incl. unit tests
-    python scripts/dev/check.py --fast    # skip pytest (static gates only, <2s)
+    python scripts/dev/check.py --fast    # skip pytest, clippy, cargo test (<5s)
 
 Gates
     exports   every name in a subpackage __all__ reaches logarithma.__all__
               (minus PUBLIC_EXEMPT) and every logarithma.__all__ name imports
     raises    no bare `raise ValueError/TypeError` in algorithms/ (use exceptions.py)
-    version   pyproject == __version__ == index.html badges == CHANGELOG top
-    cython    each compiled extension is newer than its .pyx (stale binary = old code runs)
+    version   pyproject == __version__ == rust/Cargo.toml == index.html badges == CHANGELOG top
+    rust      logarithma._core imports, matches the package version and is newer than every
+              rust/ source (stale binary = old code runs); cargo fmt --check;
+              full mode adds cargo clippy -D warnings and cargo test
     tests     pytest tests/unit -q
 
 Exit code 1 if any gate fails.
@@ -18,6 +20,7 @@ Exit code 1 if any gate fails.
 from __future__ import annotations
 
 import importlib
+import os
 import re
 import subprocess
 import sys
@@ -26,6 +29,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "src" / "logarithma"
 ALGO = SRC / "algorithms"
+RUST = ROOT / "rust"
 sys.path.insert(0, str(ROOT / "src"))
 
 # Subpackage names deliberately NOT promoted to `lg.` (internal building blocks).
@@ -72,7 +76,8 @@ def check_version():
     html = (ROOT / "index.html").read_text(encoding="utf-8")
     badges = re.findall(r'class="(?:nav-badge|badge badge-blue)">v([\d.]+)<', html)
     changelog = re.search(r"^## \[([\d.]+)\]", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), re.M)
-    found = {"pyproject.toml": pyproject, "__init__.__version__": init,
+    cargo = re.search(r'^version\s*=\s*"([^"]+)"', (RUST / "Cargo.toml").read_text(encoding="utf-8"), re.M).group(1)
+    found = {"pyproject.toml": pyproject, "__init__.__version__": init, "rust/Cargo.toml": cargo,
              "CHANGELOG top": changelog.group(1) if changelog else None}
     found.update({f"index.html badge#{i + 1}": b for i, b in enumerate(badges)})
     problems = [f"{k} = {v} (pyproject says {pyproject})" for k, v in found.items() if v != pyproject]
@@ -81,14 +86,46 @@ def check_version():
     gate(f"version {pyproject}", problems)
 
 
-def check_cython():
+def _cargo(*args, timeout=900):
+    env = dict(os.environ, PYO3_PYTHON=sys.executable)
+    try:
+        r = subprocess.run(["cargo", *args], cwd=RUST, env=env, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=timeout)
+    except FileNotFoundError:
+        return 127, ["cargo not found -> install Rust (https://rustup.rs)"]
+    return r.returncode, (r.stdout + r.stderr).strip().splitlines()
+
+
+def check_rust(full: bool):
     problems = []
-    for pyx in sorted(ALGO.rglob("*.pyx")):
-        stem = "block_heap_cy" if pyx.stem == "block_heap" else pyx.stem
-        for binary in list(pyx.parent.glob(f"{stem}.*.pyd")) + list(pyx.parent.glob(f"{stem}.*.so")):
-            if binary.stat().st_mtime < pyx.stat().st_mtime:
-                problems.append(f"{binary.name} older than {pyx.name} -> python setup_ext.py build_ext --inplace")
-    gate("cython", problems)
+    # 1) the extension the tests will import is built from the current sources
+    binaries = list(SRC.glob("_core*.pyd")) + list(SRC.glob("_core*.so"))
+    sources = list((RUST / "src").rglob("*.rs")) + [RUST / "Cargo.toml"]
+    newest_src = max(s.stat().st_mtime for s in sources)
+    if not binaries:
+        problems.append("logarithma._core not built -> pip install -e . (or maturin develop --release)")
+    elif max(b.stat().st_mtime for b in binaries) < newest_src:
+        problems.append("logarithma._core is older than rust/ sources -> maturin develop --release")
+    else:
+        try:
+            core = importlib.import_module("logarithma._core")
+            lg = importlib.import_module("logarithma")
+            if core.ping() != "pong":
+                problems.append("_core.ping() did not return 'pong'")
+            if core.__version__ != lg.__version__:
+                problems.append(f"_core {core.__version__} != logarithma {lg.__version__}: rebuild")
+        except ImportError as e:
+            problems.append(f"import logarithma._core failed: {e}")
+    # 2) cargo gates
+    steps = [("fmt", ["fmt", "--check"])]
+    if full:
+        steps += [("clippy", ["clippy", "--all-targets", "--", "-D", "warnings"]), ("test", ["test", "-q"])]
+    for name, args in steps:
+        code, lines = _cargo(*args)
+        if code:
+            problems.append(f"cargo {name} failed:")
+            problems += [f"  {l}" for l in lines[-12:]]
+    gate("rust" if full else "rust (fast: no clippy/test)", problems)
 
 
 def check_tests():
@@ -107,8 +144,9 @@ def main() -> int:
     check_exports()
     check_raises()
     check_version()
-    check_cython()
-    if "--fast" not in sys.argv:
+    full = "--fast" not in sys.argv
+    check_rust(full)
+    if full:
         check_tests()
     bad = 0
     for name, problems in results:

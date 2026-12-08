@@ -1,6 +1,6 @@
 ---
 name: performans-olc
-description: logarithma algoritmalarının hızını ve ampirik karmaşıklık üssünü NetworkX'e karşı ölçer, profil çıkarır ve sonucu JSON olarak arşivler. Optimizasyon (saf Python ya da Cython) yapılırken, performans gerilemesi şüphesinde veya README/index.html'e hız/karmaşıklık iddiası yazılmadan önce kullan.
+description: logarithma algoritmalarının hızını ve ampirik karmaşıklık üssünü NetworkX'e karşı ölçer, profil çıkarır ve sonucu JSON olarak arşivler. Optimizasyon (saf Python ya da Rust) yapılırken, performans gerilemesi şüphesinde veya README/index.html'e hız/karmaşıklık iddiası yazılmadan önce kullan.
 ---
 
 # Performans ölç
@@ -12,8 +12,8 @@ Kural: ölçülmemiş hız iddiası yazılmaz. Her iddia `tests/benchmarks/resul
 venv/Scripts/python.exe -X utf8 scripts/dev/bench.py <algo...> --sizes 1000 2000 4000 8000 --save
 ```
 `slope` = time ~ n^b üssü (m = degree·n). O(m log n) ≈ 1.0–1.1; ~2 karesel.
-Cython yolu için derli `.pyd`'nin ABI'sine uyan Python'u kullan (`python -c "import sys; print(sys.version)"`
-ile `src/logarithma/algorithms/shortest_path/*.pyd` adındaki `cpXY`'yi eşleştir); çıktıdaki `cython=` alanını raporla.
+Rust kodu değiştiyse önce `venv/Scripts/maturin develop --release` (eski `_core` ölçülmesin); çıktıdaki
+`rust_core=` alanını raporla.
 Bitti: JSON kaydedildi, slope ve "x nx" oranları not edildi.
 
 ## 2. Profil
@@ -30,4 +30,4 @@ Bitti: oracle temiz; önce/sonra tablosu (n, süre, x nx, slope) hazır.
 
 ## 4. Raporla
 Kullanıcıya önce/sonra tablosu + JSON yolları. README/index.html'e iddia yazılacaksa sayıyı
-JSON'dan al, Python sürümü ve cython durumunu yanına yaz; karmaşıklık iddiası ise `hakem-makale`'ye gönder.
+JSON'dan al, Python sürümü ve rust_core sürümünü yanına yaz; karmaşıklık iddiası ise `hakem-makale`'ye gönder.

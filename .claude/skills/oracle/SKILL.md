@@ -32,7 +32,7 @@ Bitti: `pytest tests/unit -q` → yeni test `failed` (düzeltilecek) ya da `xfai
 
 ## 4. Teşhis ve düzeltme
 Kök nedeni minimal grafta izle (adım adım `dist`/`pred` yazdır, scratchpad betiği). Belirtiyi
-değil nedeni düzelt; Cython ikizi varsa (`src/logarithma/algorithms/shortest_path/CLAUDE.md`) ona da uygula.
+değil nedeni düzelt; algoritma Rust'taysa (`rust/`) önce `maturin develop --release`, sonra test.
 Bitti: minimal test yeşil.
 
 ## 5. Doğrula

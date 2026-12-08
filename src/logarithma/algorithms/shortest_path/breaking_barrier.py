@@ -46,11 +46,8 @@ v0.6.0 optimizations (pure-Python tier):
     - to_constant_degree rewritten with plain dicts — avoids NetworkX add_edge
       overhead during transform (was ~10% of runtime).
 
-v0.6.0 Cython tier (optional):
-    If breaking_barrier_core.so/.pyd is present (built via setup_ext.py),
-    the hot-path functions (_should_relax, _find_pivots, _base_case, _bmssp)
-    run as compiled C code with typed memoryviews.  Falls back to pure Python
-    automatically when the extension is not compiled.
+v0.7.0: the optional Cython tier (v0.6.0) was removed; a Rust rewrite is
+planned (see CHANGELOG.md).
 """
 
 import heapq
@@ -68,18 +65,6 @@ from logarithma.algorithms.shortest_path.graph_transform import (
     to_constant_degree,
     map_distances_back,
 )
-
-# ---------------------------------------------------------------------------
-# Optional Cython acceleration
-# ---------------------------------------------------------------------------
-
-try:
-    from logarithma.algorithms.shortest_path.breaking_barrier_core import (
-        bmssp_run as _bmssp_run_cy,
-    )
-    _CYTHON_AVAILABLE = True
-except ImportError:
-    _CYTHON_AVAILABLE = False
 
 # ---------------------------------------------------------------------------
 # Type aliases
@@ -466,18 +451,13 @@ def breaking_barrier_sssp(
 
     INF = float('inf')
 
-    if _CYTHON_AVAILABLE:
-        # --- Cython path: typed memoryviews, compiled C hot-path ---
-        dist_list = _bmssp_run_cy(n, adj, source_id, k, t, l)
-    else:
-        # --- Pure Python path ---
-        dist_est: List[float] = [INF] * n
-        dist_est[source_id] = 0.0
-        pred: List[int] = [-1] * n
-        alpha: List[int] = [0] * n
-        S_init = {source_id: 0.0}
-        _bmssp_int(l, INF, S_init, dist_est, adj, k, t, pred, alpha)
-        dist_list = dist_est
+    dist_est: List[float] = [INF] * n
+    dist_est[source_id] = 0.0
+    pred: List[int] = [-1] * n
+    alpha: List[int] = [0] * n
+    S_init = {source_id: 0.0}
+    _bmssp_int(l, INF, S_init, dist_est, adj, k, t, pred, alpha)
+    dist_list = dist_est
 
     # --- Map distances back: int id → G' node → original node ---
     dist_prime: Dict[Any, float] = {}

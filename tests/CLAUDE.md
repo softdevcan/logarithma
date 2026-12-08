@@ -5,7 +5,7 @@
 | Unit | `venv/Scripts/python.exe -m pytest tests/unit -q` (~7 s) | her değişiklik (hook ilgili alt kümeyi otomatik koşar) |
 | Oracle (NetworkX'e karşı) | `venv/Scripts/python.exe -X utf8 tests/oracle.py [check] [--seeds N] [--shrink]` | algoritma değişince derin tarama, hata küçültme |
 | Bilinen hatalar | `tests/unit/test_known_bugs.py` (strict xfail) | hata düzeltildiğinde XPASS → kırmızı → işareti sil |
-| Kapı | `venv/Scripts/python.exe -X utf8 scripts/dev/check.py [--fast]` | commit/PR öncesi |
+| Kapı | `venv/Scripts/python.exe -X utf8 scripts/dev/check.py [--fast]` (Rust: fmt, clippy, `cargo test`, eski derleme) | commit/PR öncesi |
 | Benchmark | `venv/Scripts/python.exe -X utf8 scripts/dev/bench.py ... --save` | performans iddiası, optimizasyon |
 | Integration (viz) | `pytest tests/integration` | matplotlib kurulu ortamda |
 

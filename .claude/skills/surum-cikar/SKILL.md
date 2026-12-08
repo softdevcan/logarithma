@@ -15,7 +15,8 @@ xfail'leri yayın notunda "bilinen sorunlar" olarak listelenecek.
 Bitti: tüm kapılar ok; bilinen hata listesi çıkarıldı.
 
 ## 2. Sürüm yüzeyleri
-- `pyproject.toml` `version`, `src/logarithma/__init__.py` `__version__`.
+- `pyproject.toml` `version`, `src/logarithma/__init__.py` `__version__`, `rust/Cargo.toml` `version`
+  (sonra `maturin develop --release`: `_core.__version__` ve `Cargo.lock` güncellenir).
 - `CHANGELOG.md`: `[Unreleased]` → `## [X.Y.Z] - <bugün>`; Breaking changes ayrı başlık.
 - `index.html`: nav-badge, hero badge (+ test sayısı), changelog timeline (önceki "current" → "done"),
   roadmap timeline, yeni algoritmalar için grid/section/complexity satırı (Grep ile yerleri bul).
@@ -29,16 +30,12 @@ iddiası değiştiyse `hakem-makale` da. Bulguları düzelt.
 Bitti: hakem-api Kabul.
 
 ## 4. Paket kontrolü
-```
-venv/Scripts/python.exe -m pip install build twine
-venv/Scripts/python.exe -m build
-venv/Scripts/python.exe -m twine check dist/*
-```
-Temiz bir venv'e wheel'i kurup `import logarithma as lg; lg.__version__` doğrula.
-Bitti: twine PASSED, sürüm doğru.
+GitHub'da `Build wheels and publish` workflow'unu elle tetikle (`gh workflow run python-publish.yml --ref <branch>`):
+tüm platform wheel'leri + sdist + kurulu wheel'le smoke test koşar, yayınlamaz.
+Bitti: workflow yeşil (yayın adımı atlanmış).
 
 ## 5. Yayın (ONAYDAN sonra)
 Branch + commit (`release: vX.Y.Z`) + PR; birleştirme kullanıcının işi. Birleşince:
 `git tag vX.Y.Z && git push origin vX.Y.Z && gh release create vX.Y.Z --generate-notes`
-→ `.github/workflows/python-publish.yml` PyPI'ye yükler. `gh run watch` ile izle.
+→ `.github/workflows/python-publish.yml` wheel'leri üretir, smoke test eder ve trusted publishing ile PyPI'ye yükler. `gh run watch` ile izle.
 Bitti: workflow yeşil, `pip index versions logarithma` yeni sürümü gösteriyor.

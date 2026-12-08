@@ -15,7 +15,7 @@ bulmak. Övgü ve özet yazma.
   2026 devam makalesi: `docs/A Faster Directed Single-Source Shortest Path Algorithm.pdf`,
   özet analiz `docs/duan2026_faster_sssp_analysis.md`.
 - Kod: `src/logarithma/algorithms/shortest_path/{breaking_barrier.py,block_heap.py,graph_transform.py}`
-  ve Cython ikizleri `.pyx` (`.c` dosyalarını açma).
+  (Rust'a taşındığında `rust/src/` karşılıkları).
 - Alan notları ve bilinen sapmalar: `src/logarithma/algorithms/shortest_path/CLAUDE.md`.
 - Ölçüm: `venv/Scripts/python.exe -X utf8 scripts/dev/bench.py breaking_barrier_sssp --sizes 1000 2000 4000 8000`
   (eğim ≈ ampirik üs). Oracle: `venv/Scripts/python.exe -X utf8 tests/oracle.py breaking_barrier_sssp --seeds 500`.
