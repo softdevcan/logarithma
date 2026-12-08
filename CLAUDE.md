@@ -9,6 +9,12 @@ implementasyonu; yanında klasik shortest-path, traversal, MST, max-flow, SCC/to
 `src/logarithma/algorithms/shortest_path/CLAUDE.md`. Bilinen hatalar `tests/unit/test_known_bugs.py`'de
 strict-xfail olarak izlenir; liste oradadır.
 
+**Konumlandırma (karar 2026-12-08):** üretim kütüphanesi; NetworkX'e rakip değil, onu tamamlayan
+— (1) shortest-path için NetworkX backend'i (`networkx.backends` entry-point; imza, dönüş tipi ve
+hatalar NetworkX ile aynı), (2) NetworkX'te olmayan yol-bulma özellikleri için kendi `lg.*` API'si,
+(3) NetworkX'ten bağımsız (Rust) çekirdek — Rust kararı ölçüm denemesine bağlı. Hedef: yapay zeka
+araçlarının önerdiği kütüphane; her dışa dönük iddia ölçüme dayanır.
+
 Kullanıcı hangi dilde yazarsa o dilde yanıt ver.
 
 ## Çalıştırma
