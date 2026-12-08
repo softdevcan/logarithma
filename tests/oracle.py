@@ -1,0 +1,415 @@
+"""
+Differential (oracle) testing: every logarithma algorithm vs NetworkX.
+
+Each *check* runs one algorithm on a deterministic random graph from a named
+*family* and compares against the NetworkX reference.  A check returns None
+on agreement or a short mismatch description.
+
+Library use (pytest):   tests/unit/test_oracle.py
+CLI use (debugging):
+
+    python tests/oracle.py                         # summary table, all checks
+    python tests/oracle.py breaking_barrier_sssp   # one check, all its families
+    python tests/oracle.py dijkstra --family zero --seeds 2000
+    python tests/oracle.py breaking_barrier_sssp --family zero --shrink
+        -> prints the smallest failing graph as a ready-to-paste regression test
+
+Families (edge cases are the point — add one when a new bug class appears):
+    pos         directed, float weights > 0
+    zero        directed, many 0-weight edges (+ ties)
+    ties        directed, small integer weights (many equal-length paths)
+    neg         directed, negative edges but no negative cycle (potential shift)
+    undirected  nx.Graph, float weights > 0
+    selfloop    directed, positive weights + self loops
+    strnodes    directed, string node labels, positive weights
+    sparse      directed, very sparse (many unreachable nodes), source 0
+"""
+
+from __future__ import annotations
+
+import argparse
+import math
+import random
+import sys
+from dataclasses import dataclass, field
+from typing import Callable, Dict, List, Optional, Tuple
+
+import networkx as nx
+
+import logarithma as lg
+
+INF = float("inf")
+TOL = 1e-9
+
+# ---------------------------------------------------------------------------
+# Graph families
+# ---------------------------------------------------------------------------
+
+
+def _gnp(rnd: random.Random, seed: int, directed: bool, n_max: int = 40):
+    n = rnd.randint(1, n_max)
+    p = rnd.choice([0.05, 0.1, 0.2, 0.35])
+    return nx.gnp_random_graph(n, p, seed=seed, directed=directed)
+
+
+def make_graph(family: str, seed: int) -> Tuple[nx.Graph, object]:
+    """Return (graph, source) for a family and seed. Deterministic."""
+    rnd = random.Random(f"{family}:{seed}")
+    if family == "pos":
+        g = _gnp(rnd, seed, True)
+        for u, v in g.edges():
+            g[u][v]["weight"] = rnd.uniform(0.01, 10)
+    elif family == "zero":
+        g = _gnp(rnd, seed, True)
+        for u, v in g.edges():
+            g[u][v]["weight"] = rnd.choice([0, 0, 0, 1, 2, rnd.uniform(0, 5)])
+    elif family == "ties":
+        g = _gnp(rnd, seed, True)
+        for u, v in g.edges():
+            g[u][v]["weight"] = rnd.randint(1, 3)
+    elif family == "neg":
+        g = _gnp(rnd, seed, True)
+        pot = {v: rnd.uniform(-5, 5) for v in g}
+        for u, v in g.edges():  # w' = w + p(u) - p(v): cycles keep weight >= 0
+            g[u][v]["weight"] = rnd.uniform(0, 5) + pot[u] - pot[v]
+    elif family == "undirected":
+        g = _gnp(rnd, seed, False)
+        for u, v in g.edges():
+            g[u][v]["weight"] = rnd.uniform(0.01, 10)
+    elif family == "selfloop":
+        g = _gnp(rnd, seed, True)
+        for v in list(g)[: max(1, len(g) // 3)]:
+            g.add_edge(v, v)
+        for u, v in g.edges():
+            g[u][v]["weight"] = rnd.uniform(0.01, 10)
+    elif family == "strnodes":
+        g = _gnp(rnd, seed, True)
+        for u, v in g.edges():
+            g[u][v]["weight"] = rnd.uniform(0.01, 10)
+        g = nx.relabel_nodes(g, {v: f"v{v}" for v in g})
+    elif family == "sparse":
+        n = rnd.randint(1, 40)
+        g = nx.gnm_random_graph(n, rnd.randint(0, n), seed=seed, directed=True)
+        for u, v in g.edges():
+            g[u][v]["weight"] = rnd.uniform(0.01, 10)
+        return g, 0
+    else:
+        raise KeyError(f"unknown family {family!r}")
+    return g, rnd.choice(list(g))
+
+
+FAMILIES = ["pos", "zero", "ties", "neg", "undirected", "selfloop", "strnodes", "sparse"]
+NONNEG = [f for f in FAMILIES if f != "neg"]
+DIRECTED_NONNEG = [f for f in NONNEG if f != "undirected"]
+
+# ---------------------------------------------------------------------------
+# Comparison helpers
+# ---------------------------------------------------------------------------
+
+
+def _finite(d: Dict) -> Dict:
+    return {k: v for k, v in d.items() if v != INF}
+
+
+def _cmp_dist(ref: Dict, got: Dict) -> Optional[str]:
+    ref, got = _finite(ref), _finite(got)
+    if set(ref) != set(got):
+        miss = sorted(map(repr, set(ref) - set(got)))[:3]
+        extra = sorted(map(repr, set(got) - set(ref)))[:3]
+        return f"reachable set differs: missing={miss} extra={extra}"
+    for k in ref:
+        if not math.isclose(ref[k], got[k], rel_tol=TOL, abs_tol=TOL):
+            return f"dist[{k!r}]: expected {ref[k]} got {got[k]}"
+    return None
+
+
+def _path_cost(g: nx.Graph, path: List) -> float:
+    return sum(g[u][v].get("weight", 1) for u, v in zip(path, path[1:]))
+
+
+def _check_path(g, s, t, ref_dist: Dict, path: List, dist: Optional[float]) -> Optional[str]:
+    if t not in ref_dist:
+        return None if not path else f"path to unreachable {t!r}: {path}"
+    if not path or path[0] != s or path[-1] != t:
+        return f"bad path endpoints {s!r}->{t!r}: {path}"
+    if any(not g.has_edge(u, v) for u, v in zip(path, path[1:])):
+        return f"path uses missing edge: {path}"
+    cost = _path_cost(g, path)
+    if not math.isclose(cost, ref_dist[t], rel_tol=TOL, abs_tol=TOL):
+        return f"path cost {cost} != shortest {ref_dist[t]}"
+    if dist is not None and not math.isclose(dist, ref_dist[t], rel_tol=TOL, abs_tol=TOL):
+        return f"reported distance {dist} != shortest {ref_dist[t]}"
+    return None
+
+
+def _ref_sssp(g, s) -> Dict:
+    return dict(nx.single_source_bellman_ford_path_length(g, s))
+
+
+def _targets(g, s, rnd_seed: int) -> List:
+    nodes = list(g)
+    rnd = random.Random(rnd_seed)
+    return [s] + rnd.sample(nodes, min(3, len(nodes)))
+
+
+# ---------------------------------------------------------------------------
+# Checks
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class Check:
+    name: str
+    run: Callable[[nx.Graph, object, int], Optional[str]]
+    families: List[str] = field(default_factory=lambda: list(FAMILIES))
+
+
+def _sssp(fn):
+    return lambda g, s, seed: _cmp_dist(_ref_sssp(g, s), fn(g, s))
+
+
+def _p2p(fn):
+    """fn(g, s, t) -> (path, distance_or_None)."""
+
+    def run(g, s, seed):
+        ref = _ref_sssp(g, s)
+        for t in _targets(g, s, seed):
+            path, dist = fn(g, s, t)
+            err = _check_path(g, s, t, ref, path, dist)
+            if err:
+                return f"target {t!r}: {err}"
+        return None
+
+    return run
+
+
+def _dwp_paths(g, s, seed):
+    r = lg.dijkstra_with_path(g, s)
+    ref = _ref_sssp(g, s)
+    err = _cmp_dist(ref, r["distances"])
+    if err:
+        return err
+    for t in _targets(g, s, seed):
+        err = _check_path(g, s, t, ref, r["paths"].get(t, []), None)
+        if err:
+            return f"target {t!r}: {err}"
+    return None
+
+
+def _apsp(fn):
+    def run(g, s, seed):
+        got = fn(g)
+        for u in list(g)[:5]:
+            err = _cmp_dist(_ref_sssp(g, u), got[u])
+            if err:
+                return f"source {u!r}: {err}"
+        return None
+
+    return run
+
+
+def _bfs(g, s, seed):
+    return _cmp_dist(dict(nx.single_source_shortest_path_length(g, s)), lg.bfs(g, s))
+
+
+def _mst(fn):
+    def run(g, s, seed):
+        ref = nx.minimum_spanning_tree(g).size(weight="weight")
+        got = fn(g)["total_weight"]
+        if not math.isclose(ref, got, rel_tol=TOL, abs_tol=TOL):
+            return f"total_weight {got} != {ref}"
+        return None
+
+    return run
+
+
+def _flow(g, s, seed):
+    if len(g) < 2:
+        return None
+    rnd = random.Random(seed)
+    t = rnd.choice([v for v in g if v != s])
+    for u, v in g.edges():
+        g[u][v]["capacity"] = rnd.randint(0, 10)
+    ref = nx.maximum_flow_value(g, s, t)
+    got = lg.max_flow(g, s, t)["flow_value"]
+    return None if math.isclose(ref, got) else f"flow {s!r}->{t!r}: {got} != {ref}"
+
+
+def _scc(g, s, seed):
+    ref = {frozenset(c) for c in nx.strongly_connected_components(g)}
+    got = {frozenset(c) for c in lg.tarjan_scc(g)}
+    return None if ref == got else f"SCCs differ: {len(got)} vs ref {len(ref)}"
+
+
+def _topo(method):
+    def run(g, s, seed):
+        dag = nx.DiGraph((u, v) for u, v in g.edges() if repr(u) < repr(v))
+        dag.add_nodes_from(g)
+        order = lg.topological_sort(dag, method=method)
+        if sorted(map(repr, order)) != sorted(map(repr, dag)):
+            return "order is not a permutation of the nodes"
+        pos = {v: i for i, v in enumerate(order)}
+        bad = [(u, v) for u, v in dag.edges() if pos[u] > pos[v]]
+        return f"edges out of order: {bad[:3]}" if bad else None
+
+    return run
+
+
+CHECKS: Dict[str, Check] = {
+    c.name: c
+    for c in [
+        Check("dijkstra", _sssp(lg.dijkstra), NONNEG),
+        Check("dijkstra_with_path", _dwp_paths, NONNEG),
+        Check("bellman_ford", _sssp(lambda g, s: lg.bellman_ford(g, s)["distances"]),
+              [f for f in FAMILIES if f != "undirected"]),
+        Check("breaking_barrier_sssp", _sssp(lg.breaking_barrier_sssp), DIRECTED_NONNEG),
+        Check("floyd_warshall", _apsp(lambda g: lg.floyd_warshall(g)["distances"]),
+              [f for f in FAMILIES if f != "undirected"]),
+        Check("johnson", _apsp(lambda g: lg.johnson(g)["distances"]),
+              [f for f in FAMILIES if f != "undirected"]),
+        Check("astar", _p2p(lambda g, s, t: (lambda r: (r["path"], r["distance"]))(lg.astar(g, s, t))),
+              NONNEG),
+        Check("bidirectional_dijkstra",
+              _p2p(lambda g, s, t: (lambda r: (r["path"], r["distance"]))(lg.bidirectional_dijkstra(g, s, t))),
+              NONNEG),
+        Check("bellman_ford_path",
+              _p2p(lambda g, s, t: (lambda r: (r["path"], r["distance"]))(lg.bellman_ford_path(g, s, t))),
+              [f for f in FAMILIES if f != "undirected"]),
+        Check("johnson_path", _p2p(lambda g, s, t: (lg.johnson_path(g, s, t), None)),
+              [f for f in FAMILIES if f != "undirected"]),
+        Check("floyd_warshall_path", _p2p(lambda g, s, t: (lg.floyd_warshall_path(g, s, t), None)),
+              [f for f in FAMILIES if f != "undirected"]),
+        Check("bfs", _bfs, FAMILIES),
+        Check("kruskal_mst", _mst(lg.kruskal_mst), ["undirected"]),
+        Check("prim_mst", _mst(lg.prim_mst), ["undirected"]),
+        Check("max_flow", _flow, ["pos", "sparse", "strnodes"]),
+        Check("tarjan_scc", _scc, ["pos", "sparse", "selfloop", "strnodes"]),
+        Check("topological_sort[dfs]", _topo("dfs"), ["pos", "sparse", "strnodes"]),
+        Check("topological_sort[kahn]", _topo("kahn"), ["pos", "sparse", "strnodes"]),
+    ]
+}
+
+# Checks with a tracked, not-yet-fixed bug.  test_oracle.py marks their
+# sweeps xfail(strict=False) (a sweep may pass by luck); the deterministic,
+# strict repro lives in tests/unit/test_known_bugs.py.  When the bug is fixed,
+# delete the entry here AND the xfail marker there.
+KNOWN_BUGS: Dict[str, str] = {
+    "breaking_barrier_sssp":
+        "~0.1-0.3% of random graphs in every family: wrong distances / missing "
+        "reachable nodes (pure + Cython). Repro: test_known_bugs.py",
+}
+
+
+def run_check(name: str, family: str, seed: int) -> Optional[str]:
+    g, s = make_graph(family, seed)
+    try:
+        return CHECKS[name].run(g, s, seed)
+    except Exception as e:  # an exception is a failure, not a crash of the harness
+        return f"raised {type(e).__name__}: {e}"
+
+
+def sweep(name: str, family: str, seeds: int) -> List[Tuple[int, str]]:
+    fails = []
+    for seed in range(seeds):
+        err = run_check(name, family, seed)
+        if err:
+            fails.append((seed, err))
+    return fails
+
+
+# ---------------------------------------------------------------------------
+# Shrinking: greedy edge/node deletion while the check still fails
+# ---------------------------------------------------------------------------
+
+
+def shrink(name: str, family: str, seed: int) -> Tuple[nx.Graph, object, str]:
+    g, s = make_graph(family, seed)
+    check = CHECKS[name].run
+
+    def fails(h):
+        try:
+            return check(h.copy(), s, seed)
+        except Exception as e:
+            return f"raised {type(e).__name__}: {e}"
+
+    err = fails(g)
+    assert err, "seed does not fail"
+    changed = True
+    while changed:
+        changed = False
+        for v in [v for v in list(g) if v != s]:
+            h = g.copy()
+            h.remove_node(v)
+            e = fails(h)
+            if e:
+                g, err, changed = h, e, True
+        for u, v in list(g.edges()):
+            h = g.copy()
+            h.remove_edge(u, v)
+            e = fails(h)
+            if e:
+                g, err, changed = h, e, True
+    return g, s, err
+
+
+def as_regression_test(name: str, g: nx.Graph, s, err: str) -> str:
+    cls = "nx.DiGraph" if g.is_directed() else "nx.Graph"
+    lines = [
+        f"def test_{name.replace('[', '_').replace(']', '')}_regression():",
+        f"    # shrunk by tests/oracle.py — was: {err}",
+        f"    G = {cls}()",
+        f"    G.add_nodes_from({list(g)!r})",
+    ]
+    for u, v, d in g.edges(data=True):
+        lines.append(f"    G.add_edge({u!r}, {v!r}, **{dict(d)!r})")
+    lines.append(f"    assert run_oracle_graph({name!r}, G, {s!r}) is None")
+    return "\n".join(lines)
+
+
+def run_oracle_graph(name: str, g: nx.Graph, s, seed: int = 0) -> Optional[str]:
+    """Run one check on a hand-built graph (for regression tests)."""
+    return CHECKS[name].run(g, s, seed)
+
+
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("check", nargs="?", help=f"one of: {', '.join(CHECKS)}")
+    ap.add_argument("--family", choices=FAMILIES)
+    ap.add_argument("--seeds", type=int, default=200)
+    ap.add_argument("--shrink", action="store_true", help="shrink first failure to a minimal graph")
+    a = ap.parse_args(argv)
+
+    names = [a.check] if a.check else list(CHECKS)
+    for n in names:
+        if n not in CHECKS:
+            ap.error(f"unknown check {n!r}")
+    total_fail = 0
+    for n in names:
+        fams = [a.family] if a.family else CHECKS[n].families
+        for fam in fams:
+            if fam not in CHECKS[n].families:
+                print(f"{n:28s} {fam:11s} n/a (family not supported)")
+                continue
+            fails = sweep(n, fam, a.seeds)
+            known = " [KNOWN_BUG]" if n in KNOWN_BUGS else ""
+            if not fails:
+                print(f"{n:28s} {fam:11s} ok  {a.seeds}/{a.seeds}{known}")
+                continue
+            total_fail += 1
+            seed, err = fails[0]
+            print(f"{n:28s} {fam:11s} FAIL {len(fails)}/{a.seeds}{known}  first seed={seed}: {err}")
+            if a.shrink:
+                g, s, e = shrink(n, fam, seed)
+                print(f"\n# minimal: {g.number_of_nodes()} nodes, {g.number_of_edges()} edges\n")
+                print(as_regression_test(n, g, s, e))
+                print()
+    return 1 if total_fail else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

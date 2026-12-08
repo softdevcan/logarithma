@@ -1,0 +1,103 @@
+"""
+Scaling benchmark: wall time vs n, ratio to NetworkX, empirical exponent.
+
+    python scripts/dev/bench.py                              # dijkstra + breaking_barrier_sssp
+    python scripts/dev/bench.py breaking_barrier_sssp --sizes 1000 4000 16000
+    python scripts/dev/bench.py dijkstra --degree 8 --repeat 5 --save
+
+Graph: random directed G(n, m = degree*n), uniform(0,1) weights, fixed seed.
+`slope` is the least-squares exponent b in time ~ n^b over the sizes given
+(m grows with n, so O(m log n) reads ~1.0-1.1; anything near 2 is quadratic).
+--save writes tests/benchmarks/results/<date>_<algo>.json (cite it in claims).
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import math
+import platform
+import random
+import sys
+import time
+from pathlib import Path
+
+import networkx as nx
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src"))
+import logarithma as lg  # noqa: E402
+
+ALGOS = {
+    "dijkstra": lambda g, s: lg.dijkstra(g, s),
+    "breaking_barrier_sssp": lambda g, s: lg.breaking_barrier_sssp(g, s),
+    "bellman_ford": lambda g, s: lg.bellman_ford(g, s),
+    "bfs": lambda g, s: lg.bfs(g, s),
+    "nx.dijkstra": lambda g, s: nx.single_source_dijkstra_path_length(g, s),
+}
+
+
+def make(n: int, degree: int, seed: int = 1) -> nx.DiGraph:
+    g = nx.gnm_random_graph(n, degree * n, seed=seed, directed=True)
+    rnd = random.Random(seed)
+    for u, v in g.edges():
+        g[u][v]["weight"] = rnd.random()
+    return g
+
+
+def best_of(fn, g, repeat: int) -> float:
+    times = []
+    for _ in range(repeat):
+        t = time.perf_counter()
+        fn(g, 0)
+        times.append(time.perf_counter() - t)
+    return min(times)
+
+
+def slope(ns, ts) -> float:
+    xs, ys = [math.log(n) for n in ns], [math.log(t) for t in ts]
+    mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+    return sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sum((x - mx) ** 2 for x in xs)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("algos", nargs="*", help=f"default: dijkstra breaking_barrier_sssp; choices: {', '.join(ALGOS)}")
+    ap.add_argument("--sizes", nargs="+", type=int, default=[1000, 2000, 4000, 8000])
+    ap.add_argument("--degree", type=int, default=4)
+    ap.add_argument("--repeat", type=int, default=3)
+    ap.add_argument("--save", action="store_true")
+    a = ap.parse_args()
+    a.algos = a.algos or ["dijkstra", "breaking_barrier_sssp"]
+    for name in a.algos:
+        if name not in ALGOS:
+            ap.error(f"unknown algo {name!r}")
+
+    try:
+        from logarithma.algorithms.shortest_path.breaking_barrier import _CYTHON_AVAILABLE as cy
+    except Exception:
+        cy = None
+    print(f"python {platform.python_version()}  cython={cy}  degree={a.degree}  repeat={a.repeat}")
+
+    graphs = {n: make(n, a.degree) for n in a.sizes}
+    base = {n: best_of(ALGOS["nx.dijkstra"], graphs[n], a.repeat) for n in a.sizes}
+    report = {"date": dt.date.today().isoformat(), "python": platform.python_version(), "cython": cy,
+              "degree": a.degree, "sizes": a.sizes, "nx_dijkstra_s": base, "algos": {}}
+    for name in a.algos:
+        ts = [best_of(ALGOS[name], graphs[n], a.repeat) for n in a.sizes]
+        b = slope(a.sizes, ts) if len(a.sizes) > 1 else float("nan")
+        cells = "  ".join(f"n={n}: {t:.4f}s ({t / base[n]:.1f}x nx)" for n, t in zip(a.sizes, ts))
+        print(f"{name:24s} slope={b:.2f}  {cells}")
+        report["algos"][name] = {"seconds": ts, "ratio_vs_nx": [t / base[n] for n, t in zip(a.sizes, ts)], "slope": b}
+    if a.save:
+        out = ROOT / "tests" / "benchmarks" / "results"
+        out.mkdir(parents=True, exist_ok=True)
+        f = out / f"{report['date']}_{'+'.join(a.algos)}.json"
+        f.write_text(json.dumps(report, indent=2), encoding="utf-8")
+        print(f"saved {f.relative_to(ROOT)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
