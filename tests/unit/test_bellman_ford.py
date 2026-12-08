@@ -347,4 +347,6 @@ class TestBellmanFordStress:
             dijk = dijkstra(G, source)
             bf = bellman_ford(G, source)
             for node in G.nodes():
-                assert bf['distances'][node] == pytest.approx(dijk[node], rel=1e-9)
+                # v0.8: dijkstra omits unreachable nodes (NetworkX semantics)
+                expected = dijk.get(node, float('inf'))
+                assert bf['distances'][node] == pytest.approx(expected, rel=1e-9)

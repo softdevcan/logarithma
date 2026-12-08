@@ -17,6 +17,7 @@ Modules:
 from .shortest_path import (
     dijkstra,
     dijkstra_with_path,
+    dijkstra_batch,
     astar,
     astar_with_stats,
     euclidean_heuristic,
@@ -43,12 +44,18 @@ from .traversal import bfs, bfs_path, dfs, dfs_path, detect_cycle
 from .mst import kruskal_mst, prim_mst
 from .network_flow import max_flow
 from .graph_properties import tarjan_scc, topological_sort
-from .exceptions import NotDAGError, UndirectedGraphRequiredError
+from .exceptions import (
+    InvalidWeightError,
+    NotDAGError,
+    UndirectedGraphRequiredError,
+    UnsupportedInputError,
+)
 
 __all__ = [
     # Shortest Path
     'dijkstra',
     'dijkstra_with_path',
+    'dijkstra_batch',
     'astar',
     'astar_with_stats',
     'euclidean_heuristic',
@@ -87,4 +94,6 @@ __all__ = [
     'InvalidModeError',
     'NotDAGError',
     'UndirectedGraphRequiredError',
+    'InvalidWeightError',
+    'UnsupportedInputError',
 ]

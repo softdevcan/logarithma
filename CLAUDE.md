@@ -38,7 +38,7 @@ Kullanıcı hangi dilde yazarsa o dilde yanıt ver.
 ## İş akışları
 - Skill'ler: `/algoritma-ekle` (yeni algoritma), `/oracle` (yanlış sonuç → minimal repro → düzeltme),
   `/performans-olc` (hız/karmaşıklık ölçümü), `/surum-cikar` (yalnız kullanıcı başlatır; PyPI yayını).
-- Hakem paneli (salt okunur ajanlar): `hakem-dogruluk` + `hakem-api` (sonnet, dar kapsam, paralel)
+- Hakem paneli (salt okunur ajanlar): `hakem-dogruluk` + `hakem-api` (+ `rust/` değiştiyse `hakem-rust`) (sonnet, dar kapsam, paralel)
   → breaking-barrier ya da karmaşıklık iddiası varsa son kapı `hakem-makale` (opus). İstemde dosya
   listesi/diff aralığı ver; düzeltme sonrası aynı hakemi SendMessage ile sürdür.
 - Hook'lar (`.claude/settings.json` → `.claude/hooks/guard.py`): algoritma dosyası kaydedilince ilgili

@@ -19,7 +19,7 @@ Available algorithms:
     johnson_path          — Johnson's with path reconstruction
 """
 
-from .dijkstra import dijkstra, dijkstra_with_path
+from .dijkstra import dijkstra, dijkstra_batch, dijkstra_with_path
 from .astar import (
     astar,
     astar_with_stats,
@@ -46,6 +46,7 @@ __all__ = [
     # Dijkstra
     'dijkstra',
     'dijkstra_with_path',
+    'dijkstra_batch',
     # A*
     'astar',
     'astar_with_stats',

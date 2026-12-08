@@ -16,14 +16,24 @@ import networkx as nx
 # ---------------------------------------------------------------------------
 
 class GraphError(Exception):
-    """Base exception for all logarithma graph errors."""
-    pass
+    """Base exception for all logarithma graph errors.
+
+    Subclasses take structured arguments (not a message) and record them in
+    ``_init_args`` so instances survive pickling (multiprocessing, joblib).
+    """
+
+    def __reduce__(self):
+        args = getattr(self, "_init_args", None)
+        if args is None:
+            return super().__reduce__()
+        return (type(self), args)
 
 
 class EmptyGraphError(GraphError, ValueError):
     """Raised when an algorithm receives an empty graph."""
 
     def __init__(self, algorithm: str):
+        self._init_args = (algorithm,)
         self.algorithm = algorithm
         super().__init__(
             f"The graph is empty (has no nodes). "
@@ -35,6 +45,7 @@ class NodeNotFoundError(GraphError, ValueError):
     """Raised when a specified node does not exist in the graph."""
 
     def __init__(self, node: Any, role: str, graph_nodes_count: int):
+        self._init_args = (node, role, graph_nodes_count)
         self.node = node
         self.role = role
         super().__init__(
@@ -49,6 +60,7 @@ class NegativeWeightError(GraphError, ValueError):
     requires non-negative weights."""
 
     def __init__(self, u: Any, v: Any, weight: float, algorithm: str):
+        self._init_args = (u, v, weight, algorithm)
         self.u = u
         self.v = v
         self.weight = weight
@@ -57,6 +69,27 @@ class NegativeWeightError(GraphError, ValueError):
             f"Negative edge weight detected: '{u}' -> '{v}' (weight={weight}). "
             f"'{algorithm}' requires non-negative edge weights. "
             f"Use bellman_ford() for graphs with negative weights."
+        )
+
+
+class InvalidWeightError(GraphError, ValueError):
+    """Raised when an edge weight is not a usable real number (NaN or non-numeric).
+
+    Attributes:
+        u, v:    Endpoints of the offending edge.
+        weight:  The raw attribute value.
+        reason:  Short description, e.g. ``"NaN"`` or ``"not a real number"``.
+    """
+
+    def __init__(self, u: Any, v: Any, weight: Any, reason: str):
+        self._init_args = (u, v, weight, reason)
+        self.u = u
+        self.v = v
+        self.weight = weight
+        self.reason = reason
+        super().__init__(
+            f"Invalid weight on edge ({u!r}, {v!r}): {weight!r} ({reason}). "
+            f"Edge weights must be real numbers."
         )
 
 
@@ -69,6 +102,7 @@ class NegativeCycleError(GraphError, ValueError):
     """
 
     def __init__(self, source: Any, cycle: Optional[List[Any]] = None):
+        self._init_args = (source, cycle)
         self.source = source
         self.cycle = cycle
         cycle_str = f" Cycle: {' -> '.join(str(n) for n in cycle)}." if cycle else ""
@@ -82,6 +116,7 @@ class InvalidModeError(GraphError, ValueError):
     """Raised when an invalid algorithm mode/option is specified."""
 
     def __init__(self, mode: str, valid_modes: List[str], parameter: str = "mode"):
+        self._init_args = (mode, valid_modes, parameter)
         self.mode = mode
         self.valid_modes = valid_modes
         options = ", ".join(f"'{m}'" for m in valid_modes)
@@ -100,6 +135,7 @@ class NotDAGError(GraphError, ValueError):
     """
 
     def __init__(self, algorithm: str, cycle: Optional[List[Any]] = None):
+        self._init_args = (algorithm, cycle)
         self.algorithm = algorithm
         self.cycle = cycle
         cycle_str = (
@@ -122,6 +158,7 @@ class UndirectedGraphRequiredError(GraphError, TypeError):
     """
 
     def __init__(self, algorithm: str):
+        self._init_args = (algorithm,)
         self.algorithm = algorithm
         super().__init__(
             f"'{algorithm}' requires an undirected graph (nx.Graph). "
@@ -129,6 +166,22 @@ class UndirectedGraphRequiredError(GraphError, TypeError):
             f"Convert with G.to_undirected() if appropriate."
         )
 
+
+
+class UnsupportedInputError(GraphError, TypeError):
+    """Raised when an input is not of a supported kind (e.g. not a NetworkX
+    graph, or a ``weight`` that is not an edge-attribute name).
+
+    Attributes:
+        parameter: Name of the offending parameter.
+        detail:    What was given and what is supported.
+    """
+
+    def __init__(self, parameter: str, detail: str):
+        self._init_args = (parameter, detail)
+        self.parameter = parameter
+        self.detail = detail
+        super().__init__(f"Unsupported {parameter}: {detail}")
 
 # ---------------------------------------------------------------------------
 # Validation helpers

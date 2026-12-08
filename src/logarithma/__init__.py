@@ -39,6 +39,7 @@ from .algorithms import (
     # Dijkstra
     dijkstra,
     dijkstra_with_path,
+    dijkstra_batch,
     # A*
     astar,
     astar_with_stats,
@@ -75,13 +76,17 @@ from .algorithms import (
     InvalidModeError,
     NotDAGError,
     UndirectedGraphRequiredError,
+    InvalidWeightError,
+    UnsupportedInputError,
 )
 from .algorithms.traversal import bfs, bfs_path, dfs, dfs_path, detect_cycle
+from .graph import Graph
 
 __all__ = [
     # Shortest Path
     'dijkstra',
     'dijkstra_with_path',
+    'dijkstra_batch',
     'astar',
     'astar_with_stats',
     'euclidean_heuristic',
@@ -120,6 +125,10 @@ __all__ = [
     'InvalidModeError',
     'NotDAGError',
     'UndirectedGraphRequiredError',
+    'InvalidWeightError',
+    'UnsupportedInputError',
+    # lg.Graph is public but kept out of __all__: `from logarithma import *` would
+    # otherwise shadow networkx.Graph.
     # Metadata
     '__version__',
     '__author__',

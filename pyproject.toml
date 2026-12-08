@@ -5,13 +5,13 @@ build-backend = "maturin"
 [project]
 name = "logarithma"
 version = "0.7.0"
-description = "High-performance graph algorithms library featuring advanced shortest path algorithms"
+description = "Faster shortest paths for NetworkX, with identical results. A Rust-core NetworkX backend for the Dijkstra family."
 readme = "README.md"
 license = {file = "LICENSE"}
 authors = [
     {name = "Can AKYILDIRIM", email = "akyildirimcan@gmail.com"},
 ]
-keywords = ["graph", "algorithms", "shortest-path", "optimization"]
+keywords = ["networkx", "networkx-backend", "dijkstra", "shortest-path", "graph", "rust", "algorithms"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Programming Language :: Python :: 3",
@@ -24,7 +24,7 @@ classifiers = [
 requires-python = ">=3.12"
 dependencies = [
     "numpy>=1.26",
-    "networkx>=3.2",
+    "networkx>=3.4",  # nx.config.backend_priority.algos (NetworkX backend)
 ]
 
 [project.optional-dependencies]
@@ -34,11 +34,18 @@ dev = [
     "isort>=5.0",
     "flake8>=5.0",
     "maturin>=1.16,<2",
+    "scipy",  # NetworkX backend test mode (NETWORKX_TEST_BACKEND) imports it
 ]
 viz = [
     "matplotlib>=3.5",
     "plotly>=5.0",
 ]
+
+[project.entry-points."networkx.backends"]
+logarithma = "logarithma.nx_backend:backend_interface"
+
+[project.entry-points."networkx.backend_info"]
+logarithma = "_logarithma_nx:get_info"
 
 [project.urls]
 Homepage = "https://github.com/softdevcan/logarithma"
@@ -50,6 +57,8 @@ Repository = "https://github.com/softdevcan/logarithma"
 manifest-path = "rust/Cargo.toml"
 python-source = "src"
 module-name = "logarithma._core"
+# import-free backend metadata package (NetworkX loads it during `import networkx`)
+python-packages = ["_logarithma_nx"]
 exclude = ["**/CLAUDE.md"]
 
 [tool.black]

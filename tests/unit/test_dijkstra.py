@@ -68,8 +68,8 @@ class TestDijkstra:
         
         assert result['A'] == 0
         assert result['B'] == 1
-        assert result['C'] == float('inf')
-        assert result['D'] == float('inf')
+        # v0.8: unreachable nodes are omitted, as in NetworkX
+        assert 'C' not in result and 'D' not in result
     
     def test_single_node(self):
         """Test with single node graph"""
@@ -154,8 +154,9 @@ class TestDijkstraWithPath:
         
         result = dijkstra_with_path(G, 'A')
         
-        assert result['distances']['C'] == float('inf')
-        assert result['paths']['C'] == []
+        # v0.8: unreachable nodes are omitted, as in NetworkX
+        assert 'C' not in result['distances'] and 'C' not in result['paths']
+        assert dijkstra_with_path(G, 'A', 'C')['paths'] == {'C': []}
     
     def test_target_not_in_graph(self):
         """Test error handling for invalid target"""
@@ -187,3 +188,100 @@ class TestDijkstraWithPath:
         # Should find shortest path without using self-loop
         assert result['distances']['A'] == 0
         assert result['distances']['B'] == 2
+
+
+# -- regressions fixed by the Rust core (v0.8); were strict-xfail in test_known_bugs.py --
+
+import logarithma as lg  # noqa: E402
+from logarithma import GraphError  # noqa: E402
+
+
+def test_dijkstra_with_path_target_zero():
+    G = nx.DiGraph([(1, 0), (0, 2)])
+    assert set(lg.dijkstra_with_path(G, 1, target=0)["paths"]) == {0}
+
+
+def test_dijkstra_mixed_node_types():
+    G = nx.Graph()
+    G.add_edge("a", 1, weight=1)
+    G.add_edge("a", (2, 3), weight=1)
+    assert lg.dijkstra(G, "a") == {"a": 0, 1: 1, (2, 3): 1}
+
+
+def test_multigraph_not_silently_wrong():
+    G = nx.MultiDiGraph()
+    G.add_edge(0, 1, weight=5)
+    G.add_edge(0, 1, weight=7)
+    try:
+        d = lg.dijkstra(G, 0)
+    except GraphError:
+        return  # rejecting multigraphs explicitly is also a fix
+    assert d[1] == 5
+
+
+# -- dijkstra_batch, weight= / cutoff= (v0.8) --
+
+import math  # noqa: E402
+
+from logarithma import NodeNotFoundError, UnsupportedInputError  # noqa: E402
+import importlib  # noqa: E402
+
+dijkstra_module = importlib.import_module("logarithma.algorithms.shortest_path.dijkstra")
+
+
+def _random_digraph(seed=3, n=60, m=240):
+    G = nx.gnm_random_graph(n, m, seed=seed, directed=True)
+    for i, (u, v) in enumerate(G.edges()):
+        G[u][v]["weight"] = (i * 7919) % 13 + 0.5
+    return G
+
+
+@pytest.mark.parametrize("chunk", [1, 7, 64])
+def test_dijkstra_batch_equals_single_runs_across_chunks(monkeypatch, chunk):
+    monkeypatch.setattr(dijkstra_module, "BATCH_CHUNK", chunk)
+    G = _random_digraph()
+    sources = list(G)[:20]
+    out = lg.dijkstra_batch(G, sources)
+    assert list(out) == sources
+    for s in sources:
+        assert list(out[s].items()) == list(lg.dijkstra(G, s).items())
+
+
+def test_dijkstra_batch_on_lg_graph_with_cutoff_and_errors():
+    G = _random_digraph()
+    g = lg.Graph(G)
+    out = lg.dijkstra_batch(g, [0, 1], cutoff=3)
+    assert out[0] == nx.single_source_dijkstra_path_length(G, 0, cutoff=3)
+    with pytest.raises(NodeNotFoundError):
+        lg.dijkstra_batch(g, [0, "missing"])
+    assert lg.dijkstra_batch(g, []) == {}
+
+
+def test_weight_attribute_and_compiled_graph_mismatch():
+    G = nx.DiGraph()
+    G.add_edge("a", "b", cost=1, weight=10)
+    G.add_edge("a", "c", cost=5, weight=1)
+    G.add_edge("c", "b", cost=1, weight=1)
+    assert lg.dijkstra(G, "a", weight="cost") == {"a": 0.0, "b": 1.0, "c": 5.0}
+    with pytest.raises(UnsupportedInputError):
+        lg.dijkstra(lg.Graph(G), "a", weight="cost")  # compiled with weight="weight"
+
+
+def test_cutoff_huge_int_and_non_number():
+    G = nx.path_graph(4)
+    assert lg.dijkstra(G, 0, cutoff=10**400) == lg.dijkstra(G, 0)
+    with pytest.raises(UnsupportedInputError):
+        lg.dijkstra(G, 0, cutoff="x")
+
+
+def test_cutoff_boundary_matches_networkx():
+    G = nx.path_graph(5)
+    assert lg.dijkstra(G, 0, cutoff=2) == nx.single_source_dijkstra_path_length(G, 0, cutoff=2)
+    assert math.isclose(max(lg.dijkstra(G, 0, cutoff=2).values()), 2.0)
+
+
+def test_big_int_weight_rejected():
+    G = nx.DiGraph([(0, 1, {"weight": 2**53 + 1})])
+    with pytest.raises(lg.InvalidWeightError):
+        lg.dijkstra(G, 0)
+    assert lg.dijkstra(nx.DiGraph([(0, 1, {"weight": 2**53})]), 0)[1] == float(2**53)

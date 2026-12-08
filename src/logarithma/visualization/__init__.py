@@ -21,7 +21,7 @@ Basic Usage:
     >>> 
     >>> # Visualize shortest path
     >>> from logarithma import dijkstra_with_path
-    >>> distance, path = dijkstra_with_path(G, 0, 33)
+    >>> path = dijkstra_with_path(G, 0, 33)['paths'][33]
     >>> plot_shortest_path(G, path, title=f"Shortest Path (d={distance})")
 
 Requirements:

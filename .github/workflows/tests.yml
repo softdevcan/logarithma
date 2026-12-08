@@ -34,7 +34,7 @@ jobs:
         run: rustup component add clippy rustfmt
       - name: Install (builds the Rust extension via maturin)
         run: python -m pip install -e ".[dev,viz]"
-      - name: Gate (exports, raises, version, rust fmt/clippy/test, unit tests)
+      - name: Gate (exports, raises, version, rust fmt/clippy/test, unit tests, NetworkX tests on backend)
         run: python -X utf8 scripts/dev/check.py
       - name: Deep oracle sweep vs NetworkX
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'

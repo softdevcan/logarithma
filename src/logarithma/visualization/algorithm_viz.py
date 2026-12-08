@@ -137,7 +137,8 @@ def plot_path_comparison(
     Example:
         >>> # Compare Dijkstra and BFS paths
         >>> from logarithma import dijkstra_with_path, bfs_path
-        >>> dist1, path1 = dijkstra_with_path(G, 0, 10)
+        >>> r = dijkstra_with_path(G, 0, 10)
+        >>> dist1, path1 = r['distances'][10], r['paths'][10]
         >>> path2 = bfs_path(G, 0, 10)
         >>> paths = {'Dijkstra': path1, 'BFS': path2}
         >>> distances = {'Dijkstra': dist1, 'BFS': len(path2)-1}

@@ -1,0 +1,38 @@
+"""NetworkX backend metadata for logarithma.
+
+NetworkX calls ``get_info`` while ``import networkx`` is still running, so this
+package must not import networkx or logarithma (that would be circular).
+The backend itself is ``logarithma.nx_backend``.
+"""
+
+_FUNCTIONS = (
+    "single_source_dijkstra_path_length",
+    "single_source_dijkstra_path",
+    "single_source_dijkstra",
+    "multi_source_dijkstra_path_length",
+    "multi_source_dijkstra_path",
+    "multi_source_dijkstra",
+    "dijkstra_path_length",
+    "dijkstra_path",
+    "bidirectional_dijkstra",
+    "all_pairs_dijkstra_path_length",
+    "all_pairs_dijkstra_path",
+    "all_pairs_dijkstra",
+)
+
+_NOTE = (
+    "Runs on logarithma's Rust core with identical results (values, chosen path among "
+    "equal-length paths, exceptions). Weight functions and negative weights fall back "
+    "to NetworkX."
+)
+
+
+def get_info():
+    return {
+        "backend_name": "logarithma",
+        "project": "logarithma",
+        "package": "logarithma",
+        "url": "https://github.com/softdevcan/logarithma",
+        "short_summary": "Rust-accelerated shortest paths for NetworkX graphs.",
+        "functions": {name: {"additional_docs": _NOTE} for name in _FUNCTIONS},
+    }

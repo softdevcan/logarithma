@@ -26,6 +26,7 @@ from pathlib import Path
 import networkx as nx
 
 ROOT = Path(__file__).resolve().parents[2]
+nx.config.warnings_to_ignore.add("cache")  # "using cached converted graph" notices
 sys.path.insert(0, str(ROOT / "src"))
 import logarithma as lg  # noqa: E402
 
@@ -35,7 +36,28 @@ ALGOS = {
     "bellman_ford": lambda g, s: lg.bellman_ford(g, s),
     "bfs": lambda g, s: lg.bfs(g, s),
     "nx.dijkstra": lambda g, s: nx.single_source_dijkstra_path_length(g, s),
+    "graph_conversion": lambda g, s: lg.Graph.from_networkx(g),
+    # graph compiled once (outside the timer), then one query: the repeated-query path
+    "dijkstra[lg.Graph]": lambda g, s: lg.dijkstra(_compiled(g), s),
+    # 64 sources in parallel on a compiled graph vs. what nx needs for the same work
+    "dijkstra_batch64": lambda g, s: lg.dijkstra_batch(_compiled(g), list(g)[:64]),
+    "nx.dijkstra x64": lambda g, s: [nx.single_source_dijkstra_path_length(g, x) for x in list(g)[:64]],
+    # NetworkX backend: what users of nx get (first call converts, later calls hit nx's cache)
+    "nx backend (first call)": lambda g, s: (
+        g.__networkx_cache__.clear(), nx.single_source_dijkstra_path_length(g, s, backend="logarithma"))[1],
+    "nx backend (cached)": lambda g, s: nx.single_source_dijkstra_path_length(g, s, backend="logarithma"),
 }
+
+
+_CACHE: dict = {}
+
+
+def _compiled(g):
+    """lg.Graph for g, built once per graph (first call happens in an untimed warm-up)."""
+    key = id(g)
+    if key not in _CACHE:
+        _CACHE[key] = lg.Graph(g)
+    return _CACHE[key]
 
 
 def make(n: int, degree: int, seed: int = 1) -> nx.DiGraph:
@@ -47,6 +69,7 @@ def make(n: int, degree: int, seed: int = 1) -> nx.DiGraph:
 
 
 def best_of(fn, g, repeat: int) -> float:
+    fn(g, 0)  # warm-up (also builds any cached lg.Graph)
     times = []
     for _ in range(repeat):
         t = time.perf_counter()

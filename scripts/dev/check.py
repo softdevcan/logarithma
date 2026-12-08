@@ -13,6 +13,10 @@ Gates
               rust/ source (stale binary = old code runs); cargo fmt --check;
               full mode adds cargo clippy -D warnings and cargo test
     tests     pytest tests/unit -q
+    nx-backend  NetworkX's own shortest_paths tests on the logarithma backend
+              (NETWORKX_TEST_BACKEND=logarithma, NETWORKX_FALLBACK_TO_NX=True: functions the
+              backend does not implement run on NetworkX; needs scipy). That the backend
+              itself runs is asserted by tests/unit/test_nx_backend.py.
 
 Exit code 1 if any gate fails.
 """
@@ -100,7 +104,7 @@ def check_rust(full: bool):
     problems = []
     # 1) the extension the tests will import is built from the current sources
     binaries = list(SRC.glob("_core*.pyd")) + list(SRC.glob("_core*.so"))
-    sources = list((RUST / "src").rglob("*.rs")) + [RUST / "Cargo.toml"]
+    sources = list((RUST / "src").rglob("*.rs")) + [RUST / "Cargo.toml", RUST / "Cargo.lock"]
     newest_src = max(s.stat().st_mtime for s in sources)
     if not binaries:
         problems.append("logarithma._core not built -> pip install -e . (or maturin develop --release)")
@@ -140,6 +144,19 @@ def check_tests():
         gate("tests", fails + [summary])
 
 
+def check_nx_backend():
+    env = dict(os.environ, NETWORKX_TEST_BACKEND="logarithma", NETWORKX_FALLBACK_TO_NX="True")
+    r = subprocess.run([sys.executable, "-m", "pytest", "--pyargs", "networkx.algorithms.shortest_paths",
+                        "-q", "-p", "no:cacheprovider", "--no-header"],
+                       cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    lines = (r.stdout + r.stderr).strip().splitlines()
+    summary = lines[-1] if lines else "no output"
+    if r.returncode == 0:
+        gate(f"nx-backend ({summary.strip('= ')}, with NetworkX fallback)", [])
+    else:
+        gate("nx-backend", [l for l in lines if l.startswith(("FAILED", "ERROR", "E "))][:15] + [summary])
+
+
 def main() -> int:
     check_exports()
     check_raises()
@@ -148,6 +165,7 @@ def main() -> int:
     check_rust(full)
     if full:
         check_tests()
+        check_nx_backend()
     bad = 0
     for name, problems in results:
         print(f"{'ok  ' if not problems else 'FAIL'} {name}")

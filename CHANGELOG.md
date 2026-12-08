@@ -5,6 +5,59 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed (breaking)
+- `dijkstra`, `dijkstra_with_path` and `bidirectional_dijkstra` run on the Rust core and follow
+  NetworkX semantics exactly (same settle order, same path among equal-length paths; checked on
+  2,100 random graphs against `nx.single_source_dijkstra*` / `nx.bidirectional_dijkstra`):
+  - unreachable nodes are omitted from results (were `float('inf')` / `[]`);
+  - distances have NetworkX's types: ints when every weight is an int, floats when every weight
+    is a float (a source is the int `0`); graphs mixing int and float weights get floats;
+  - negative weights are rejected anywhere in the graph (`NegativeWeightError`), not only on
+    reachable edges; NaN / non-numeric weights raise `InvalidWeightError`.
+- New optional parameters: `weight=` (all three), `cutoff=` (`dijkstra`, `dijkstra_with_path`).
+  All three accept a NetworkX graph or an `lg.Graph`.
+
+### Added
+- **NetworkX backend** (`backend="logarithma"` or `NETWORKX_BACKEND_PRIORITY=logarithma`) for
+  `single_source_dijkstra[_path][_length]`, `multi_source_dijkstra[_path][_length]`,
+  `dijkstra_path[_length]`, `bidirectional_dijkstra` and `all_pairs_dijkstra[_path][_length]`:
+  same results, types and exceptions as NetworkX. Run by NetworkX itself: negative weights,
+  mixed int/float or non-native numeric weights, graphs under 64 nodes, and weight functions
+  (with the priority setting). `lg.Graph` objects can be passed to these NetworkX functions
+  directly; one compiled with another `weight` is refused, never silently used. On a directed
+  `lg.Graph` built by the user, `bidirectional_dijkstra` may choose another equal-length path
+  than NetworkX (distances equal); calls on the NetworkX graph match exactly. Requires
+  NetworkX >= 3.4.
+- `dijkstra_batch(G, sources)`: many single-source runs in parallel on all cores, GIL released.
+- Speed (100k nodes / 400k edges, vs `nx.single_source_dijkstra_path_length`; JSON in
+  `tests/benchmarks/results/`): backend first call incl. conversion 3.6x, later calls on the
+  same graph 12.7x, 64 sources via `dijkstra_batch` 32x. Search state is reused per `lg.Graph`,
+  so a query costs O(nodes reached): nearby point-to-point queries stay cheap on large graphs.
+  Results are returned as NetworkX-ordered dicts, which costs part of the raw kernel speed.
+- Integer weights beyond 2**53 (not exact as float64) are rejected with `InvalidWeightError` by
+  the `lg.*` functions; the NetworkX backend hands such graphs to NetworkX.
+- `lg.Graph`: immutable CSR snapshot of any NetworkX graph (incl. multigraphs and views), built
+  in the Rust core. Weight semantics match NetworkX (`data.get(weight, 1)`, minimum over parallel
+  edges); neighbour order follows `G.adj`. Converting 100k nodes / 400k edges takes ~0.11 s.
+- `InvalidWeightError` (`GraphError`, `ValueError`): NaN or non-numeric edge weight.
+- `UnsupportedInputError` (`GraphError`, `TypeError`): input of an unsupported kind (not a NetworkX
+  graph, `weight` that is not an attribute name).
+- All logarithma exceptions can be pickled (multiprocessing, joblib).
+
+### Changed
+- README / PyPI description / documentation site lead with the positioning "Faster shortest paths
+  for NetworkX, with identical results." and measured numbers; `llms.txt` added. Claims about
+  `breaking_barrier_sssp` ("first Python implementation", "surpasses Dijkstra") replaced by its
+  actual status (experimental).
+
+### Fixed
+- `dijkstra_with_path(G, s, target=0)` ignored a target equal to `0`.
+- `dijkstra` / `dijkstra_with_path` raised `TypeError` on mixed-type node labels.
+- Multigraph edge weights were read incorrectly by the Dijkstra family.
+- `plot_shortest_path_comparison` unpacked the `dijkstra_with_path` dict into its keys.
+
 ## [0.7.0] - 2026-12-08
 
 Infrastructure release: new build system and CI ahead of the Rust core (v0.8.0).

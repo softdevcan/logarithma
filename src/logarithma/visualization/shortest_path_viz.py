@@ -740,7 +740,9 @@ def plot_shortest_path_comparison(
     results: Dict[str, Dict] = {}
 
     if "dijkstra" in algorithms:
-        dist, path = dijkstra_with_path(graph, source, target)
+        r = dijkstra_with_path(graph, source, target)
+        dist = r["distances"].get(target, float("inf"))
+        path = r["paths"][target]
         results["dijkstra"] = {
             "label": "Dijkstra",
             "distance": dist,

@@ -1,6 +1,656 @@
 //! PyO3 boundary: the only module that knows about Python.
+//!
+//! Errors raised here are instances of the classes in
+//! `logarithma.algorithms.exceptions` (looked up at call time), so Python
+//! callers see the same exception types as from the pure-Python code.
 
+use std::sync::{Mutex, OnceLock};
+
+use pyo3::exceptions::PyOverflowError;
 use pyo3::prelude::*;
+use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
+use pyo3::{PyTraverseError, PyVisit};
+
+use crate::graph::{CsrBuilder, CsrGraph};
+use crate::sssp::{self, Reached, Run, Scratch};
+
+/// Build an exception from `logarithma.algorithms.exceptions.<class>(*args)`.
+fn lg_error(py: Python<'_>, class: &str, args: Vec<Bound<'_, PyAny>>) -> PyErr {
+    let make = || -> PyResult<PyErr> {
+        let cls = py
+            .import("logarithma.algorithms.exceptions")?
+            .getattr(class)?;
+        Ok(PyErr::from_value(cls.call1(PyTuple::new(py, args)?)?))
+    };
+    make().unwrap_or_else(|e| e)
+}
+
+type Items<'py> = Vec<(Bound<'py, PyAny>, Bound<'py, PyAny>)>;
+
+/// Copy a mapping's items into `out` before touching them. Iterating a dict with
+/// PyO3 panics if it changes size, and Python callbacks run during the walk
+/// (`__float__`, `__hash__`, `__eq__`) may mutate the graph. Plain dicts take the
+/// fast path (no Python code runs while copying); views (`FilterAdjacency`, ...)
+/// go through `.items()`, which keeps their order.
+fn items_into<'py>(obj: &Bound<'py, PyAny>, out: &mut Items<'py>) -> PyResult<()> {
+    out.clear();
+    // Exact dicts only: a dict subclass may reorder items (OrderedDict.move_to_end,
+    // overridden __iter__/items), so it goes through `.items()` like a view.
+    if obj.is_exact_instance_of::<PyDict>() {
+        out.extend(obj.cast::<PyDict>()?.iter());
+        return Ok(());
+    }
+    for item in obj.call_method0("items")?.try_iter()? {
+        out.push(item?.extract()?);
+    }
+    Ok(())
+}
+
+/// What NetworkX would compute with a weight: exact `int`/`bool` (int sums),
+/// exact `float` (float sums), or another numeric type (Fraction, Decimal,
+/// numpy scalars...) whose arithmetic and result type the core does not reproduce.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Int,
+    Float,
+    Other,
+}
+
+/// Weight types seen while converting (decides result types and delegation).
+#[derive(Clone, Copy)]
+struct Stats {
+    all_int: bool,
+    all_float: bool,
+    native: bool,
+    max_abs: f64,
+}
+
+impl Stats {
+    fn new() -> Self {
+        Stats {
+            all_int: true,
+            all_float: true,
+            native: true,
+            max_abs: 0.0,
+        }
+    }
+
+    fn add(&mut self, w: f64, kind: Kind) {
+        self.all_int &= kind == Kind::Int;
+        self.all_float &= kind == Kind::Float;
+        self.native &= kind != Kind::Other;
+        self.max_abs = self.max_abs.max(w.abs());
+    }
+}
+
+/// A weight value as f64 and its kind, or the reason it is not usable.
+fn weight_value(raw: &Bound<'_, PyAny>) -> Result<(f64, Kind), &'static str> {
+    if raw.is_exact_instance_of::<PyFloat>() {
+        return Ok((
+            raw.cast::<PyFloat>().map(|f| f.value()).unwrap_or(f64::NAN),
+            Kind::Float,
+        ));
+    }
+    if raw.is_exact_instance_of::<PyBool>() {
+        return Ok((
+            if raw.is_truthy().unwrap_or(false) {
+                1.0
+            } else {
+                0.0
+            },
+            Kind::Int,
+        ));
+    }
+    if raw.is_exact_instance_of::<PyInt>() {
+        // Distances are f64 sums: an int beyond 2**53 would be rounded and could change
+        // which path is shortest (NetworkX sums exact ints), so reject it.
+        const EXACT: i64 = 1 << 53;
+        return match raw.extract::<i64>() {
+            Ok(i) if (-EXACT..=EXACT).contains(&i) => Ok((i as f64, Kind::Int)),
+            _ => Err("integer beyond 2**53 is not exact as float64"),
+        };
+    }
+    match raw.extract::<f64>() {
+        Ok(w) => Ok((w, Kind::Other)),
+        Err(e) if e.is_instance_of::<PyOverflowError>(raw.py()) => Err("out of float64 range"),
+        Err(_) => Err("not a real number"),
+    }
+}
+
+/// NetworkX semantics: `data.get(weight, 1)`; NaN and non-numbers are rejected.
+fn edge_weight<'py>(
+    py: Python<'py>,
+    data: &Bound<'py, PyAny>,
+    weight: &Bound<'py, PyString>,
+    u: &Bound<'py, PyAny>,
+    v: &Bound<'py, PyAny>,
+) -> PyResult<(f64, Kind)> {
+    let raw = if data.is_exact_instance_of::<PyDict>() {
+        match data.cast::<PyDict>()?.get_item(weight)? {
+            Some(x) => x,
+            None => return Ok((1.0, Kind::Int)),
+        }
+    } else {
+        // any other mapping (UserDict, ...): exactly NetworkX's `data.get(weight, 1)`
+        data.call_method1("get", (weight, 1))?
+    };
+    let reject = |reason: &str| {
+        lg_error(
+            py,
+            "InvalidWeightError",
+            vec![
+                u.clone(),
+                v.clone(),
+                raw.clone(),
+                PyString::new(py, reason).into_any(),
+            ],
+        )
+    };
+    let (w, kind) = weight_value(&raw).map_err(reject)?;
+    if w.is_nan() {
+        return Err(reject("NaN"));
+    }
+    Ok((w, kind))
+}
+
+/// Turn adjacency rows (already copied, see `items_into`) into CSR.
+fn adjacency_to_csr<'py>(
+    py: Python<'py>,
+    rows: &Items<'py>,
+    index: &Bound<'py, PyDict>,
+    multigraph: bool,
+    weight: &str,
+    stats: &mut Stats,
+) -> PyResult<CsrGraph> {
+    let wkey = PyString::new(py, weight);
+    let mut b = CsrBuilder::with_capacity(rows.len(), 0);
+    let (mut nbrs, mut keyed) = (Items::new(), Items::new());
+    for (u, nbr_map) in rows {
+        items_into(nbr_map, &mut nbrs)?;
+        for (v, data) in &nbrs {
+            let vi: u32 = index
+                .get_item(v)?
+                .ok_or_else(|| {
+                    pyo3::exceptions::PyKeyError::new_err(format!(
+                        "adjacency refers to unknown node {v}"
+                    ))
+                })?
+                .extract()?;
+            let w = if multigraph {
+                items_into(data, &mut keyed)?;
+                if keyed.is_empty() {
+                    continue; // a key dict with no edges is not an edge
+                }
+                let mut best = f64::INFINITY;
+                for (_, d) in &keyed {
+                    let (w, kind) = edge_weight(py, d, &wkey, u, v)?;
+                    stats.add(w, kind);
+                    best = best.min(w);
+                }
+                best
+            } else {
+                let (w, kind) = edge_weight(py, data, &wkey, u, v)?;
+                stats.add(w, kind);
+                w
+            };
+            b.push_arc(vi, w);
+        }
+        b.end_row();
+    }
+    Ok(b.finish())
+}
+
+/// Reverse CSR from `G._pred`, rows placed by node id (do not assume `_pred`
+/// iterates like `_adj`).
+fn pred_csr_with<'py>(
+    py: Python<'py>,
+    graph: &Bound<'py, PyAny>,
+    nodes: &Bound<'py, PyList>,
+    index: &Bound<'py, PyDict>,
+    multigraph: bool,
+    weight: &str,
+    stats: &mut Stats,
+) -> PyResult<CsrGraph> {
+    let n = nodes.len();
+    let mut rows = Items::new();
+    let pred = match graph.getattr("_pred") {
+        Ok(p) => p,
+        Err(_) => graph.getattr("pred")?,
+    };
+    items_into(&pred, &mut rows)?;
+    let mut placed: Vec<Option<(Bound<'py, PyAny>, Bound<'py, PyAny>)>> = vec![None; n];
+    for (k, v) in rows.drain(..) {
+        if let Some(i) = index.get_item(&k)? {
+            let i: usize = i.extract()?;
+            if i < n {
+                placed[i] = Some((k, v));
+            }
+        }
+    }
+    let empty = PyDict::new(py).into_any();
+    let ordered: Items<'py> = placed
+        .into_iter()
+        .enumerate()
+        .map(|(i, r)| match r {
+            Some(r) => Ok(r),
+            None => Ok((nodes.get_item(i)?, empty.clone())),
+        })
+        .collect::<PyResult<_>>()?;
+    adjacency_to_csr(py, &ordered, index, multigraph, weight, stats)
+}
+
+fn pred_csr<'py>(
+    py: Python<'py>,
+    graph: &Bound<'py, PyAny>,
+    nodes: &Bound<'py, PyList>,
+    index: &Bound<'py, PyDict>,
+    multigraph: bool,
+    weight: &str,
+) -> PyResult<CsrGraph> {
+    let mut st = Stats::new();
+    pred_csr_with(py, graph, nodes, index, multigraph, weight, &mut st)
+}
+
+/// Immutable CSR snapshot of a NetworkX graph (wrapped by `logarithma.Graph`).
+#[pyclass(name = "CsrGraph", module = "logarithma._core", frozen)]
+pub struct PyCsrGraph {
+    pub(crate) csr: CsrGraph,
+    /// Reverse arcs of a directed graph: from `G._pred` (NetworkX order) when
+    /// requested at conversion, otherwise transposed from `csr` on first use.
+    rev: OnceLock<CsrGraph>,
+    /// Reusable search state: a query costs O(nodes it reaches), not O(n).
+    pool: Mutex<Vec<Scratch>>,
+    nodes: Py<PyList>,
+    index: Py<PyDict>,
+    directed: bool,
+    multigraph: bool,
+    weight: String,
+    stats: Stats,
+    /// All weights are ints and every path sum stays below 2**53: distances are
+    /// exact and returned as Python ints, as NetworkX would.
+    int_dist: bool,
+}
+
+impl PyCsrGraph {
+    fn ids(&self, py: Python<'_>, nodes: &[Bound<'_, PyAny>]) -> PyResult<Vec<usize>> {
+        nodes.iter().map(|n| self.index_of(py, n)).collect()
+    }
+
+    fn reverse(&self) -> &CsrGraph {
+        if self.directed {
+            self.rev.get_or_init(|| self.csr.transpose())
+        } else {
+            &self.csr
+        }
+    }
+
+    fn take_scratch(&self) -> Scratch {
+        let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+        pool.pop().unwrap_or_else(|| Scratch::new(self.csr.n()))
+    }
+
+    fn give_scratch(&self, sc: Scratch) {
+        let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+        if pool.len() < 8 {
+            pool.push(sc);
+        }
+    }
+
+    /// A distance as NetworkX types it: int for exact-int graphs and for sources (0).
+    fn dist_obj<'py>(
+        &self,
+        py: Python<'py>,
+        d: f64,
+        is_source: bool,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        if self.int_dist || (is_source && d == 0.0) {
+            Ok((d as i64).into_pyobject(py)?.into_any())
+        } else {
+            Ok(PyFloat::new(py, d).into_any())
+        }
+    }
+
+    /// `{node: dist}` in settle order (NetworkX's dict order).
+    fn dist_dict<'py>(
+        &self,
+        py: Python<'py>,
+        order: &[u32],
+        sources: &[usize],
+        dist: impl Fn(usize, usize) -> f64,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let nodes = self.nodes.bind(py);
+        let out = PyDict::new(py);
+        for (i, &v) in order.iter().enumerate() {
+            let v = v as usize;
+            let is_source = sources.contains(&v);
+            out.set_item(
+                nodes.get_item(v)?,
+                self.dist_obj(py, dist(i, v), is_source)?,
+            )?;
+        }
+        Ok(out)
+    }
+
+    /// `{node: [path]}` for settled nodes, keyed in discovery order like NetworkX's
+    /// `paths`. Lists are built in settle order (a parent settles before its child,
+    /// so each path extends its parent's list), then inserted in discovery order.
+    fn path_dict<'py>(
+        &self,
+        py: Python<'py>,
+        run: &Run,
+        sc: &Scratch,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let nodes = self.nodes.bind(py);
+        let mut built: std::collections::HashMap<u32, Bound<'py, PyList>> =
+            std::collections::HashMap::with_capacity(run.order.len());
+        for &v in &run.order {
+            let node = nodes.get_item(v as usize)?;
+            let parent = sc.parent(v as usize);
+            let path = match built.get(&parent) {
+                Some(pp) if parent != sssp::NONE => {
+                    let l = pp.get_slice(0, usize::MAX).cast_into::<PyList>()?;
+                    l.append(&node)?;
+                    l
+                }
+                _ => PyList::new(py, [&node])?,
+            };
+            built.insert(v, path);
+        }
+        let out = PyDict::new(py);
+        for v in &run.discovered {
+            if let Some(path) = built.get(v) {
+                out.set_item(nodes.get_item(*v as usize)?, path)?;
+            }
+        }
+        Ok(out)
+    }
+
+    fn node_path<'py>(&self, py: Python<'py>, ids: &[u32]) -> PyResult<Bound<'py, PyList>> {
+        let nodes = self.nodes.bind(py);
+        let items = ids
+            .iter()
+            .map(|&i| nodes.get_item(i as usize))
+            .collect::<PyResult<Vec<_>>>()?;
+        PyList::new(py, items)
+    }
+}
+
+#[pymethods]
+impl PyCsrGraph {
+    /// Snapshot `graph` (any NetworkX graph class). Arc order follows `G.adj`;
+    /// parallel edges of a multigraph collapse to their minimum weight.
+    #[staticmethod]
+    #[pyo3(signature = (graph, weight = "weight", with_pred = false))]
+    fn from_networkx(
+        py: Python<'_>,
+        graph: &Bound<'_, PyAny>,
+        weight: &str,
+        with_pred: bool,
+    ) -> PyResult<Self> {
+        let directed: bool = graph.call_method0("is_directed")?.extract()?;
+        let multigraph: bool = graph.call_method0("is_multigraph")?.extract()?;
+        let mut rows = Items::new();
+        items_into(&graph.getattr("_adj")?, &mut rows)?;
+        let n = rows.len();
+        if n > u32::MAX as usize {
+            return Err(pyo3::exceptions::PyOverflowError::new_err(
+                "graphs with more than 2^32 - 1 nodes are not supported",
+            ));
+        }
+        let index = PyDict::new(py);
+        let nodes = PyList::empty(py);
+        for (i, (node, _)) in rows.iter().enumerate() {
+            index.set_item(node, i)?;
+            nodes.append(node)?;
+        }
+        let mut stats = Stats::new();
+        let csr = adjacency_to_csr(py, &rows, &index, multigraph, weight, &mut stats)?;
+        if (n as u64) + 2 * (csr.arcs() as u64) + 2 >= u64::from(u32::MAX) {
+            // sssp packs a per-run push counter into 32 bits; one run pushes at most
+            // nodes + arcs (bidirectional: 2 * arcs + 2)
+            return Err(PyOverflowError::new_err(
+                "graphs with nodes + 2 * arcs >= 2^32 are not supported",
+            ));
+        }
+        let rev = OnceLock::new();
+        if directed && with_pred {
+            let _ = rev.set(pred_csr(py, graph, &nodes, &index, multigraph, weight)?);
+        }
+        let int_dist =
+            stats.all_int && stats.max_abs * (n.saturating_sub(1) as f64) < 9007199254740992.0;
+        Ok(PyCsrGraph {
+            csr,
+            rev,
+            pool: Mutex::new(Vec::new()),
+            nodes: nodes.unbind(),
+            index: index.unbind(),
+            directed,
+            multigraph,
+            weight: weight.to_owned(),
+            stats,
+            int_dist,
+        })
+    }
+
+    /// Snapshot `G._pred` for the backward search (NetworkX's order) unless the
+    /// reverse arcs exist already. No-op for undirected graphs.
+    fn ensure_pred(&self, py: Python<'_>, graph: &Bound<'_, PyAny>) -> PyResult<()> {
+        if self.directed && self.rev.get().is_none() {
+            let mut st = Stats::new();
+            let pred = pred_csr_with(
+                py,
+                graph,
+                self.nodes.bind(py),
+                self.index.bind(py),
+                self.multigraph,
+                &self.weight,
+                &mut st,
+            )?;
+            let _ = self.rev.set(pred);
+        }
+        Ok(())
+    }
+
+    /// Whether every weight is an exact Python int/float/bool (NetworkX arithmetic
+    /// and result types are reproduced exactly).
+    #[getter]
+    fn native_weights(&self) -> bool {
+        self.stats.native
+    }
+
+    /// Whether distances are returned as exact ints (all weights ints, sums < 2**53).
+    #[getter]
+    fn int_distances(&self) -> bool {
+        self.int_dist
+    }
+
+    /// Whether all weights are ints (even if path sums might exceed 2**53).
+    #[getter]
+    fn int_weights(&self) -> bool {
+        self.stats.all_int
+    }
+
+    /// Whether all weights are floats (no int weights, no missing weights).
+    #[getter]
+    fn float_weights(&self) -> bool {
+        self.stats.all_float && self.csr.arcs() > 0
+    }
+
+    /// Lets the cycle collector see the node objects this snapshot holds
+    /// (a node that references the snapshot would otherwise leak).
+    fn __traverse__(&self, visit: PyVisit<'_>) -> Result<(), PyTraverseError> {
+        visit.call(&self.nodes)?;
+        visit.call(&self.index)?;
+        Ok(())
+    }
+
+    #[getter]
+    fn number_of_nodes(&self) -> usize {
+        self.csr.n()
+    }
+
+    /// Stored arcs: an undirected edge counts twice, a self-loop once.
+    #[getter]
+    fn number_of_arcs(&self) -> usize {
+        self.csr.arcs()
+    }
+
+    #[getter]
+    fn is_directed(&self) -> bool {
+        self.directed
+    }
+
+    #[getter]
+    fn is_multigraph(&self) -> bool {
+        self.multigraph
+    }
+
+    #[getter]
+    fn weight(&self) -> &str {
+        &self.weight
+    }
+
+    /// Copy of the node list (position = internal id).
+    fn nodes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
+        self.nodes
+            .bind(py)
+            .get_slice(0, usize::MAX)
+            .cast_into::<PyList>()
+            .map_err(Into::into)
+    }
+
+    /// Internal id of `node`; raises KeyError if absent.
+    fn index_of(&self, py: Python<'_>, node: &Bound<'_, PyAny>) -> PyResult<usize> {
+        match self.index.bind(py).get_item(node)? {
+            Some(i) => i.extract(),
+            None => Err(pyo3::exceptions::PyKeyError::new_err(node.clone().unbind())),
+        }
+    }
+
+    fn __contains__(&self, py: Python<'_>, node: &Bound<'_, PyAny>) -> PyResult<bool> {
+        self.index.bind(py).contains(node)
+    }
+
+    fn __len__(&self) -> usize {
+        self.csr.n()
+    }
+
+    /// First arc `(u, v, weight)` with a negative weight, or None.
+    fn negative_arc<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyTuple>>> {
+        let nodes = self.nodes.bind(py);
+        self.csr
+            .first_negative_arc()
+            .map(|(u, v, w)| {
+                PyTuple::new(
+                    py,
+                    [
+                        nodes.get_item(u)?,
+                        nodes.get_item(v)?,
+                        PyFloat::new(py, w).into_any(),
+                    ],
+                )
+            })
+            .transpose()
+    }
+
+    /// All arcs as `(u, v, weight)` tuples in storage order.
+    fn arcs<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
+        let nodes = self.nodes.bind(py);
+        let out = PyList::empty(py);
+        for (u, v, w) in self.csr.arc_list() {
+            out.append((nodes.get_item(u)?, nodes.get_item(v)?, w))?;
+        }
+        Ok(out)
+    }
+
+    /// Multi-source Dijkstra (NetworkX `_dijkstra_multisource` semantics).
+    /// Returns `(dist, paths)`; `paths` is None unless requested. Weights must be
+    /// non-negative (checked by the Python layer). Missing nodes raise KeyError.
+    #[pyo3(signature = (sources, target = None, cutoff = None, paths = false))]
+    fn dijkstra<'py>(
+        &self,
+        py: Python<'py>,
+        sources: Vec<Bound<'py, PyAny>>,
+        target: Option<Bound<'py, PyAny>>,
+        cutoff: Option<f64>,
+        paths: bool,
+    ) -> PyResult<(Bound<'py, PyDict>, Option<Bound<'py, PyDict>>)> {
+        let src = self.ids(py, &sources)?;
+        let tgt = target.map(|t| self.index_of(py, &t)).transpose()?;
+        let csr = &self.csr;
+        let mut sc = self.take_scratch();
+        let run = py.detach(|| sssp::dijkstra_in(csr, &mut sc, &src, tgt, cutoff));
+        let result = (|| {
+            let p = match (paths, tgt) {
+                (false, _) => None,
+                // only the target's path is needed: build that one chain, not every path
+                (true, Some(t)) => {
+                    let out = PyDict::new(py);
+                    let ids = sc.path_to(t);
+                    if !ids.is_empty() {
+                        out.set_item(self.nodes.bind(py).get_item(t)?, self.node_path(py, &ids)?)?;
+                    }
+                    Some(out)
+                }
+                (true, None) => Some(self.path_dict(py, &run, &sc)?),
+            };
+            let d = self.dist_dict(py, &run.order, &src, |_, v| sc.dist(v))?;
+            Ok((d, p))
+        })();
+        self.give_scratch(sc);
+        result
+    }
+
+    /// Bidirectional Dijkstra (NetworkX `_bidirectional_dijkstra` semantics):
+    /// `(distance, path)`, or None if `target` is unreachable.
+    fn bidirectional<'py>(
+        &self,
+        py: Python<'py>,
+        source: Bound<'py, PyAny>,
+        target: Bound<'py, PyAny>,
+    ) -> PyResult<Option<(Bound<'py, PyAny>, Bound<'py, PyList>)>> {
+        let (s, t) = (self.index_of(py, &source)?, self.index_of(py, &target)?);
+        let (fwd, bwd) = (&self.csr, self.reverse());
+        let mut sc = [self.take_scratch(), self.take_scratch()];
+        let found = py.detach(|| sssp::bidirectional_in(fwd, bwd, &mut sc, s, t));
+        let [a, b] = sc;
+        self.give_scratch(a);
+        self.give_scratch(b);
+        match found {
+            Some((d, ids)) => Ok(Some((
+                self.dist_obj(py, d, s == t)?,
+                self.node_path(py, &ids)?,
+            ))),
+            None => Ok(None),
+        }
+    }
+
+    /// Independent single-source runs, computed in parallel without the GIL.
+    /// Returns one `{node: dist}` per source, in the order given.
+    #[pyo3(signature = (sources, cutoff = None))]
+    fn dijkstra_many<'py>(
+        &self,
+        py: Python<'py>,
+        sources: Vec<Bound<'py, PyAny>>,
+        cutoff: Option<f64>,
+    ) -> PyResult<Bound<'py, PyList>> {
+        let src = self.ids(py, &sources)?;
+        let csr = &self.csr;
+        let runs: Vec<Reached> = py.detach(|| sssp::dijkstra_many(csr, &src, cutoff));
+        let out = PyList::empty(py);
+        for r in runs {
+            // convert and drop each run in turn (peak memory: one run + the dicts)
+            let src = r
+                .order
+                .first()
+                .map(|&v| v as usize)
+                .into_iter()
+                .collect::<Vec<_>>();
+            out.append(self.dist_dict(py, &r.order, &src, |i, _| r.dist[i])?)?;
+        }
+        Ok(out)
+    }
+}
 
 /// Health check used by tests and `scripts/dev/check.py` to prove the
 /// extension imports and runs.
@@ -13,5 +663,6 @@ fn ping() -> &'static str {
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", crate::VERSION)?;
     m.add_function(wrap_pyfunction!(ping, m)?)?;
+    m.add_class::<PyCsrGraph>()?;
     Ok(())
 }
