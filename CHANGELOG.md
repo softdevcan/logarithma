@@ -74,6 +74,9 @@ Tracked as strict-xfail repros in `tests/unit/test_known_bugs.py`:
 - `dijkstra` / `dijkstra_with_path` raised `TypeError` on mixed-type node labels.
 - Multigraph edge weights were read incorrectly by the Dijkstra family.
 - `plot_shortest_path_comparison` unpacked the `dijkstra_with_path` dict into its keys.
+- `plot_graph_interactive` failed with plotly 6 (`titleside` / `titlefont_size` were removed).
+- `examples/visualization/01` and `02` crashed (plotly 6; `dijkstra_with_path` / `bfs_path` /
+  `bfs` result shapes); all example scripts run again.
 
 ## [0.7.0] - 2026-12-08
 
