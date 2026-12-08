@@ -1,0 +1,21 @@
+tests/unit/test_nx_backend.py
+  s_98f72b94977d5e::t_085a995fed1528 1-174
+tests/unit/test_dijkstra.py
+  s_98f72b94977d5e::t_1fcb216b1006b1 222-224,232-287
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.8",
+  "base_commit_sha": "bee773b3fd0a2ee9db222aebe39c4cf7de895e8d",
+  "prompts": {},
+  "sessions": {
+    "s_98f72b94977d5e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "611b2e93-2bc5-47d5-96e8-8b9b61d28428",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "softdevcan <akyildirimcan@gmail.com>"
+    }
+  }
+}
