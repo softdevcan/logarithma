@@ -4,6 +4,7 @@
 //! `cargo test`); everything that touches Python lives in `py.rs`.
 
 pub mod bfs;
+pub mod centrality;
 pub mod graph;
 mod py;
 pub mod sssp;

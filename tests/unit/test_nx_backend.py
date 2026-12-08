@@ -380,3 +380,94 @@ def test_emptied_multigraph_key_dict_goes_to_networkx():
         assert ref == got
     with pytest.raises(lg.InvalidWeightError):
         lg.Graph(M)
+
+
+# -- centrality (NetworkX centrality/betweenness.py, closeness.py) ------------
+
+
+def _centrality_graph(seed, n, kind, cls):
+    import random
+
+    rnd = random.Random(seed)
+    G = cls()
+    labels = list(range(n)) if seed % 2 else [f"c{i}" for i in rnd.sample(range(500), n)]
+    rnd.shuffle(labels)
+    G.add_nodes_from(labels)
+    for _ in range(rnd.randint(0, 4 * n)):
+        w = {"int": rnd.randint(1, 5), "float": rnd.random(), "zero": rnd.choice([0, 1, 1]),
+             "ties": rnd.choice([1, 2])}[kind]
+        G.add_edge(rnd.choice(labels), rnd.choice(labels), weight=w, dist=w)
+    return G, labels
+
+
+CENTRALITY_CALLS = [
+    ("betweenness_centrality", {}),
+    ("betweenness_centrality", {"normalized": False}),
+    ("betweenness_centrality", {"endpoints": True}),
+    ("betweenness_centrality", {"weight": "weight"}),
+    ("betweenness_centrality", {"weight": "weight", "endpoints": True, "normalized": False}),
+    ("betweenness_centrality", {"k": 3, "seed": 7}),
+    ("betweenness_centrality", {"k": 3, "seed": 7, "weight": "weight", "endpoints": True}),
+    ("closeness_centrality", {}),
+    ("closeness_centrality", {"distance": "dist"}),
+    ("closeness_centrality", {"distance": "dist", "wf_improved": False}),
+]
+
+
+@pytest.mark.parametrize("seed", range(24))
+def test_centrality_random_graphs_bit_identical(seed):
+    kind = ["int", "float", "zero", "ties"][seed % 4]
+    cls = [nx.Graph, nx.DiGraph, nx.MultiGraph, nx.MultiDiGraph][(seed // 4) % 4]
+    G, labels = _centrality_graph(seed, 12 + seed, kind, cls)
+    for name, kwargs in CENTRALITY_CALLS + [("closeness_centrality", {"u": labels[0]}),
+                                            ("closeness_centrality", {"u": labels[-1], "distance": "dist"})]:
+        ref, got = _both(name, G, **kwargs)
+        assert ref == got, (name, kwargs)
+
+
+def test_betweenness_zero_weight_cycle_credits_pop_time_dependency():
+    # minimal repro: NetworkX adds delta[w] when w is popped; a later pop through the
+    # zero-weight cycle raises it, but the total keeps the earlier value
+    G = nx.DiGraph([(0, 5, {"weight": 0}), (5, 0, {"weight": 0})])
+    ref, got = _both("betweenness_centrality", G, weight="weight", normalized=False)
+    assert ref == got == ("ok", "{0: 0.0, 5: 0.0}")
+
+
+@pytest.mark.parametrize("weights", [
+    [(0, 1, -1), (1, 2, 3), (0, 2, 1)],        # negative
+    [(0, 1, 0.5), (1, 2, 1), (0, 2, 2)],       # mixed int / float
+    [(0, 1, float("nan")), (1, 2, 1)],         # NaN
+])
+def test_weighted_centrality_delegated_inputs(weights):
+    G = nx.DiGraph()
+    G.add_weighted_edges_from(weights)
+    for name, kwargs in [("betweenness_centrality", {"weight": "weight"}),
+                         ("closeness_centrality", {"distance": "weight"}),
+                         ("betweenness_centrality", {}), ("closeness_centrality", {})]:
+        ref, got = _both(name, G, **kwargs)
+        assert ref == got, (name, kwargs)
+
+
+def test_centrality_errors_and_odd_arguments():
+    G = nx.path_graph(5)
+    for name, kwargs in [("closeness_centrality", {"u": "missing"}), ("closeness_centrality", {"u": [1]}),
+                         ("betweenness_centrality", {"k": 99, "seed": 1}),
+                         ("betweenness_centrality", {"k": 5, "seed": 1})]:  # k == n: no sampling
+        ref, got = _both(name, G, **kwargs)
+        assert ref == got, (name, kwargs)
+
+
+def test_centrality_on_lg_graph():
+    G = nx.DiGraph()
+    G.add_edge("s", "a", weight=1, cost=10)
+    G.add_edge("a", "t", weight=1, cost=10)
+    G.add_edge("s", "t", weight=5, cost=1)
+    g = lg.Graph(G, weight="cost")
+    assert nx_backend.can_run("betweenness_centrality", (g,), {}) is True  # BFS: weights unused
+    assert nx_backend.can_run("betweenness_centrality", (g,), {"weight": "cost"}) is True
+    assert nx_backend.can_run("betweenness_centrality", (g,), {"weight": "weight"}) is not True
+    assert nx_backend.can_run("closeness_centrality", (g,), {"distance": "weight"}) is not True
+    assert repr(nx.betweenness_centrality(g, weight="cost")) == repr(
+        nx.betweenness_centrality(G, weight="cost", backend="networkx"))
+    assert repr(nx.closeness_centrality(g, distance="cost")) == repr(
+        nx.closeness_centrality(G, distance="cost", backend="networkx"))

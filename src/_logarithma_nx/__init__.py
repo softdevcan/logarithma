@@ -26,6 +26,8 @@ _FUNCTIONS = (
     "all_pairs_shortest_path",
     "bidirectional_shortest_path",
     "predecessor",
+    "betweenness_centrality",
+    "closeness_centrality",
 )
 
 _NOTE = (

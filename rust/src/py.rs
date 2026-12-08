@@ -12,6 +12,7 @@ use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use pyo3::{PyTraverseError, PyVisit};
 
 use crate::bfs;
+use crate::centrality;
 use crate::graph::{CsrBuilder, CsrGraph};
 use crate::sssp::{self, Reached, Run, Scratch};
 
@@ -818,6 +819,40 @@ impl PyCsrGraph {
             seen.set_item(&node, p.level[i])?;
         }
         Ok((pred, seen))
+    }
+
+    /// Betweenness of every node before NetworkX's `_rescale` (node order), from
+    /// `sources` in the order given. BFS when `weighted` is false (weights ignored),
+    /// else Dijkstra (non-negative weights; the Python layer checks). Sources run in
+    /// parallel, `chunk` at a time; their contributions are added in source order.
+    #[pyo3(signature = (sources, weighted, endpoints, chunk))]
+    fn betweenness(
+        &self,
+        py: Python<'_>,
+        sources: Vec<Bound<'_, PyAny>>,
+        weighted: bool,
+        endpoints: bool,
+        chunk: usize,
+    ) -> PyResult<Vec<f64>> {
+        let src = self.ids(py, &sources)?;
+        let csr = &self.csr;
+        Ok(py.detach(|| centrality::betweenness(csr, &src, weighted, endpoints, chunk)))
+    }
+
+    /// NetworkX `closeness_centrality` of each of `nodes` (in that order). Searches
+    /// the reverse graph of a directed graph, as NetworkX does with `G.reverse()`.
+    #[pyo3(signature = (nodes, weighted, wf_improved))]
+    fn closeness(
+        &self,
+        py: Python<'_>,
+        nodes: Vec<Bound<'_, PyAny>>,
+        weighted: bool,
+        wf_improved: bool,
+    ) -> PyResult<Vec<f64>> {
+        let ids = self.ids(py, &nodes)?;
+        let g = self.reverse();
+        let exact_int = !weighted || self.int_dist;
+        Ok(py.detach(|| centrality::closeness(g, &ids, weighted, exact_int, wf_improved)))
     }
 
     /// Bidirectional BFS (NetworkX `bidirectional_shortest_path`): the path, or

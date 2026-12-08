@@ -75,6 +75,19 @@ ALGOS = {
     "bidir_bfs backend (first call)": lambda g, s: (
         g.__networkx_cache__.clear(), nx.bidirectional_shortest_path(g, s, _far(g), backend="logarithma"))[1],
     "bidir_bfs backend (cached)": lambda g, s: nx.bidirectional_shortest_path(g, s, _far(g), backend="logarithma"),
+    # centrality (v0.9): all sources, so use small sizes (e.g. --sizes 1000 2000)
+    "nx.betweenness": lambda g, s: nx.betweenness_centrality(g),
+    "betweenness backend (first call)": lambda g, s: (
+        g.__networkx_cache__.clear(), nx.betweenness_centrality(g, backend="logarithma"))[1],
+    "nx.betweenness_w": lambda g, s: nx.betweenness_centrality(g, weight="weight"),
+    "betweenness_w backend (first call)": lambda g, s: (
+        g.__networkx_cache__.clear(), nx.betweenness_centrality(g, weight="weight", backend="logarithma"))[1],
+    "nx.closeness": lambda g, s: nx.closeness_centrality(g),
+    "closeness backend (first call)": lambda g, s: (
+        g.__networkx_cache__.clear(), nx.closeness_centrality(g, backend="logarithma"))[1],
+    "nx.closeness_w": lambda g, s: nx.closeness_centrality(g, distance="weight"),
+    "closeness_w backend (first call)": lambda g, s: (
+        g.__networkx_cache__.clear(), nx.closeness_centrality(g, distance="weight", backend="logarithma"))[1],
 }
 
 
@@ -146,6 +159,7 @@ def main() -> int:
     base = {n: best_of(ALGOS["nx.dijkstra"], graphs[n], a.repeat) for n in a.sizes}
     report = {"date": dt.date.today().isoformat(), "python": platform.python_version(), "rust_core": core,
               "cpu_count": os.cpu_count(), "platform": platform.platform(),
+              "rayon_threads": os.environ.get("RAYON_NUM_THREADS") or "all",
               "degree": a.degree, "sizes": a.sizes, "nx_dijkstra_s": base, "algos": {}}
     for name in a.algos:
         ts = [best_of(ALGOS[name], graphs[n], a.repeat) for n in a.sizes]

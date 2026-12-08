@@ -45,6 +45,7 @@ backend metadata lives in the import-free package ``_logarithma_nx``.
 from __future__ import annotations
 
 import inspect
+import os
 import weakref
 from typing import Any, Dict, Iterator, Tuple
 
@@ -81,7 +82,16 @@ UNWEIGHTED = (
     "bidirectional_shortest_path",
     "predecessor",
 )
-FUNCTIONS = DIJKSTRA + UNWEIGHTED
+#: Shortest-path centralities (weight=None / distance=None: BFS, weights ignored).
+CENTRALITY = (
+    "betweenness_centrality",
+    "closeness_centrality",
+)
+FUNCTIONS = DIJKSTRA + UNWEIGHTED + CENTRALITY
+#: Parameter that names the edge attribute, when it is not ``weight``.
+_ATTR_PARAM = {"closeness_centrality": "distance"}
+#: Memory for one parallel batch of betweenness sources (each holds O(nodes reached)).
+_BATCH_BYTES = 256 << 20
 #: Functions NetworkX answers faster than a graph conversion costs: run them only
 #: on a graph that is already converted (an lg.Graph or a cached conversion).
 #: Measured: tests/benchmarks/results/2026-12-08_v0.9_unweighted.json (first call
@@ -177,7 +187,8 @@ def _weight_arg(name: str, args: tuple, kwargs: dict) -> Any:
         bound = sig.bind(*args, **kwargs)
     except TypeError:
         return _NOT_SET
-    return bound.arguments.get("weight", "weight")
+    bound.apply_defaults()
+    return bound.arguments.get(_ATTR_PARAM.get(name, "weight"), "weight")
 
 
 def can_run(name: str, args: tuple, kwargs: dict) -> Any:
@@ -186,7 +197,7 @@ def can_run(name: str, args: tuple, kwargs: dict) -> Any:
     w = _weight_arg(name, args, kwargs)
     if w is _NOT_SET:
         return "arguments do not match the NetworkX signature"
-    if name in UNWEIGHTED:
+    if name in UNWEIGHTED or (name in CENTRALITY and w is None):
         return True  # weights are not read: any compiled graph will do
     if not (w is None or isinstance(w, str)):
         return "weight functions are not supported by the logarithma backend"
@@ -243,7 +254,7 @@ def _source_graph(G: Any) -> nx.Graph:
 
 
 def _networkx(name: str, G: Any, *args: Any, **kwargs: Any) -> Any:
-    if name not in UNWEIGHTED and isinstance(G, Graph) and G.weight == _UNIT:
+    if name in DIJKSTRA and isinstance(G, Graph) and G.weight == _UNIT:
         kwargs["weight"] = None
     return getattr(nx, name)(_source_graph(G), *args, backend="networkx", **kwargs)
 
@@ -485,6 +496,57 @@ def predecessor(G, source, target=None, cutoff=None, return_seen=None):
     if return_seen:
         return (pred, seen)
     return pred
+
+
+# ---------------------------------------------------------------------------
+# Centrality (NetworkX: centrality/betweenness.py, centrality/closeness.py)
+# ---------------------------------------------------------------------------
+
+
+def _rescale(betweenness, n, *, normalized, directed, k, endpoints, sampled_nodes):
+    """NetworkX's own ``_rescale`` (its signature changed in 3.5)."""
+    from networkx.algorithms.centrality import betweenness as nx_betweenness
+
+    rescale = nx_betweenness._rescale
+    extra = {"sampled_nodes": sampled_nodes} if "sampled_nodes" in inspect.signature(rescale).parameters else {}
+    return rescale(betweenness, n, normalized=normalized, directed=directed, k=k, endpoints=endpoints, **extra)
+
+
+def betweenness_centrality(G, k=None, normalized=True, weight=None, endpoints=False, seed=None):
+    weighted = weight is not None
+    if isinstance(G, _Delegate) or (weighted and _delegated(G)):
+        return _networkx("betweenness_centrality", G, k=k, normalized=normalized, weight=weight,
+                         endpoints=endpoints, seed=seed)
+    nodes = list(G)
+    if k == len(nodes):
+        k = None  # NetworkX: same result, no sampling
+    if k is None:
+        sources = nodes
+    else:
+        sources = nx.utils.create_py_random_state(seed).sample(nodes, k)
+    chunk = max(os.cpu_count() or 1, min(1024, _BATCH_BYTES // (12 * max(len(nodes), 1))))
+    raw = G._core.betweenness(sources, weighted, bool(endpoints), chunk)
+    return _rescale(dict(zip(nodes, raw)), len(nodes), normalized=normalized, directed=G.is_directed(),
+                    k=k, endpoints=endpoints, sampled_nodes=sources)
+
+
+def closeness_centrality(G, u=None, distance=None, wf_improved=True):
+    weighted = distance is not None
+    try:
+        missing = u is not None and u not in G
+    except TypeError:
+        missing = True
+    if isinstance(G, _Delegate) or (weighted and _delegated(G)) or missing:
+        return _networkx("closeness_centrality", G, u=u, distance=distance, wf_improved=wf_improved)
+    if G.is_directed():
+        original = G._source() if G._source is not None else None
+        if original is not None:  # NetworkX searches G.reverse(): G._pred order
+            G._core.ensure_pred(original)
+    nodes = list(G) if u is None else [u]
+    values = G._core.closeness(nodes, weighted, bool(wf_improved))
+    if u is not None:
+        return values[0]
+    return dict(zip(nodes, values))
 
 
 class _Interface:

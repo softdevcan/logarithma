@@ -147,6 +147,8 @@ def check_tests():
 def check_nx_backend():
     env = dict(os.environ, NETWORKX_TEST_BACKEND="logarithma", NETWORKX_FALLBACK_TO_NX="True")
     r = subprocess.run([sys.executable, "-m", "pytest", "--pyargs", "networkx.algorithms.shortest_paths",
+                        "networkx.algorithms.centrality.tests.test_betweenness_centrality",
+                        "networkx.algorithms.centrality.tests.test_closeness_centrality",
                         "-q", "-p", "no:cacheprovider", "--no-header"],
                        cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
     lines = (r.stdout + r.stderr).strip().splitlines()

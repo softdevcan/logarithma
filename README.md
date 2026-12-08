@@ -94,6 +94,9 @@ Supported (NetworkX ≥ 3.4):
 - Unweighted (weights ignored): `single_source_shortest_path[_length]`,
   `single_target_shortest_path[_length]`, `all_pairs_shortest_path[_length]`,
   `bidirectional_shortest_path`, `predecessor`.
+- Centrality: `betweenness_centrality` (all options: `k`/`seed` sampling, `endpoints`,
+  `normalized`, `weight`) and `closeness_centrality` (`u`, `distance`, `wf_improved`) — the same
+  floats bit for bit, computed in parallel.
 
 Generic entry points such as `nx.shortest_path` / `nx.shortest_path_length` reach the backend
 only through the priority setting, not with `backend="logarithma"`.

@@ -19,6 +19,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `single_target_shortest_path_length` 6.2x / 7.1x on a converted graph, the first 64 rows of
   `all_pairs_shortest_path_length` 9.0x on a converted graph.
 
+- NetworkX backend: `betweenness_centrality` and `closeness_centrality` on a new Rust kernel,
+  bit-identical to NetworkX (every option; per-source work runs in parallel and is summed in
+  NetworkX's order; closeness sums with CPython's own float summation). Measured on random
+  directed graphs with 4 edges per node, first call (conversion included), against NetworkX
+  (`tests/benchmarks/results/2026-12-09_v0.9_centrality.json`, 20 cores): at 4,000 nodes
+  `betweenness_centrality` 106x faster (weighted 179x), `closeness_centrality` 48x (with
+  `distance` 123x); on one thread at 2,000 nodes 33x / 29x and 10x / 16x
+  (`2026-12-09_v0.9_centrality_1thread.json`).
+
 ### Changed
 - With the priority setting (`NETWORKX_BACKEND_PRIORITY=logarithma`), the unweighted functions
   above now run on the backend too, and the conversion they make stays in
