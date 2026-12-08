@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- NetworkX backend: the unweighted shortest-path family — `single_source_shortest_path[_length]`,
+  `single_target_shortest_path[_length]`, `all_pairs_shortest_path[_length]`,
+  `bidirectional_shortest_path`, `predecessor` — on a new Rust BFS kernel, with NetworkX's
+  results (discovery order, first-discoverer paths, `predecessor`'s cutoff rules, exceptions and
+  messages). Measured on 100k nodes / 400k edges (`tests/benchmarks/results/`):
+  `single_source_shortest_path` 2.7x faster on the first call and 8x on a cached graph,
+  `single_source_shortest_path_length` 7.3x on a cached graph, the first 64 rows of
+  `all_pairs_shortest_path_length` 8.6x. Functions NetworkX answers faster than a conversion
+  costs (`bidirectional_shortest_path`, `predecessor`, single-node `*_length`) run on the backend
+  through the priority setting only once the graph is converted.
+
 ## [0.8.0] - 2026-12-08
 
 **Faster shortest paths for NetworkX, with identical results.** logarithma is now a NetworkX

@@ -18,12 +18,20 @@ _FUNCTIONS = (
     "all_pairs_dijkstra_path_length",
     "all_pairs_dijkstra_path",
     "all_pairs_dijkstra",
+    "single_source_shortest_path_length",
+    "single_source_shortest_path",
+    "single_target_shortest_path_length",
+    "single_target_shortest_path",
+    "all_pairs_shortest_path_length",
+    "all_pairs_shortest_path",
+    "bidirectional_shortest_path",
+    "predecessor",
 )
 
 _NOTE = (
     "Runs on logarithma's Rust core with identical results (values, chosen path among "
     "equal-length paths, exceptions). Weight functions and negative weights fall back "
-    "to NetworkX."
+    "to NetworkX; unweighted functions ignore weights."
 )
 
 

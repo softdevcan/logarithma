@@ -88,9 +88,15 @@ nx.single_source_dijkstra_path_length(roads, 's')          # {'s': 0, 'a': 1, 't
 nx.config.backend_priority.algos = []
 ```
 
-Supported: `single_source_dijkstra[_path][_length]`, `multi_source_dijkstra[_path][_length]`,
-`dijkstra_path[_length]`, `bidirectional_dijkstra`, `all_pairs_dijkstra[_path][_length]`
-(NetworkX ≥ 3.4). Generic entry points such as `nx.shortest_path` / `nx.shortest_path_length`
+Supported (NetworkX ≥ 3.4):
+- Dijkstra: `single_source_dijkstra[_path][_length]`, `multi_source_dijkstra[_path][_length]`,
+  `dijkstra_path[_length]`, `bidirectional_dijkstra`, `all_pairs_dijkstra[_path][_length]`.
+- Unweighted (weights ignored): `single_source_shortest_path[_length]`,
+  `single_target_shortest_path[_length]`, `all_pairs_shortest_path[_length]`,
+  `bidirectional_shortest_path`, `predecessor`. With the priority setting,
+  `bidirectional_shortest_path`, `predecessor` and the `*_length` single-node functions run on
+  the backend only once the graph is converted (NetworkX answers them faster than a
+  conversion costs). Generic entry points such as `nx.shortest_path` / `nx.shortest_path_length`
 reach the backend only through the priority setting, not with `backend="logarithma"`.
 
 - Run by NetworkX itself, transparently: negative weights, graphs mixing int and float weights
@@ -105,9 +111,10 @@ reach the backend only through the priority setting, not with `backend="logarith
   silence it with `nx.config.warnings_to_ignore.add("cache")`.
 
 For repeated queries without NetworkX's dispatch, compile once with `lg.Graph`. (One caveat:
-on a *directed* `lg.Graph` you built yourself, `bidirectional_dijkstra` may pick a different path
-among equal-length paths than NetworkX when edges were added out of node order; distances are
-always the same. Calls on the NetworkX graph itself, through the backend or `lg.*`, match exactly.)
+on a *directed* `lg.Graph` you built yourself, searches that walk edges backwards
+(`bidirectional_dijkstra`, `bidirectional_shortest_path`, `single_target_shortest_path[_length]`)
+may pick a different path among equal-length paths, or list nodes in another order, than NetworkX
+when edges were added out of node order; distances are always the same. Calls on the NetworkX graph itself, through the backend or `lg.*`, match exactly.)
 
 ```python
 import logarithma as lg

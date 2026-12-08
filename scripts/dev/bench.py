@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import os
 import datetime as dt
+import itertools
 import json
 import math
 import platform
@@ -47,6 +48,18 @@ ALGOS = {
     "nx backend (first call)": lambda g, s: (
         g.__networkx_cache__.clear(), nx.single_source_dijkstra_path_length(g, s, backend="logarithma"))[1],
     "nx backend (cached)": lambda g, s: nx.single_source_dijkstra_path_length(g, s, backend="logarithma"),
+    # unweighted family (v0.9): NetworkX vs. the backend, first call and cached
+    "nx.bfs_length": lambda g, s: nx.single_source_shortest_path_length(g, s),
+    "bfs_length backend (first call)": lambda g, s: (
+        g.__networkx_cache__.clear(), nx.single_source_shortest_path_length(g, s, backend="logarithma"))[1],
+    "bfs_length backend (cached)": lambda g, s: nx.single_source_shortest_path_length(g, s, backend="logarithma"),
+    "nx.bfs_path": lambda g, s: nx.single_source_shortest_path(g, s),
+    "bfs_path backend (first call)": lambda g, s: (
+        g.__networkx_cache__.clear(), nx.single_source_shortest_path(g, s, backend="logarithma"))[1],
+    "bfs_path backend (cached)": lambda g, s: nx.single_source_shortest_path(g, s, backend="logarithma"),
+    "nx.apsp_length x64": lambda g, s: list(itertools.islice(nx.all_pairs_shortest_path_length(g), 64)),
+    "apsp_length x64 backend (cached)": lambda g, s: list(
+        itertools.islice(nx.all_pairs_shortest_path_length(g, backend="logarithma"), 64)),
 }
 
 

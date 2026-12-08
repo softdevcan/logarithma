@@ -50,9 +50,9 @@ fn pop(heap: &mut Heap) -> Option<(f64, usize)> {
 pub struct Scratch {
     stamp: Vec<u32>,
     epoch: u32,
-    dist: Vec<f64>,
-    seen: Vec<f64>,
-    parent: Vec<u32>,
+    pub(crate) dist: Vec<f64>,
+    pub(crate) seen: Vec<f64>,
+    pub(crate) parent: Vec<u32>,
 }
 
 impl Scratch {
@@ -70,7 +70,7 @@ impl Scratch {
         self.stamp.len()
     }
 
-    fn begin(&mut self, n: usize) {
+    pub(crate) fn begin(&mut self, n: usize) {
         if self.n() != n {
             *self = Scratch::new(n);
         }
@@ -82,7 +82,7 @@ impl Scratch {
     }
 
     #[inline]
-    fn touch(&mut self, v: usize) {
+    pub(crate) fn touch(&mut self, v: usize) {
         if self.stamp[v] != self.epoch {
             self.stamp[v] = self.epoch;
             self.dist[v] = f64::NAN;
@@ -92,7 +92,7 @@ impl Scratch {
     }
 
     #[inline]
-    fn current(&self, v: usize) -> bool {
+    pub(crate) fn current(&self, v: usize) -> bool {
         self.stamp[v] == self.epoch
     }
 
