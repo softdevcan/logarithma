@@ -8,7 +8,7 @@ use std::sync::{Mutex, OnceLock};
 
 use pyo3::exceptions::PyOverflowError;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
+use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use pyo3::{PyTraverseError, PyVisit};
 
 use crate::graph::{CsrBuilder, CsrGraph};
@@ -46,22 +46,72 @@ fn items_into<'py>(obj: &Bound<'py, PyAny>, out: &mut Items<'py>) -> PyResult<()
     Ok(())
 }
 
-/// A weight value as f64, or the reason it is not usable.
-fn weight_value(raw: &Bound<'_, PyAny>) -> Result<f64, &'static str> {
-    if let Ok(f) = raw.cast::<PyFloat>() {
-        return Ok(f.value());
+/// What NetworkX would compute with a weight: exact `int`/`bool` (int sums),
+/// exact `float` (float sums), or another numeric type (Fraction, Decimal,
+/// numpy scalars...) whose arithmetic and result type the core does not reproduce.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Int,
+    Float,
+    Other,
+}
+
+/// Weight types seen while converting (decides result types and delegation).
+#[derive(Clone, Copy)]
+struct Stats {
+    all_int: bool,
+    all_float: bool,
+    native: bool,
+    max_abs: f64,
+}
+
+impl Stats {
+    fn new() -> Self {
+        Stats {
+            all_int: true,
+            all_float: true,
+            native: true,
+            max_abs: 0.0,
+        }
+    }
+
+    fn add(&mut self, w: f64, kind: Kind) {
+        self.all_int &= kind == Kind::Int;
+        self.all_float &= kind == Kind::Float;
+        self.native &= kind != Kind::Other;
+        self.max_abs = self.max_abs.max(w.abs());
+    }
+}
+
+/// A weight value as f64 and its kind, or the reason it is not usable.
+fn weight_value(raw: &Bound<'_, PyAny>) -> Result<(f64, Kind), &'static str> {
+    if raw.is_exact_instance_of::<PyFloat>() {
+        return Ok((
+            raw.cast::<PyFloat>().map(|f| f.value()).unwrap_or(f64::NAN),
+            Kind::Float,
+        ));
+    }
+    if raw.is_exact_instance_of::<PyBool>() {
+        return Ok((
+            if raw.is_truthy().unwrap_or(false) {
+                1.0
+            } else {
+                0.0
+            },
+            Kind::Int,
+        ));
     }
     if raw.is_exact_instance_of::<PyInt>() {
         // Distances are f64 sums: an int beyond 2**53 would be rounded and could change
         // which path is shortest (NetworkX sums exact ints), so reject it.
         const EXACT: i64 = 1 << 53;
         return match raw.extract::<i64>() {
-            Ok(i) if (-EXACT..=EXACT).contains(&i) => Ok(i as f64),
+            Ok(i) if (-EXACT..=EXACT).contains(&i) => Ok((i as f64, Kind::Int)),
             _ => Err("integer beyond 2**53 is not exact as float64"),
         };
     }
     match raw.extract::<f64>() {
-        Ok(w) => Ok(w),
+        Ok(w) => Ok((w, Kind::Other)),
         Err(e) if e.is_instance_of::<PyOverflowError>(raw.py()) => Err("out of float64 range"),
         Err(_) => Err("not a real number"),
     }
@@ -74,11 +124,11 @@ fn edge_weight<'py>(
     weight: &Bound<'py, PyString>,
     u: &Bound<'py, PyAny>,
     v: &Bound<'py, PyAny>,
-) -> PyResult<f64> {
+) -> PyResult<(f64, Kind)> {
     let raw = if data.is_exact_instance_of::<PyDict>() {
         match data.cast::<PyDict>()?.get_item(weight)? {
             Some(x) => x,
-            None => return Ok(1.0),
+            None => return Ok((1.0, Kind::Int)),
         }
     } else {
         // any other mapping (UserDict, ...): exactly NetworkX's `data.get(weight, 1)`
@@ -96,11 +146,11 @@ fn edge_weight<'py>(
             ],
         )
     };
-    let w = weight_value(&raw).map_err(reject)?;
+    let (w, kind) = weight_value(&raw).map_err(reject)?;
     if w.is_nan() {
         return Err(reject("NaN"));
     }
-    Ok(w)
+    Ok((w, kind))
 }
 
 /// Turn adjacency rows (already copied, see `items_into`) into CSR.
@@ -110,6 +160,7 @@ fn adjacency_to_csr<'py>(
     index: &Bound<'py, PyDict>,
     multigraph: bool,
     weight: &str,
+    stats: &mut Stats,
 ) -> PyResult<CsrGraph> {
     let wkey = PyString::new(py, weight);
     let mut b = CsrBuilder::with_capacity(rows.len(), 0);
@@ -132,17 +183,72 @@ fn adjacency_to_csr<'py>(
                 }
                 let mut best = f64::INFINITY;
                 for (_, d) in &keyed {
-                    best = best.min(edge_weight(py, d, &wkey, u, v)?);
+                    let (w, kind) = edge_weight(py, d, &wkey, u, v)?;
+                    stats.add(w, kind);
+                    best = best.min(w);
                 }
                 best
             } else {
-                edge_weight(py, data, &wkey, u, v)?
+                let (w, kind) = edge_weight(py, data, &wkey, u, v)?;
+                stats.add(w, kind);
+                w
             };
             b.push_arc(vi, w);
         }
         b.end_row();
     }
     Ok(b.finish())
+}
+
+/// Reverse CSR from `G._pred`, rows placed by node id (do not assume `_pred`
+/// iterates like `_adj`).
+fn pred_csr_with<'py>(
+    py: Python<'py>,
+    graph: &Bound<'py, PyAny>,
+    nodes: &Bound<'py, PyList>,
+    index: &Bound<'py, PyDict>,
+    multigraph: bool,
+    weight: &str,
+    stats: &mut Stats,
+) -> PyResult<CsrGraph> {
+    let n = nodes.len();
+    let mut rows = Items::new();
+    let pred = match graph.getattr("_pred") {
+        Ok(p) => p,
+        Err(_) => graph.getattr("pred")?,
+    };
+    items_into(&pred, &mut rows)?;
+    let mut placed: Vec<Option<(Bound<'py, PyAny>, Bound<'py, PyAny>)>> = vec![None; n];
+    for (k, v) in rows.drain(..) {
+        if let Some(i) = index.get_item(&k)? {
+            let i: usize = i.extract()?;
+            if i < n {
+                placed[i] = Some((k, v));
+            }
+        }
+    }
+    let empty = PyDict::new(py).into_any();
+    let ordered: Items<'py> = placed
+        .into_iter()
+        .enumerate()
+        .map(|(i, r)| match r {
+            Some(r) => Ok(r),
+            None => Ok((nodes.get_item(i)?, empty.clone())),
+        })
+        .collect::<PyResult<_>>()?;
+    adjacency_to_csr(py, &ordered, index, multigraph, weight, stats)
+}
+
+fn pred_csr<'py>(
+    py: Python<'py>,
+    graph: &Bound<'py, PyAny>,
+    nodes: &Bound<'py, PyList>,
+    index: &Bound<'py, PyDict>,
+    multigraph: bool,
+    weight: &str,
+) -> PyResult<CsrGraph> {
+    let mut st = Stats::new();
+    pred_csr_with(py, graph, nodes, index, multigraph, weight, &mut st)
 }
 
 /// Immutable CSR snapshot of a NetworkX graph (wrapped by `logarithma.Graph`).
@@ -159,6 +265,10 @@ pub struct PyCsrGraph {
     directed: bool,
     multigraph: bool,
     weight: String,
+    stats: Stats,
+    /// All weights are ints and every path sum stays below 2**53: distances are
+    /// exact and returned as Python ints, as NetworkX would.
+    int_dist: bool,
 }
 
 impl PyCsrGraph {
@@ -186,17 +296,37 @@ impl PyCsrGraph {
         }
     }
 
+    /// A distance as NetworkX types it: int for exact-int graphs and for sources (0).
+    fn dist_obj<'py>(
+        &self,
+        py: Python<'py>,
+        d: f64,
+        is_source: bool,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        if self.int_dist || (is_source && d == 0.0) {
+            Ok((d as i64).into_pyobject(py)?.into_any())
+        } else {
+            Ok(PyFloat::new(py, d).into_any())
+        }
+    }
+
     /// `{node: dist}` in settle order (NetworkX's dict order).
     fn dist_dict<'py>(
         &self,
         py: Python<'py>,
         order: &[u32],
+        sources: &[usize],
         dist: impl Fn(usize, usize) -> f64,
     ) -> PyResult<Bound<'py, PyDict>> {
         let nodes = self.nodes.bind(py);
         let out = PyDict::new(py);
         for (i, &v) in order.iter().enumerate() {
-            out.set_item(nodes.get_item(v as usize)?, dist(i, v as usize))?;
+            let v = v as usize;
+            let is_source = sources.contains(&v);
+            out.set_item(
+                nodes.get_item(v)?,
+                self.dist_obj(py, dist(i, v), is_source)?,
+            )?;
         }
         Ok(out)
     }
@@ -273,7 +403,8 @@ impl PyCsrGraph {
             index.set_item(node, i)?;
             nodes.append(node)?;
         }
-        let csr = adjacency_to_csr(py, &rows, &index, multigraph, weight)?;
+        let mut stats = Stats::new();
+        let csr = adjacency_to_csr(py, &rows, &index, multigraph, weight, &mut stats)?;
         if (n as u64) + 2 * (csr.arcs() as u64) + 2 >= u64::from(u32::MAX) {
             // sssp packs a per-run push counter into 32 bits; one run pushes at most
             // nodes + arcs (bidirectional: 2 * arcs + 2)
@@ -283,27 +414,10 @@ impl PyCsrGraph {
         }
         let rev = OnceLock::new();
         if directed && with_pred {
-            items_into(&graph.getattr("_pred")?, &mut rows)?;
-            // place each row by its node's id (do not assume _pred iterates like _adj)
-            let mut placed: Vec<Option<(Bound<'_, PyAny>, Bound<'_, PyAny>)>> = vec![None; n];
-            for (k, v) in rows.drain(..) {
-                let i: usize = match index.get_item(&k)? {
-                    Some(i) => i.extract()?,
-                    None => continue,
-                };
-                placed[i] = Some((k, v));
-            }
-            let empty = PyDict::new(py).into_any();
-            let ordered: Items<'_> = placed
-                .into_iter()
-                .enumerate()
-                .map(|(i, r)| match r {
-                    Some(r) => Ok(r),
-                    None => Ok((nodes.get_item(i)?, empty.clone())),
-                })
-                .collect::<PyResult<_>>()?;
-            let _ = rev.set(adjacency_to_csr(py, &ordered, &index, multigraph, weight)?);
+            let _ = rev.set(pred_csr(py, graph, &nodes, &index, multigraph, weight)?);
         }
+        let int_dist =
+            stats.all_int && stats.max_abs * (n.saturating_sub(1) as f64) < 9007199254740992.0;
         Ok(PyCsrGraph {
             csr,
             rev,
@@ -313,7 +427,53 @@ impl PyCsrGraph {
             directed,
             multigraph,
             weight: weight.to_owned(),
+            stats,
+            int_dist,
         })
+    }
+
+    /// Snapshot `G._pred` for the backward search (NetworkX's order) unless the
+    /// reverse arcs exist already. No-op for undirected graphs.
+    fn ensure_pred(&self, py: Python<'_>, graph: &Bound<'_, PyAny>) -> PyResult<()> {
+        if self.directed && self.rev.get().is_none() {
+            let mut st = Stats::new();
+            let pred = pred_csr_with(
+                py,
+                graph,
+                self.nodes.bind(py),
+                self.index.bind(py),
+                self.multigraph,
+                &self.weight,
+                &mut st,
+            )?;
+            let _ = self.rev.set(pred);
+        }
+        Ok(())
+    }
+
+    /// Whether every weight is an exact Python int/float/bool (NetworkX arithmetic
+    /// and result types are reproduced exactly).
+    #[getter]
+    fn native_weights(&self) -> bool {
+        self.stats.native
+    }
+
+    /// Whether distances are returned as exact ints (all weights ints, sums < 2**53).
+    #[getter]
+    fn int_distances(&self) -> bool {
+        self.int_dist
+    }
+
+    /// Whether all weights are ints (even if path sums might exceed 2**53).
+    #[getter]
+    fn int_weights(&self) -> bool {
+        self.stats.all_int
+    }
+
+    /// Whether all weights are floats (no int weights, no missing weights).
+    #[getter]
+    fn float_weights(&self) -> bool {
+        self.stats.all_float && self.csr.arcs() > 0
     }
 
     /// Lets the cycle collector see the node objects this snapshot holds
@@ -434,7 +594,7 @@ impl PyCsrGraph {
                 }
                 (true, None) => Some(self.path_dict(py, &run, &sc)?),
             };
-            let d = self.dist_dict(py, &run.order, |_, v| sc.dist(v))?;
+            let d = self.dist_dict(py, &run.order, &src, |_, v| sc.dist(v))?;
             Ok((d, p))
         })();
         self.give_scratch(sc);
@@ -448,7 +608,7 @@ impl PyCsrGraph {
         py: Python<'py>,
         source: Bound<'py, PyAny>,
         target: Bound<'py, PyAny>,
-    ) -> PyResult<Option<(f64, Bound<'py, PyList>)>> {
+    ) -> PyResult<Option<(Bound<'py, PyAny>, Bound<'py, PyList>)>> {
         let (s, t) = (self.index_of(py, &source)?, self.index_of(py, &target)?);
         let (fwd, bwd) = (&self.csr, self.reverse());
         let mut sc = [self.take_scratch(), self.take_scratch()];
@@ -457,7 +617,10 @@ impl PyCsrGraph {
         self.give_scratch(a);
         self.give_scratch(b);
         match found {
-            Some((d, ids)) => Ok(Some((d, self.node_path(py, &ids)?))),
+            Some((d, ids)) => Ok(Some((
+                self.dist_obj(py, d, s == t)?,
+                self.node_path(py, &ids)?,
+            ))),
             None => Ok(None),
         }
     }
@@ -477,7 +640,13 @@ impl PyCsrGraph {
         let out = PyList::empty(py);
         for r in runs {
             // convert and drop each run in turn (peak memory: one run + the dicts)
-            out.append(self.dist_dict(py, &r.order, |i, _| r.dist[i])?)?;
+            let src = r
+                .order
+                .first()
+                .map(|&v| v as usize)
+                .into_iter()
+                .collect::<Vec<_>>();
+            out.append(self.dist_dict(py, &r.order, &src, |i, _| r.dist[i])?)?;
         }
         Ok(out)
     }

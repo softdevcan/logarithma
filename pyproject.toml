@@ -24,7 +24,7 @@ classifiers = [
 requires-python = ">=3.12"
 dependencies = [
     "numpy>=1.26",
-    "networkx>=3.2",
+    "networkx>=3.4",  # nx.config.backend_priority.algos (NetworkX backend)
 ]
 
 [project.optional-dependencies]

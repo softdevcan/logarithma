@@ -4,10 +4,13 @@ Broad equivalence is also checked by running NetworkX's own shortest_paths tests
 the backend (scripts/dev/check.py, `nx-backend` gate); these tests pin the contract.
 """
 
+import copy
 import gc
 import math
+import pickle
 import subprocess
 import sys
+from fractions import Fraction
 
 import networkx as nx
 import pytest
@@ -33,7 +36,8 @@ def _both(name, *args, **kwargs):
     for backend in ("networkx", "logarithma"):
         try:
             r = getattr(nx, name)(*args, backend=backend, **kwargs)
-            out.append(("ok", list(r) if hasattr(r, "__next__") else r))
+            # repr: same values AND same types (int vs float) as NetworkX
+            out.append(("ok", repr(list(r) if hasattr(r, "__next__") else r)))
         except Exception as e:  # compare type and message
             out.append(("err", type(e), str(e)))
     return out
@@ -93,7 +97,7 @@ def test_backend_registered_and_info_is_import_free():
 
 
 def test_priority_config_dispatches_to_logarithma(monkeypatch):
-    G = _graphs()["directed"]
+    G = nx.gnm_random_graph(80, 300, seed=1, directed=True)  # >= SMALL_GRAPH nodes
     calls = []
     real = nx_backend.multi_source_dijkstra_path_length
     monkeypatch.setattr(nx_backend.backend_interface, "multi_source_dijkstra_path_length",
@@ -150,18 +154,60 @@ def test_nan_weight_is_delegated():
 
 
 def test_lg_graph_with_negative_weight_and_no_source_graph():
-    g = lg.Graph(nx.DiGraph([(0, 1, {"weight": -1})]))
-    with pytest.raises(NotImplementedError):
-        nx_backend.dijkstra_path_length(g, 0, 1)
+    G = nx.DiGraph([(0, 1, {"weight": -1}), (1, 2, {"weight": 4})])
+    g = lg.Graph(G)  # no original graph attached: rebuilt from the snapshot for NetworkX
+    assert repr(nx_backend.single_source_dijkstra(g, 0)) == repr(nx.single_source_dijkstra(G, 0, backend="networkx"))
 
 
 def test_dead_source_graph_after_conversion():
-    G = nx.DiGraph([(0, 1, {"weight": -1})])
+    G = nx.DiGraph([(0, 1, {"weight": -1}), (1, 2, {"weight": 4})])
+    expected = repr(nx.single_source_dijkstra(G, 0, backend="networkx"))
     g = nx_backend.convert_from_nx(G, edge_attrs={"weight": 1})
     del G
     gc.collect()
+    assert repr(nx_backend.single_source_dijkstra(g, 0)) == expected
+
+
+def test_compiled_graph_with_other_weight_is_refused():
+    G = nx.DiGraph()
+    G.add_edge("s", "a", weight=1, cost=10)
+    G.add_edge("a", "t", weight=1, cost=10)
+    G.add_edge("s", "t", weight=5, cost=1)
+    g = lg.Graph(G)
+    assert nx_backend.can_run("dijkstra_path", (g, "s", "t"), {"weight": "cost"}) is not True
+    assert nx_backend.can_run("dijkstra_path", (g, "s", "t"), {"weight": None}) is not True
+    assert nx_backend.can_run("dijkstra_path", (g, "s", "t"), {}) is True
     with pytest.raises(NotImplementedError):
-        nx_backend.dijkstra_path_length(g, 0, 1)
+        nx.dijkstra_path(g, "s", "t", weight="cost")  # never a silently wrong path
+
+
+@pytest.mark.parametrize("weights", [
+    [(0, 1, Fraction(2, 3)), (1, 2, Fraction(1, 3))],                   # other numeric type
+    [(0, 1, 2**52 + 1), (1, 2, 2**52 + 1), (2, 3, 2**52 + 1)],         # int path sum > 2**53
+    [(0, 1, 0.5), (1, 2, 1)],                                           # mixed int/float
+])
+def test_exact_types_or_delegation(weights):
+    G = nx.DiGraph()
+    G.add_weighted_edges_from(weights)
+    for name, args in [("single_source_dijkstra", (0,)), ("dijkstra_path_length", (0, 2)), ("bidirectional_dijkstra", (0, 2))]:
+        ref, got = _both(name, G, *args)
+        assert ref == got
+
+
+def test_copies_and_pickles_of_cached_graphs():
+    N = nx.DiGraph([(0, 1, {"weight": -1}), (1, 2, {"weight": 3})])
+    X = nx.DiGraph([(0, 1, {"weight": float("nan")})])
+    for H in (N, X):
+        nx.single_source_dijkstra_path_length(H, 0, backend="logarithma")  # fills H's cache
+        C = copy.deepcopy(H)
+        assert repr(nx.single_source_dijkstra_path_length(C, 0, backend="logarithma")) == repr(
+            nx.single_source_dijkstra_path_length(H, 0, backend="networkx"))
+        assert pickle.loads(pickle.dumps(H)).number_of_edges() == H.number_of_edges()
+
+
+def test_small_graphs_are_left_to_networkx():
+    assert nx_backend.should_run("dijkstra_path", (nx.path_graph(5), 0, 4), {}) is not True
+    assert nx_backend.should_run("dijkstra_path", (nx.path_graph(nx_backend.SMALL_GRAPH), 0, 4), {}) is True
 
 
 def test_convert_round_trip():

@@ -193,13 +193,16 @@ class Graph:
     def to_networkx(self) -> nx.Graph:
         """A ``DiGraph`` (or ``Graph``) with the snapshot's structure and weights only.
 
-        Node, edge and graph attributes other than the weight are not kept; weights
-        come back as floats under :attr:`weight`; parallel edges of a multigraph source
-        come back as one edge with the minimum weight.
+        Node, edge and graph attributes other than the weight are not kept; weights come
+        back under :attr:`weight` as ints if every source weight was an int, else as floats;
+        parallel edges of a multigraph source come back as one edge with the minimum weight.
         """
         G = nx.DiGraph() if self.is_directed() else nx.Graph()
         G.add_nodes_from(self.nodes)
-        G.add_weighted_edges_from(self.arcs(), weight=self.weight)
+        arcs = self.arcs()
+        if self._core.int_weights:  # all weights were ints: give them back as ints
+            arcs = [(u, v, int(w)) for u, v, w in arcs]
+        G.add_weighted_edges_from(arcs, weight=self.weight)
         return G
 
     # -- protocols ----------------------------------------------------------

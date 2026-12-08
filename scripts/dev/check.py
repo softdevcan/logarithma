@@ -14,7 +14,9 @@ Gates
               full mode adds cargo clippy -D warnings and cargo test
     tests     pytest tests/unit -q
     nx-backend  NetworkX's own shortest_paths tests on the logarithma backend
-              (NETWORKX_TEST_BACKEND=logarithma; needs scipy)
+              (NETWORKX_TEST_BACKEND=logarithma, NETWORKX_FALLBACK_TO_NX=True: functions the
+              backend does not implement run on NetworkX; needs scipy). That the backend
+              itself runs is asserted by tests/unit/test_nx_backend.py.
 
 Exit code 1 if any gate fails.
 """
@@ -150,7 +152,7 @@ def check_nx_backend():
     lines = (r.stdout + r.stderr).strip().splitlines()
     summary = lines[-1] if lines else "no output"
     if r.returncode == 0:
-        gate(f"nx-backend ({summary.strip('= ')})", [])
+        gate(f"nx-backend ({summary.strip('= ')}, with NetworkX fallback)", [])
     else:
         gate("nx-backend", [l for l in lines if l.startswith(("FAILED", "ERROR", "E "))][:15] + [summary])
 

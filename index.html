@@ -376,8 +376,8 @@
       <h1>Logarithma</h1>
       <p>
         <strong>Faster shortest paths for NetworkX, with identical results.</strong> Set <code>NETWORKX_BACKEND_PRIORITY=logarithma</code> and your
-        NetworkX Dijkstra calls run on a Rust core: 3.6× faster per call, 12× on repeated queries,
-        32× for many sources — same distances, same paths, same exceptions.
+        NetworkX Dijkstra calls run on a Rust core: 3.6× faster on the first call, 12.7× on later
+        calls, 32× for many sources — same distances, same paths, same exceptions.
       </p>
       <div class="hero-badges">
         <span class="badge badge-blue">v0.7.0</span>
@@ -404,7 +404,7 @@
         <span class="prompt">$</span>
         pip install logarithma[viz]
       </div>
-      <p><strong>Requirements:</strong> Python 3.12+, NumPy ≥ 1.26, NetworkX ≥ 3.2</p>
+      <p><strong>Requirements:</strong> Python 3.12+, NumPy ≥ 1.26, NetworkX ≥ 3.4</p>
 
       <h3>Install from Source</h3>
       <div class="code-block">

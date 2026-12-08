@@ -9,7 +9,8 @@ once, then reused: the fast path for repeated queries).
 Semantics match NetworkX's weighted shortest-path functions: weight is
 ``data.get(weight, 1)``, parallel edges use their minimum weight, nodes are
 settled in the same order and, among equal-length paths, the same path is
-chosen.  Distances are floats.
+chosen.  Distances have NetworkX's types: ints when every weight is an int
+(missing weights count as 1), floats otherwise; a source's distance is the int 0.
 
 Time complexity: O((V + E) log V) per source.
 """
@@ -65,11 +66,12 @@ def dijkstra(
         >>> G.add_edge('A', 'C', weight=2)
         >>> G.add_edge('B', 'C', weight=1)
         >>> lg.dijkstra(G, 'A')
-        {'A': 0.0, 'C': 2.0, 'B': 3.0}
+        {'A': 0, 'C': 2, 'B': 3}
 
     .. versionchanged:: 0.8.0
-        Unreachable nodes are omitted (previously ``float('inf')``); distances are
-        floats; negative weights are rejected anywhere in the graph.
+        Unreachable nodes are omitted (previously ``float('inf')``); negative weights
+        are rejected anywhere in the graph; graphs mixing int and float weights get
+        float distances (NetworkX types each distance by its path).
     """
     g = prepare(graph, weight, "dijkstra")
     validate_source(g, source)
@@ -99,7 +101,7 @@ def dijkstra_with_path(
     Returns:
         ``{'distances': {node: dist}, 'paths': {node: [source, ..., node]}}`` for the
         settled nodes (``distances`` in settle order, ``paths`` in discovery order, as
-        NetworkX).  Distances are float64 sums.  With ``target``, ``paths`` is ``{target: path}`` (``[]`` if
+        NetworkX).  With ``target``, ``paths`` is ``{target: path}`` (``[]`` if
         unreachable) and ``distances`` holds the nodes settled before stopping.
 
     Raises:
@@ -118,7 +120,7 @@ def dijkstra_with_path(
         >>> G.add_edge('B', 'C', weight=1)
         >>> r = lg.dijkstra_with_path(G, 'A', 'B')
         >>> r['paths']['B'], r['distances']['B']
-        (['A', 'C', 'B'], 3.0)
+        (['A', 'C', 'B'], 3)
 
     .. versionchanged:: 0.8.0
         Only settled nodes are reported (previously every node, ``inf`` / ``[]`` when
@@ -158,7 +160,7 @@ def dijkstra_batch(
         >>> import logarithma as lg
         >>> g = lg.Graph(nx.path_graph(4))
         >>> lg.dijkstra_batch(g, [0, 3])[3]
-        {3: 0.0, 2: 1.0, 1: 2.0, 0: 3.0}
+        {3: 0, 2: 1, 1: 2, 0: 3}
     """
     g = prepare(graph, weight, "dijkstra_batch")
     sources: List[Hashable] = list(sources)

@@ -41,7 +41,7 @@ def bidirectional_dijkstra(
         weight: Edge attribute holding the weight (missing = 1).
 
     Returns:
-        ``{'distance': float, 'path': [source, ..., target]}``;
+        ``{'distance': d, 'path': [source, ..., target]}`` (``d`` typed as in NetworkX);
         ``{'distance': inf, 'path': []}`` if there is no path (a path over an
         infinite-weight edge is returned with distance ``inf``).
 
@@ -60,7 +60,7 @@ def bidirectional_dijkstra(
         >>> G.add_edge('A', 'C', weight=2)
         >>> G.add_edge('B', 'C', weight=1)
         >>> lg.bidirectional_dijkstra(G, 'A', 'B')
-        {'distance': 3.0, 'path': ['A', 'C', 'B']}
+        {'distance': 3, 'path': ['A', 'C', 'B']}
     """
     g = prepare(graph, weight, "bidirectional_dijkstra", with_pred=True)
     validate_source(g, source)

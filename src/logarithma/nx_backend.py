@@ -9,11 +9,21 @@ Results equal NetworkX's (same values, same path among equal-length paths, same
 exceptions and messages).  What the core does not cover is handed back to the
 NetworkX implementation of the same function:
 
-* ``weight`` that is a function or ``None``   -> ``can_run`` says no;
-* negative weights, NaN / non-numeric weights, integer weights beyond 2**53
-  (not exact as float64)                       -> the call runs NetworkX's own
-  code on the original graph (kept by weak reference), so NetworkX's behaviour,
-  including its ``ValueError("Contradictory paths found ...")``, is unchanged.
+* a ``weight`` function                       -> ``can_run`` says no (with a
+  priority list NetworkX then runs it; with ``backend="logarithma"`` NetworkX
+  raises NotImplementedError, as for any backend);
+* negative weights, NaN / non-numeric weights, weights of other numeric types
+  (Fraction, Decimal, numpy scalars), integer weights beyond 2**53 or whose path
+  sums could exceed it, graphs mixing int and float weights (a missing weight
+  counts as the int 1)                         -> the call runs NetworkX's own
+  code on the original graph, so NetworkX's results, types and errors (including
+  ``ValueError("Contradictory paths found ...")``) are unchanged.
+
+Distances have NetworkX's types: ints when every weight is an int (missing
+weights count as 1), floats when every weight is a float, and a source's
+distance is the int 0.
+Graphs with fewer than ``SMALL_GRAPH`` nodes are left to NetworkX, which is
+faster there (``should_run``).
 
 Converted graphs are cached by NetworkX in ``G.__networkx_cache__`` and reused
 until ``G`` is changed through its methods.
@@ -52,6 +62,8 @@ FUNCTIONS = (
 )
 #: Sources per parallel chunk in all_pairs_dijkstra_path_length.
 ALL_PAIRS_CHUNK = 64
+#: Below this many nodes NetworkX's own Dijkstra is faster than converting.
+SMALL_GRAPH = 64
 #: Weight attribute name used when NetworkX asks for unit weights (``weight=None``).
 _UNIT = "\x00logarithma-unit-weight"
 
@@ -84,7 +96,7 @@ def convert_from_nx(
     if not isinstance(attr, str):
         raise NotImplementedError("logarithma backend: weight must be an attribute name")
     try:
-        g = Graph._compile(G, attr, with_pred=True)
+        g = Graph._compile(G, attr)
     except InvalidWeightError:
         # NaN / non-numeric / inexact weights: every call on this graph is delegated to
         # NetworkX (works for backend="logarithma" too, where NetworkX itself would not
@@ -95,14 +107,21 @@ def convert_from_nx(
 
 
 class _Delegate:
-    """Stand-in backend graph for inputs the core cannot represent exactly."""
+    """Stand-in backend graph for inputs the core cannot represent exactly.
+
+    Holds the source graph strongly (it lives in that graph's own conversion
+    cache, so the cycle is collectable) and pickles as that graph.
+    """
 
     __networkx_backend__ = BACKEND
 
     def __init__(self, G: nx.Graph):
-        self._source = weakref.ref(G)
+        self.graph = G
         self._directed = G.is_directed()
         self._multigraph = G.is_multigraph()
+
+    def __reduce__(self):
+        return (_Delegate, (self.graph,))
 
     def is_directed(self) -> bool:
         return self._directed
@@ -113,9 +132,7 @@ class _Delegate:
 
 def convert_to_nx(obj: Any, *, name: Any = None) -> Any:
     if isinstance(obj, _Delegate):
-        source = obj._source()
-        if source is not None:
-            return source
+        return obj.graph
     if isinstance(obj, Graph):
         return obj.to_networkx()
     return obj
@@ -143,10 +160,20 @@ def can_run(name: str, args: tuple, kwargs: dict) -> Any:
         return "arguments do not match the NetworkX signature"
     if not (w is None or isinstance(w, str)):
         return "weight functions are not supported by the logarithma backend"
+    G = args[0] if args else kwargs.get("G")
+    if isinstance(G, Graph):
+        wanted = _UNIT if w is None else w
+        if wanted != G.weight:
+            shown = "None" if G.weight == _UNIT else repr(G.weight)
+            return (f"this logarithma.Graph was compiled with weight={shown}, the call asks for "
+                    f"weight={w!r}; compile it again with logarithma.Graph(G, weight=...)")
     return True
 
 
 def should_run(name: str, args: tuple, kwargs: dict) -> Any:
+    G = args[0] if args else kwargs.get("G")
+    if isinstance(G, nx.Graph) and len(G) < SMALL_GRAPH:
+        return f"graph has fewer than {SMALL_GRAPH} nodes: NetworkX is faster without conversion"
     return True
 
 
@@ -159,17 +186,27 @@ def _delegated(G: Any) -> bool:
     """Whether this call must run NetworkX's own code (it then also does NetworkX's checks)."""
     if isinstance(G, _Delegate):
         return True
+    core = G._core
+    if not (core.int_distances or core.float_weights):
+        # other numeric types, int sums that could exceed 2**53, or a mix of int and
+        # float weights (NetworkX types each distance by its own path's arithmetic)
+        return True
     return G.negative_arc() is not None
 
 
-def _networkx(name: str, G: Graph, *args: Any, **kwargs: Any) -> Any:
+def _source_graph(G: Any) -> nx.Graph:
+    """The NetworkX graph behind G: the original when still alive, else rebuilt
+    from the snapshot (structure + weights; enough for shortest paths)."""
+    if isinstance(G, _Delegate):
+        return G.graph
     source = G._source() if G._source is not None else None
-    if source is None:
-        raise NotImplementedError(
-            f"logarithma backend cannot run {name} with negative weights "
-            "and the original NetworkX graph is not available"
-        )
-    return getattr(nx, name)(source, *args, backend="networkx", **kwargs)
+    return source if source is not None else G.to_networkx()
+
+
+def _networkx(name: str, G: Any, *args: Any, **kwargs: Any) -> Any:
+    if isinstance(G, Graph) and G.weight == _UNIT:
+        kwargs["weight"] = None
+    return getattr(nx, name)(_source_graph(G), *args, backend="networkx", **kwargs)
 
 
 def _check_sources(G: Graph, sources: Any) -> list:
@@ -267,6 +304,9 @@ def bidirectional_dijkstra(G, source, target, weight="weight"):
         raise nx.NodeNotFound(f"Target {target} is not in G")
     if source == target:
         return (0, [source])
+    original = G._source() if G._source is not None else None
+    if original is not None:  # backward search in NetworkX's G.pred order
+        G._core.ensure_pred(original)
     found = G._core.bidirectional(source, target)
     if found is None:
         raise nx.NetworkXNoPath(f"No path between {source} and {target}.")

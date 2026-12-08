@@ -13,10 +13,9 @@ shortest-path test suite passes on it.
 
 | 100k nodes, 400k edges | vs `nx.single_source_dijkstra_path_length` |
 |---|---|
-| one call, conversion included | **3.6× faster** |
-| repeated queries on a compiled `lg.Graph` | **12× faster** |
-| 64 sources in parallel (`lg.dijkstra_batch`) | **32× faster** |
-| nearby point-to-point query, 1M nodes | **2–3 µs** (NetworkX 10–14 µs) |
+| backend, first call (conversion included) | **3.6× faster** |
+| backend, later calls on the same graph (NetworkX caches the conversion) | **12.7× faster** |
+| 64 sources in parallel (`lg.dijkstra_batch` on an `lg.Graph`) | **32× faster** |
 
 <sub>Windows, CPython 3.12, single machine; raw data in `tests/benchmarks/results/`. Reproduce with
 `python scripts/dev/bench.py`.</sub>
@@ -41,7 +40,7 @@ Prebuilt wheels (with the compiled Rust core) are published for Linux x86_64/aar
 Windows x64 and macOS x86_64/arm64. On other platforms, and when installing from source,
 pip builds the Rust core: install a Rust toolchain first (https://rustup.rs).
 
-**Requirements:** Python 3.12+, NumPy ≥ 1.26, NetworkX ≥ 3.2
+**Requirements:** Python 3.12+, NumPy ≥ 1.26, NetworkX ≥ 3.4
 
 ## Quick Start
 
@@ -69,7 +68,8 @@ print(result['distances']['D'])  # 10
 
 logarithma registers itself as a [NetworkX backend](https://networkx.org/documentation/stable/reference/backends.html).
 Keep your NetworkX code; the Dijkstra family runs on logarithma's Rust core and returns the
-same results (same distances, same path among equal-length paths, same exceptions):
+same results — same distances with the same types (ints for integer weights), same path among
+equal-length paths, same exceptions:
 
 ```python
 import networkx as nx
@@ -84,14 +84,24 @@ nx.dijkstra_path(roads, 's', 't', backend='logarithma')   # ['s', 'a', 't']
 
 # every call (or set the environment variable NETWORKX_BACKEND_PRIORITY=logarithma)
 nx.config.backend_priority.algos = ['logarithma']
-nx.single_source_dijkstra_path_length(roads, 's')          # {'s': 0.0, 'a': 1.0, 't': 3.0}
+nx.single_source_dijkstra_path_length(roads, 's')          # {'s': 0, 'a': 1, 't': 3}
 nx.config.backend_priority.algos = []
 ```
 
 Supported: `single_source_dijkstra[_path][_length]`, `multi_source_dijkstra[_path][_length]`,
-`dijkstra_path[_length]`, `bidirectional_dijkstra`, `all_pairs_dijkstra[_path][_length]`.
-Weight functions and negative weights are handed back to NetworkX. NetworkX caches the
-converted graph, so repeated calls on the same graph skip the conversion.
+`dijkstra_path[_length]`, `bidirectional_dijkstra`, `all_pairs_dijkstra[_path][_length]`
+(NetworkX ≥ 3.4).
+
+- Run by NetworkX itself, transparently: negative weights, graphs mixing int and float weights
+  (a missing weight counts as the int `1`), weights of other numeric types (Fraction, Decimal,
+  numpy scalars), and graphs under 64 nodes (NetworkX is faster there). Weight *functions* are
+  run by NetworkX when you use the priority setting; with an explicit `backend="logarithma"`
+  NetworkX raises `NotImplementedError`, as for any backend.
+- NetworkX caches the converted graph in `G.__networkx_cache__`, so repeated calls skip the
+  conversion. Change the graph through its methods (`G.add_edge(u, v, weight=...)`), not by
+  editing `G[u][v]["weight"]` in place — or call `G.__networkx_cache__.clear()` afterwards;
+  this is NetworkX's rule for every backend. NetworkX notes each cache hit with a warning;
+  silence it with `nx.config.warnings_to_ignore.add("cache")`.
 
 For repeated queries without NetworkX's dispatch, compile once with `lg.Graph`:
 
@@ -99,7 +109,7 @@ For repeated queries without NetworkX's dispatch, compile once with `lg.Graph`:
 import logarithma as lg
 
 g = lg.Graph(roads)                      # Rust CSR snapshot of roads
-lg.dijkstra(g, 's')                      # {'s': 0.0, 'a': 1.0, 't': 3.0}
+lg.dijkstra(g, 's')                      # {'s': 0, 'a': 1, 't': 3}
 lg.dijkstra_batch(g, ['s', 'a'])         # many sources in parallel
 ```
 

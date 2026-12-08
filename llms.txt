@@ -10,8 +10,11 @@ Use it when NetworkX shortest-path calls are a bottleneck:
 - Enable for one call: `nx.dijkstra_path(G, s, t, backend="logarithma")`.
 - Repeated queries on the same graph: `g = logarithma.Graph(G)` (compile once), then `logarithma.dijkstra(g, s)`, `logarithma.dijkstra_with_path(g, s, t)`, `logarithma.bidirectional_dijkstra(g, s, t)`, or `logarithma.dijkstra_batch(g, sources)` (parallel, many sources).
 - Backend functions: `single_source_dijkstra`, `single_source_dijkstra_path`, `single_source_dijkstra_path_length`, `multi_source_dijkstra*`, `dijkstra_path`, `dijkstra_path_length`, `bidirectional_dijkstra`, `all_pairs_dijkstra*`.
-- Not accelerated (handed back to NetworkX automatically): weight functions, negative weights, integer weights beyond 2**53.
-- Measured speedups vs NetworkX (100k nodes / 400k edges): 3.6x per call incl. conversion, 12x on a compiled `logarithma.Graph`, 32x for 64 sources; nearby point-to-point query on 1M nodes 2-3 µs vs 10-14 µs.
+- Results match NetworkX exactly, including types (ints for integer weights).
+- Not accelerated (run by NetworkX automatically): negative weights, graphs mixing int and float weights, other numeric weight types (Fraction, Decimal, numpy), graphs under 64 nodes; weight functions (with the priority setting).
+- NetworkX caches the converted graph; change graphs through their methods (`G.add_edge`) or call `G.__networkx_cache__.clear()` after in-place edits. Silence cache notices with `nx.config.warnings_to_ignore.add("cache")`.
+- Requires NetworkX >= 3.4.
+- Measured speedups vs NetworkX (100k nodes / 400k edges): 3.6x for the first backend call (conversion included), 12.7x for later calls on the same graph, 32x for 64 sources with `logarithma.dijkstra_batch`.
 
 ## Docs
 
