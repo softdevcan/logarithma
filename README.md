@@ -20,8 +20,9 @@ With visualization support:
 pip install logarithma[viz]
 ```
 
-Prebuilt wheels (with the compiled Rust core) are published for Linux, Windows and macOS;
-no compiler is needed.
+Prebuilt wheels (with the compiled Rust core) are published for Linux x86_64/aarch64,
+Windows x64 and macOS x86_64/arm64. On other platforms, and when installing from source,
+pip builds the Rust core: install a Rust toolchain first (https://rustup.rs).
 
 **Requirements:** Python 3.12+, NumPy ≥ 1.26, NetworkX ≥ 3.2
 
@@ -121,7 +122,7 @@ print(path)   # ['A', 'C', 'D']
 
 **Breaking the Sorting Barrier SSSP** — `O(m log²/³ n)`, directed graphs, non-negative weights
 
-The first Python implementation of Duan, Mao, Mao, Shu, Yin (2025) — arXiv:2504.17033v2. Breaks Dijkstra's classical Ω(n log n) sorting barrier for sparse directed graphs. Optional Cython acceleration available in v0.6.0.
+The first Python implementation of Duan, Mao, Mao, Shu, Yin (2025) — arXiv:2504.17033v2. Breaks Dijkstra's classical Ω(n log n) sorting barrier for sparse directed graphs.
 
 ```python
 import networkx as nx
@@ -137,7 +138,7 @@ distances = lg.breaking_barrier_sssp(G, 's')
 # {'s': 0, 'A': 2, 'B': 5, 'C': 3}
 ```
 
-**Performance (v0.6.0, sparse graphs m ≈ 2n):**
+**Performance (v0.6.0, sparse graphs m ≈ 2n)** — historical: measured in v0.6.0 with the optional Cython extension, which was removed in v0.7.0; the current pure-Python implementation is slower. Re-measured with the Rust core in v0.8.0.
 
 | n | Dijkstra | Breaking Barrier | Ratio |
 |---|---|---|---|

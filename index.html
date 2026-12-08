@@ -383,7 +383,7 @@
         <span class="badge badge-blue">v0.6.0</span>
         <span class="badge badge-green">Python 3.12+</span>
         <span class="badge badge-yellow">MIT License</span>
-        <span class="badge badge-blue">339 Tests</span>
+        <span class="badge badge-blue">447 Tests</span>
       </div>
       <div class="hero-actions">
         <a href="#installation" class="btn btn-primary">Get Started</a>
@@ -414,7 +414,7 @@
         </div>
         <pre><code class="language-bash">git clone https://github.com/softdevcan/logarithma.git
 cd logarithma
-pip install -e ".[dev,viz]"</code></pre>
+pip install -e ".[dev,viz]"   # builds the Rust core: needs a Rust toolchain (https://rustup.rs)</code></pre>
       </div>
     </section>
 
@@ -1463,7 +1463,7 @@ assert distances == dijkstra_dist</code></pre>
           asymptotically superior, but the recursive BMSSP framework, BlockHeap data structure,
           and constant-degree graph transform carry significant overhead. The practical crossover
           point (where Breaking Barrier becomes faster than Dijkstra) requires very large n.
-          Cython acceleration reduces this gap substantially.
+          The table was measured in v0.6.0 with the optional Cython extension, which was removed in v0.7.0; the current pure-Python implementation is slower. Re-measured with the Rust core in v0.8.0.
         </div>
       </div>
 

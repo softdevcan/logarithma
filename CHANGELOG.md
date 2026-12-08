@@ -10,7 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed (breaking)
 - Build backend is now maturin with a Rust extension (`logarithma._core`, abi3, Python ≥3.12).
   Prebuilt wheels: Linux x86_64/aarch64 (manylinux + musllinux), Windows x64, macOS x86_64/arm64.
-  Algorithms still run in Python; they move to the Rust core from v0.8.0.
+  Algorithms still run in Python; they move to the Rust core from v0.8.0. Installing from source
+  (or on platforms without a wheel) needs a Rust toolchain.
 - Python 3.12+ required (was 3.8+); minimum NumPy 1.26, NetworkX 3.2 — matches current
   NetworkX/NumPy/SciPy support windows.
 

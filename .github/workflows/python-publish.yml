@@ -58,6 +58,9 @@ jobs:
 
   macos:
     runs-on: ${{ matrix.runner }}
+    # Bounds a hung build. A job no runner picks up (macOS capacity, seen 2026-12-08) is cancelled
+    # by GitHub after ~15 min; then publish is skipped -> re-run the failed jobs of the release run.
+    timeout-minutes: 60
     strategy:
       matrix:
         include:

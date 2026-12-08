@@ -47,7 +47,7 @@ v0.6.0 optimizations (pure-Python tier):
       overhead during transform (was ~10% of runtime).
 
 v0.7.0: the optional Cython tier (v0.6.0) was removed; a Rust rewrite is
-planned (see src/logarithma/algorithms/shortest_path/CLAUDE.md).
+planned (see CHANGELOG.md).
 """
 
 import heapq
