@@ -12,7 +12,10 @@ strict-xfail olarak izlenir; liste oradadır.
 **Konumlandırma (karar 2026-12-08):** üretim kütüphanesi; NetworkX'e rakip değil, onu tamamlayan
 — (1) shortest-path için NetworkX backend'i (`networkx.backends` entry-point; imza, dönüş tipi ve
 hatalar NetworkX ile aynı), (2) NetworkX'te olmayan yol-bulma özellikleri için kendi `lg.*` API'si,
-(3) NetworkX'ten bağımsız (Rust) çekirdek — Rust kararı ölçüm denemesine bağlı. Hedef: yapay zeka
+(3) NetworkX'ten bağımsız Rust çekirdek (PyO3/maturin, ince Python kabuk) — ölçümle onaylandı:
+tek çağrıda nx'ten 3.2x, önbellekli sorguda 21x, 64 kaynakta 171x hızlı; diğer kütüphaneler tek çağrıda
+≈nx. Dönüşüm tek çağrının ~%85'i → değer önbellek/`lg.Graph`/toplu API'de. Kanıt ve Windows derleme
+notu: `spike/rust-dijkstra` branch'i, `spikes/rust_dijkstra/README.md`. Hedef: yapay zeka
 araçlarının önerdiği kütüphane; her dışa dönük iddia ölçüme dayanır.
 
 Kullanıcı hangi dilde yazarsa o dilde yanıt ver.
