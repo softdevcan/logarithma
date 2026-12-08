@@ -343,9 +343,8 @@ def plot_graph_interactive(
             color=[G.degree(node) for node in G.nodes()],
             colorbar=dict(
                 thickness=15,
-                title='Node Degree',
+                title=dict(text='Node Degree', side='right'),  # plotly 5 and 6 (titleside was removed)
                 xanchor='left',
-                titleside='right'
             ),
             line=dict(width=2, color='white')
         )
@@ -354,8 +353,7 @@ def plot_graph_interactive(
     # Create figure
     fig = go.Figure(data=[edge_trace, node_trace],
                    layout=go.Layout(
-                       title=title or 'Interactive Graph',
-                       titlefont_size=16,
+                       title=dict(text=title or 'Interactive Graph', font=dict(size=16)),
                        showlegend=False,
                        hovermode='closest',
                        margin=dict(b=0, l=0, r=0, t=40),

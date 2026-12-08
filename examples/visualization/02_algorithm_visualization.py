@@ -28,7 +28,8 @@ print("\n1. Shortest Path Visualization (Dijkstra)")
 print("-" * 60)
 
 source, target = 0, 20
-distance, path = dijkstra_with_path(G, source, target)
+result = dijkstra_with_path(G, source, target)
+distance, path = result['distances'][target], result['paths'][target]
 print(f"Shortest path from {source} to {target}:")
 print(f"Distance: {distance:.2f}")
 print(f"Path: {' -> '.join(map(str, path))}")
@@ -40,7 +41,7 @@ plot_shortest_path(G, path, layout="spring",
 print("\n2. BFS Traversal Visualization")
 print("-" * 60)
 
-visited_bfs = bfs(G, source=0)
+visited_bfs = list(bfs(G, source=0))  # bfs returns {node: hops} in visit order
 print(f"BFS from node 0 visited {len(visited_bfs)} nodes")
 print(f"Visit order: {visited_bfs[:10]}..." if len(visited_bfs) > 10 else f"Visit order: {visited_bfs}")
 
@@ -81,11 +82,12 @@ G_simple.add_weighted_edges_from(edges)
 source, target = 0, 5
 
 # Dijkstra path (shortest by weight)
-dist_dijkstra, path_dijkstra = dijkstra_with_path(G_simple, source, target)
+result = dijkstra_with_path(G_simple, source, target)
+dist_dijkstra, path_dijkstra = result['distances'][target], result['paths'][target]
 
 # BFS path (shortest by hops)
 from logarithma import bfs_path
-path_bfs = bfs_path(G_simple, source, target)
+path_bfs = bfs_path(G_simple, source, target)['paths'][target]
 dist_bfs = sum(G_simple[path_bfs[i]][path_bfs[i+1]]['weight'] 
               for i in range(len(path_bfs)-1))
 

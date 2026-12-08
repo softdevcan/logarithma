@@ -19,8 +19,14 @@ Tracked as strict-xfail repros in `tests/unit/test_known_bugs.py`:
 - `bfs_path(G, s, target=0)` ignores a target node equal to `0`.
 - `topological_sort` on an undirected graph raises `UndirectedGraphRequiredError`, whose message
   says the opposite.
+- Multigraph edge weights are still read incorrectly (no error) by `astar`, `johnson` and
+  `prim_mst` (the Dijkstra family, `bellman_ford`, `floyd_warshall` and `kruskal_mst` are correct).
+- `prim_mst` raises `TypeError` on mixed-type node labels with equal edge weights.
 
 ### Changed (breaking)
+- NetworkX 3.4+ required (was 3.2+): the backend relies on `nx.config.backend_priority.algos`.
+- Integer edge weights beyond 2**53 (not exact as float64) are rejected with `InvalidWeightError`
+  by the `lg.*` Dijkstra functions; the NetworkX backend hands such graphs to NetworkX.
 - `dijkstra`, `dijkstra_with_path` and `bidirectional_dijkstra` run on the Rust core and follow
   NetworkX semantics exactly (same settle order, same path among equal-length paths; checked on
   2,100 random graphs against `nx.single_source_dijkstra*` / `nx.bidirectional_dijkstra`):
@@ -49,8 +55,6 @@ Tracked as strict-xfail repros in `tests/unit/test_known_bugs.py`:
   same graph 12.7x, 64 sources via `dijkstra_batch` 32x. Search state is reused per `lg.Graph`,
   so a query costs O(nodes reached): nearby point-to-point queries stay cheap on large graphs.
   Results are returned as NetworkX-ordered dicts, which costs part of the raw kernel speed.
-- Integer weights beyond 2**53 (not exact as float64) are rejected with `InvalidWeightError` by
-  the `lg.*` functions; the NetworkX backend hands such graphs to NetworkX.
 - `lg.Graph`: immutable CSR snapshot of any NetworkX graph (incl. multigraphs and views), built
   in the Rust core. Weight semantics match NetworkX (`data.get(weight, 1)`, minimum over parallel
   edges); neighbour order follows `G.adj`. Converting 100k nodes / 400k edges takes ~0.11 s.

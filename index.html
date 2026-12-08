@@ -330,6 +330,7 @@
     </div>
     <div class="sidebar-group">
       <div class="sidebar-label">Shortest Path</div>
+      <a href="#networkx-backend">NetworkX backend</a>
       <a href="#dijkstra">Dijkstra</a>
       <a href="#astar">A*</a>
       <a href="#bellman-ford">Bellman-Ford</a>
@@ -440,7 +441,7 @@ G.add_edge('C', 'D', weight=8)
 # Dijkstra — shortest distances from A
 distances = lg.dijkstra(G, 'A')
 print(distances)
-# {'A': 0, 'B': 3, 'C': 2, 'D': 8}
+# {'A': 0, 'C': 2, 'B': 3, 'D': 8}   (reachable nodes, in order of distance)
 
 # A* — point-to-point with heuristic
 result = lg.astar(G, 'A', 'D')
@@ -508,7 +509,7 @@ print(result['distances']['A']['D'])   # same result, faster on sparse graphs</c
         </div>
         <div class="algo-card">
           <div class="algo-card-name">Bidirectional Dijkstra</div>
-          <div class="algo-card-complexity">O(E + V log V) — ~2× faster</div>
+          <div class="algo-card-complexity">O(E + V log V)</div>
           <div class="algo-card-desc">Simultaneous forward/backward search. Ideal for large point-to-point queries.</div>
           <div class="algo-card-usecase"><strong>Use for:</strong> Long-distance routing, social network distance, large road networks.</div>
         </div>
@@ -576,6 +577,50 @@ print(result['distances']['A']['D'])   # same result, faster on sparse graphs</c
     </section>
 
     <!-- DIJKSTRA -->
+    <section id="networkx-backend">
+      <h2>NetworkX backend</h2>
+      <p>
+        logarithma registers itself as a NetworkX backend. Keep your NetworkX code; the Dijkstra
+        family runs on the Rust core and returns the same results — same distances and types,
+        same path among equal-length paths, same exceptions.
+      </p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">python</span>
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+        </div>
+        <pre><code class="language-python">import networkx as nx
+import logarithma as lg
+
+roads = nx.DiGraph()
+roads.add_edge('s', 'a', weight=1)
+roads.add_edge('a', 't', weight=2)
+roads.add_edge('s', 't', weight=5)
+
+nx.dijkstra_path(roads, 's', 't', backend='logarithma')   # ['s', 'a', 't']
+
+# every call (or NETWORKX_BACKEND_PRIORITY=logarithma)
+nx.config.backend_priority.algos = ['logarithma']
+nx.single_source_dijkstra_path_length(roads, 's')          # {'s': 0, 'a': 1, 't': 3}
+nx.config.backend_priority.algos = []
+
+# repeated queries without dispatch: compile once
+g = lg.Graph(roads)
+lg.dijkstra(g, 's')                      # {'s': 0, 'a': 1, 't': 3}
+lg.dijkstra_batch(g, ['s', 'a'])         # many sources in parallel</code></pre>
+      </div>
+      <p>
+        Accelerated: <code>single_source_dijkstra[_path][_length]</code>,
+        <code>multi_source_dijkstra[_path][_length]</code>, <code>dijkstra_path[_length]</code>,
+        <code>bidirectional_dijkstra</code>, <code>all_pairs_dijkstra[_path][_length]</code>
+        (NetworkX ≥ 3.4). Generic entry points such as <code>nx.shortest_path</code> reach the
+        backend only through the priority setting. Run by NetworkX itself: negative weights,
+        mixed int/float or non-native numeric weights, graphs under 64 nodes, weight functions.
+        Change graphs through their methods (<code>G.add_edge</code>) or call
+        <code>G.__networkx_cache__.clear()</code> after in-place edits.
+      </p>
+    </section>
+
     <section id="dijkstra">
       <h2>Dijkstra</h2>
       <p>
@@ -836,7 +881,8 @@ except NegativeCycleError:
       <p>
         Runs two simultaneous Dijkstra searches — forward from <code>source</code> and
         backward from <code>target</code> — and terminates when the frontiers meet.
-        Typically <strong>~2× fewer node expansions</strong> than standard Dijkstra.
+        On long point-to-point queries it usually settles far fewer nodes than one-directional
+        Dijkstra (not benchmarked here).
       </p>
       <div class="callout callout-info">
         <div class="callout-icon">🎯</div>
@@ -1412,7 +1458,8 @@ assert distances == dijkstra_dist</code></pre>
       <h3>Compiled core</h3>
       <p>
         The optional Cython extensions of v0.6.0 were removed in v0.7.0. logarithma now ships
-        prebuilt wheels with a Rust core; shortest-path algorithms move to it from v0.8.0.
+        prebuilt wheels with a Rust core. In v0.8.0 the Dijkstra family moved to it;
+        <code>breaking_barrier_sssp</code> is still pure Python.
       </p>
 
       <h3>Performance — Breaking Barrier vs Dijkstra</h3>
@@ -1464,7 +1511,7 @@ assert distances == dijkstra_dist</code></pre>
           asymptotically superior, but the recursive BMSSP framework, BlockHeap data structure,
           and constant-degree graph transform carry significant overhead. The practical crossover
           point (where Breaking Barrier becomes faster than Dijkstra) requires very large n.
-          The table was measured in v0.6.0 with the optional Cython extension, which was removed in v0.7.0; the current pure-Python implementation is slower. To be re-measured with the Rust core in v0.8.0.
+          The table was measured in v0.6.0 with the optional Cython extension, which was removed in v0.7.0; the current pure-Python implementation is slower.
         </div>
       </div>
 
@@ -1818,7 +1865,7 @@ G3 = from_edge_list(edges)</code></pre>
             <div class="timeline-date">April 2026</div>
             <ul class="timeline-items">
               <li><strong>Breaking the Sorting Barrier SSSP</strong> — O(m log²/³ n)</li>
-              <li>First Python implementation of Duan et al. (2025) — arXiv:2504.17033v2</li>
+              <li>Implementation of Duan et al. (2025) — arXiv:2504.17033v2</li>
               <li>BlockHeap (Lemma 3.3), constant-degree transform (Frederickson 1983)</li>
               <li>Assumption 2.1 lexicographic tiebreaking, W-sweep propagation</li>
               <li><code>plot_breaking_barrier_result</code> visualization</li>
@@ -1962,8 +2009,8 @@ G3 = from_edge_list(edges)</code></pre>
             <div class="timeline-date">December 2026</div>
             <ul class="timeline-items">
               <li><code>lg.Graph</code> (CSR) and the Dijkstra family in Rust</li>
-              <li>NetworkX backend: <code>nx.shortest_path_length(G, s, backend="logarithma")</code></li>
-              <li>Results identical to NetworkX; known issues fixed</li>
+              <li>NetworkX backend: <code>nx.dijkstra_path_length(G, s, t, backend="logarithma")</code></li>
+              <li>Results identical to NetworkX; the Dijkstra family's known issues fixed</li>
             </ul>
           </div>
         </div>

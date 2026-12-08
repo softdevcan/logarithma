@@ -17,8 +17,8 @@ shortest-path test suite passes on it.
 | backend, later calls on the same graph (NetworkX caches the conversion) | **12.7× faster** |
 | 64 sources in parallel (`lg.dijkstra_batch` on an `lg.Graph`) | **32× faster** |
 
-<sub>Windows, CPython 3.12, single machine; raw data in `tests/benchmarks/results/`. Reproduce with
-`python scripts/dev/bench.py`.</sub>
+<sub>Windows, CPython 3.12, one 20-core machine (the batch row uses all cores); raw data in
+`tests/benchmarks/results/`. Reproduce with `python scripts/dev/bench.py`.</sub>
 
 logarithma also ships pure-Python implementations of other classic algorithms (A*, Bellman-Ford,
 Floyd-Warshall, Johnson, BFS/DFS, MST, max-flow, SCC, topological sort), visualization helpers,
@@ -90,7 +90,8 @@ nx.config.backend_priority.algos = []
 
 Supported: `single_source_dijkstra[_path][_length]`, `multi_source_dijkstra[_path][_length]`,
 `dijkstra_path[_length]`, `bidirectional_dijkstra`, `all_pairs_dijkstra[_path][_length]`
-(NetworkX ≥ 3.4).
+(NetworkX ≥ 3.4). Generic entry points such as `nx.shortest_path` / `nx.shortest_path_length`
+reach the backend only through the priority setting, not with `backend="logarithma"`.
 
 - Run by NetworkX itself, transparently: negative weights, graphs mixing int and float weights
   (a missing weight counts as the int `1`), weights of other numeric types (Fraction, Decimal,
@@ -156,7 +157,7 @@ except NegativeCycleError as e:
     print(e.cycle)  # reconstructed cycle nodes
 ```
 
-**Bidirectional Dijkstra** — simultaneous forward/backward search, ~2× faster for point-to-point
+**Bidirectional Dijkstra** — simultaneous forward/backward search for point-to-point queries
 
 ```python
 result = lg.bidirectional_dijkstra(G, source='A', target='D')
@@ -209,7 +210,7 @@ distances = lg.breaking_barrier_sssp(G, 's')
 # {'s': 0, 'A': 2, 'B': 5, 'C': 3}
 ```
 
-**Performance (v0.6.0, sparse graphs m ≈ 2n)** — historical: measured in v0.6.0 with the optional Cython extension, which was removed in v0.7.0; the current pure-Python implementation is slower. To be re-measured with the Rust core in v0.8.0.
+**Performance (v0.6.0, sparse graphs m ≈ 2n)** — historical: measured in v0.6.0 with the optional Cython extension, which was removed in v0.7.0; the current pure-Python implementation is slower (the Dijkstra family moved to the Rust core in v0.8.0; this algorithm did not).
 
 | n | Dijkstra | Breaking Barrier | Ratio |
 |---|---|---|---|
@@ -370,6 +371,8 @@ from logarithma.algorithms.exceptions import (
     InvalidModeError,              # invalid mode string (.mode, .valid_modes)
     NotDAGError,                   # topological_sort called on cyclic graph (.cycle)
     UndirectedGraphRequiredError,  # DiGraph passed to MST algorithm
+    InvalidWeightError,            # NaN / non-numeric / inexact edge weight (.u, .v, .reason)
+    UnsupportedInputError,         # input of an unsupported kind (.parameter)
 )
 
 try:
@@ -380,7 +383,8 @@ except NodeNotFoundError as e:
     print(e.node, e.role) # 'Z', 'source'
 ```
 
-All exceptions are subclasses of both `GraphError` and `ValueError`, so existing `except ValueError` blocks remain compatible.
+All exceptions subclass `GraphError`. Most also subclass `ValueError`; `UndirectedGraphRequiredError`
+and `UnsupportedInputError` subclass `TypeError` instead (wrong kind of input).
 
 ## Complexity Reference
 
@@ -389,7 +393,7 @@ All exceptions are subclasses of both `GraphError` and `ValueError`, so existing
 | Dijkstra | `O(E + V log V)` | non-negative weights |
 | A\* | `O(b^d)` practical | heuristic-guided |
 | Bellman-Ford | `O(V · E)` | negative weights, cycle detection |
-| Bidirectional Dijkstra | `O(E + V log V)` ~2× faster | point-to-point |
+| Bidirectional Dijkstra | `O(E + V log V)` | point-to-point |
 | Floyd-Warshall | `O(V³)` | all-pairs SP, dense graphs, negative weights |
 | Johnson's | `O(V² log V + VE)` | all-pairs SP, sparse graphs, negative weights |
 | **Breaking Barrier SSSP** | **`O(m log²/³ n)`** | **directed, breaks sorting barrier** |
