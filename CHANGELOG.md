@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed (breaking)
+- Python 3.12+ required (was 3.8+); minimum NumPy 1.26, NetworkX 3.2 — matches current
+  NetworkX/NumPy/SciPy support windows.
+
+### Fixed
+- README Quick Start used `result['path']` / `result['distance']`; the API returns
+  `result['paths'][target]` / `result['distances'][target]`.
+
+### Added
+- Test CI on Linux/Windows × Python 3.12/3.14, including an oracle sweep vs NetworkX.
+- Differential test harness (`tests/oracle.py`), known-bug repros, `scripts/dev/check.py`
+  gate and `scripts/dev/bench.py` scaling benchmark.
+
+### Removed
+- Stale `requirements.txt` / `requirements-dev.txt` (conda environment dumps); dependencies
+  live in `pyproject.toml`.
+
 ## [0.6.0] - 2026-04-06
 
 ### Added

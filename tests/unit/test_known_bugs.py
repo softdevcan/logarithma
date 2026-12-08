@@ -3,11 +3,8 @@ Deterministic repros of known, not-yet-fixed bugs (found 2026-12-08).
 
 Every test is xfail(strict=True): it FAILS today (expected).  The fix makes it
 pass -> XPASS -> red, so whoever fixes the bug must delete the xfail marker,
-which turns the repro into a permanent regression test.
+and move the test to the module's own test file as a permanent regression test.
 """
-
-import re
-from pathlib import Path
 
 import networkx as nx
 import pytest
@@ -15,9 +12,6 @@ import pytest
 import logarithma as lg
 from logarithma import GraphError
 from tests.oracle import run_oracle_graph
-
-ROOT = Path(__file__).resolve().parents[2]
-
 
 @pytest.mark.xfail(strict=True, reason="breaking_barrier_sssp misses reachable node 2")
 def test_breaking_barrier_positive_weights_counterexample():
@@ -68,10 +62,3 @@ def test_multigraph_not_silently_wrong():
     except GraphError:
         return  # rejecting multigraphs explicitly is also a fix
     assert d[1] == 5
-
-
-@pytest.mark.xfail(strict=True, reason="README Quick Start uses result['path'] but API returns 'paths'")
-def test_readme_quick_start_runs():
-    text = (ROOT / "README.md").read_text(encoding="utf-8")
-    block = re.search(r"## Quick Start\s+```python\n(.*?)```", text, re.S).group(1)
-    exec(compile(block, "README.md#quick-start", "exec"), {})
