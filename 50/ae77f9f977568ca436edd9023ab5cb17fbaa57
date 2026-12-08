@@ -1,0 +1,57 @@
+"tests/benchmarks/results/2026-12-08_dijkstra+dijkstra[lg.Graph]+dijkstra_batch64+nx.dijkstra x64.json"
+  s_98f72b94977d5e::t_6df3961741b406 1-60
+src/logarithma/__init__.py
+  s_98f72b94977d5e::t_666629e7fcd40e 42,89
+scripts/dev/bench.py
+  s_98f72b94977d5e::t_6df3961741b406 39-43,47-57,67
+scripts/dev/check.py
+  s_98f72b94977d5e::t_795bcaa47bb8db 103
+rust/src/sssp.rs
+  s_98f72b94977d5e::t_ba096bbc38c019 1-288
+rust/Cargo.toml
+  s_98f72b94977d5e::t_76bc7705effa0c 15
+rust/src/graph.rs
+  s_98f72b94977d5e::t_76bc7705effa0c 53-62
+  s_98f72b94977d5e::t_795bcaa47bb8db 94
+src/logarithma/algorithms/shortest_path/__init__.py
+  s_98f72b94977d5e::t_666629e7fcd40e 22,49
+src/logarithma/algorithms/shortest_path/bidirectional_dijkstra.py
+  s_98f72b94977d5e::t_666629e7fcd40e 2-14,17,21-23,27-30,32,35-38,41-42,45-49,53-59,61-67
+rust/src/lib.rs
+  s_98f72b94977d5e::t_76bc7705effa0c 8
+src/logarithma/algorithms/__init__.py
+  s_98f72b94977d5e::t_666629e7fcd40e 20
+  s_98f72b94977d5e::t_160409a37c24aa 58
+src/logarithma/visualization/__init__.py
+  s_98f72b94977d5e::t_f6fb9f0b905efd 24
+src/logarithma/visualization/shortest_path_viz.py
+  s_98f72b94977d5e::t_f6fb9f0b905efd 743-745
+src/logarithma/algorithms/shortest_path/dijkstra.py
+  s_98f72b94977d5e::t_f12215f6186600 2-3,5-7,9-14,17-18,21-28,32-41,44-47,50,53-57,61,66-67,69-76,79-86,88-89,91-96,98-101,103-108,110-119,121-132,135-141,143-145,148,151-152,155-159,161-170
+src/logarithma/algorithms/shortest_path/_compiled.py
+  s_98f72b94977d5e::t_0a2a6ac31b1a14 1-51
+tests/unit/test_bellman_ford.py
+  s_98f72b94977d5e::t_08752129b7d682 350-352
+src/logarithma/graph.py
+  s_98f72b94977d5e::t_0a2a6ac31b1a14 106-115
+tests/unit/test_dijkstra.py
+  s_98f72b94977d5e::t_175009e0a551db 71-72,157-159,190-219
+rust/src/py.rs
+  s_98f72b94977d5e::t_ba096bbc38c019 7-9,11-12,15,28-64,89,96-137,142-144,152-210,216-222,225-227,235-237,239-249,252-253,262-269,348-406
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.8",
+  "base_commit_sha": "50ae77f9f977568ca436edd9023ab5cb17fbaa57",
+  "prompts": {},
+  "sessions": {
+    "s_98f72b94977d5e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "611b2e93-2bc5-47d5-96e8-8b9b61d28428",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "softdevcan <akyildirimcan@gmail.com>"
+    }
+  }
+}
