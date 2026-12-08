@@ -1,0 +1,28 @@
+README.md
+  s_98f72b94977d5e::t_5f610abd2dede1 3,9-26,180-183,396-399
+CHANGELOG.md
+  s_98f72b94977d5e::t_5f610abd2dede1 43-48
+pyproject.toml
+  s_98f72b94977d5e::t_5f610abd2dede1 8,14
+index.html
+  s_98f72b94977d5e::t_ca55996f8a7983 530,1372-1376,1381-1384,1421-1422
+  s_98f72b94977d5e::t_5f610abd2dede1 6-7,375,378-380
+llms.txt
+  s_98f72b94977d5e::t_5f610abd2dede1 1-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.8",
+  "base_commit_sha": "96da90659f27c4fcaf75cefd26cccfbb1f207945",
+  "prompts": {},
+  "sessions": {
+    "s_98f72b94977d5e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "611b2e93-2bc5-47d5-96e8-8b9b61d28428",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "softdevcan <akyildirimcan@gmail.com>"
+    }
+  }
+}
