@@ -55,5 +55,8 @@ Kullanıcı hangi dilde yazarsa o dilde yanıt ver.
 |---|---|---|
 | 1–3 | v0.2–0.4 | ✅ BFS/DFS, utils, viz, A*, BF, BiDijkstra, MST, flow, SCC, topo |
 | 4–5 | v0.5–0.6 | ⚠️ Breaking barrier (hatalı, yavaş), Cython, Floyd-Warshall, Johnson |
-| 6 | v0.7 | 📋 Bilinen hataları düzelt (oracle ile), dönüş sözleşmelerini birleştir, konumlandırma kararı |
-| 7 | v1.0 | 📋 Hedef Eylül 2026 geçti — yeniden planlanacak |
+| 6 | v0.7 | 📋 Hijyen + CI + maturin/Rust iskeleti (Cython kalkar) |
+| 7 | v0.8 | 📋 `lg.Graph` (CSR), Dijkstra ailesi Rust'ta, NetworkX backend |
+| 8 | v1.0 | 📋 Kalan algoritmalar Rust'ta, API dondurma — tarih yeniden planlanacak |
+
+Faz planı ve açık kararlar: `docs/v0.8_rust_backend_plan.md` (yerel).
