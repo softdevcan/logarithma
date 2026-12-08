@@ -1,0 +1,31 @@
+.github/workflows/python-publish.yml
+  s_98f72b94977d5e::t_da02106eee58d9 63
+index.html
+  s_98f72b94977d5e::t_da02106eee58d9 386,417,1466
+README.md
+  s_98f72b94977d5e::t_da02106eee58d9 23-25,125,141
+CHANGELOG.md
+  s_98f72b94977d5e::t_da02106eee58d9 13-14
+.claude/skills/surum-cikar/SKILL.md
+  s_98f72b94977d5e::t_da02106eee58d9 18-19,33-35,40
+PUBLISHING.md
+  s_98f72b94977d5e::t_da02106eee58d9 1-27
+src/logarithma/algorithms/shortest_path/breaking_barrier.py
+  s_98f72b94977d5e::t_da02106eee58d9 50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.8",
+  "base_commit_sha": "2329b4da01456c8b3807590116a1076b5353f976",
+  "prompts": {},
+  "sessions": {
+    "s_98f72b94977d5e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "611b2e93-2bc5-47d5-96e8-8b9b61d28428",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "softdevcan <akyildirimcan@gmail.com>"
+    }
+  }
+}
