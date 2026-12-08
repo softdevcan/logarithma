@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Logarithma — Graph Algorithms Library</title>
-  <meta name="description" content="High-performance Python graph algorithms library. Dijkstra, A*, Bellman-Ford, Bidirectional Dijkstra, BFS, DFS and more." />
+  <title>Logarithma — Faster shortest paths for NetworkX, with identical results.</title>
+  <meta name="description" content="Faster shortest paths for NetworkX, with identical results. logarithma is a Rust-core NetworkX backend for the Dijkstra family: 3.6x-32x faster, same distances, paths and exceptions." />
 
   <!-- Prism.js syntax highlighting -->
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css" />
@@ -372,12 +372,12 @@
 
     <!-- HERO -->
     <section class="hero" id="intro">
-      <div class="hero-eyebrow">Python Graph Algorithms Library</div>
+      <div class="hero-eyebrow">NetworkX backend · Rust core</div>
       <h1>Logarithma</h1>
       <p>
-        High-performance graph algorithms in Python — from classic Dijkstra to the
-        cutting-edge <strong>Breaking the Sorting Barrier</strong> SSSP (Duan et al., 2025).
-        Built on NetworkX. Production-ready, fully typed, comprehensively tested.
+        <strong>Faster shortest paths for NetworkX, with identical results.</strong> Set <code>NETWORKX_BACKEND_PRIORITY=logarithma</code> and your
+        NetworkX Dijkstra calls run on a Rust core: 3.6× faster per call, 12× on repeated queries,
+        32× for many sources — same distances, same paths, same exceptions.
       </p>
       <div class="hero-badges">
         <span class="badge badge-blue">v0.7.0</span>
@@ -527,7 +527,7 @@ print(result['distances']['A']['D'])   # same result, faster on sparse graphs</c
         <div class="algo-card">
           <div class="algo-card-name">Breaking Barrier SSSP</div>
           <div class="algo-card-complexity">O(m log²/³ n) — beyond sorting barrier</div>
-          <div class="algo-card-desc">First Python impl. of Duan et al. 2025. Directed SSSP faster than Dijkstra asymptotically.</div>
+          <div class="algo-card-desc">Experimental implementation of Duan et al. 2025, for study. Slower than Dijkstra in practice.</div>
           <div class="algo-card-usecase"><strong>Use for:</strong> Research, large-scale directed sparse graphs, benchmarking against Dijkstra.</div>
         </div>
         <div class="algo-card">
@@ -1369,18 +1369,19 @@ print(path)   # ['A', 'B', 'C', 'D']</code></pre>
     <section id="breaking-barrier">
       <h2>Breaking the Sorting Barrier SSSP</h2>
       <p>
-        The first Python implementation of <strong>Duan, Mao, Mao, Shu, Yin (2025)</strong>
-        — arXiv:2504.17033v2 (STOC 2025 Best Paper). Breaks Dijkstra's classical
-        <code>O(m + n log n)</code> sorting barrier for directed single-source shortest paths.
+        <strong>Experimental</strong> implementation of <strong>Duan, Mao, Mao, Shu, Yin (2025)</strong>
+        — arXiv:2504.17033v2 (STOC 2025 Best Paper), whose algorithm breaks Dijkstra's classical
+        <code>O(m + n log n)</code> sorting barrier asymptotically. This implementation is for study:
+        it is much slower than Dijkstra and returns wrong results on a small fraction of graphs
+        (known issue). Use <code>lg.dijkstra</code> for real work.
       </p>
       <div class="callout callout-info">
         <div class="callout-icon">🎯</div>
         <div class="callout-body">
-          <strong>When to use:</strong> Research and benchmarking on <strong>directed sparse graphs</strong>
-          with non-negative weights. The algorithm is asymptotically faster than Dijkstra
-          (<code>O(m log²/³ n)</code> vs <code>O(m + n log n)</code>) but has a higher constant factor
-          — the practical crossover requires very large n. Use Dijkstra for production workloads
-          unless graph scale justifies the overhead.
+          <strong>When to use:</strong> studying the algorithm on <strong>directed sparse graphs</strong>
+          with non-negative weights. The paper's bound (<code>O(m log²/³ n)</code> vs
+          <code>O(m + n log n)</code>) is asymptotic; this implementation measures about
+          <code>n^1.65</code> and is hundreds of times slower than Dijkstra at n = 8000.
         </div>
       </div>
 
@@ -1417,8 +1418,8 @@ assert distances == dijkstra_dist</code></pre>
       <h3>Performance — Breaking Barrier vs Dijkstra</h3>
       <p>
         Benchmarks on sparse directed graphs (m ≈ 2n). The ratio shows how many times
-        slower Breaking Barrier is compared to Dijkstra — the gap narrows as n grows,
-        reflecting the asymptotic advantage.
+        slower Breaking Barrier is compared to Dijkstra (historical v0.6.0 numbers; in v0.7
+        measurements the gap widens with n).
       </p>
       <div class="table-wrap">
         <table>

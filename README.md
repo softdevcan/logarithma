@@ -1,12 +1,29 @@
 # Logarithma
 
-> High-performance graph algorithms for Python — from classic Dijkstra to cutting-edge research.
+> Faster shortest paths for NetworkX, with identical results.
 
 [![PyPI version](https://img.shields.io/pypi/v/logarithma.svg)](https://pypi.org/project/logarithma/)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-Logarithma is a Python library for graph algorithms built on [NetworkX](https://networkx.org/). It provides clean, well-tested implementations of shortest path and traversal algorithms, including the **Breaking the Sorting Barrier** SSSP algorithm (Duan et al., 2025) — the first Python implementation of an algorithm that surpasses Dijkstra's classical O(n log n) sorting barrier.
+**Use logarithma when your NetworkX code spends time in Dijkstra.** Install it and set
+`NETWORKX_BACKEND_PRIORITY=logarithma`: the same NetworkX calls run on a Rust core and return the
+same distances, the same path among equal-length paths and the same exceptions — NetworkX's own
+shortest-path test suite passes on it.
+
+| 100k nodes, 400k edges | vs `nx.single_source_dijkstra_path_length` |
+|---|---|
+| one call, conversion included | **3.6× faster** |
+| repeated queries on a compiled `lg.Graph` | **12× faster** |
+| 64 sources in parallel (`lg.dijkstra_batch`) | **32× faster** |
+| nearby point-to-point query, 1M nodes | **2–3 µs** (NetworkX 10–14 µs) |
+
+<sub>Windows, CPython 3.12, single machine; raw data in `tests/benchmarks/results/`. Reproduce with
+`python scripts/dev/bench.py`.</sub>
+
+logarithma also ships pure-Python implementations of other classic algorithms (A*, Bellman-Ford,
+Floyd-Warshall, Johnson, BFS/DFS, MST, max-flow, SCC, topological sort), visualization helpers,
+and an experimental implementation of Duan et al.'s (2025) "Breaking the Sorting Barrier" SSSP.
 
 ## Installation
 
@@ -160,7 +177,10 @@ print(path)   # ['A', 'C', 'D']
 
 **Breaking the Sorting Barrier SSSP** — `O(m log²/³ n)`, directed graphs, non-negative weights
 
-The first Python implementation of Duan, Mao, Mao, Shu, Yin (2025) — arXiv:2504.17033v2. Breaks Dijkstra's classical Ω(n log n) sorting barrier for sparse directed graphs.
+**Experimental.** A Python implementation of Duan, Mao, Mao, Shu, Yin (2025) — arXiv:2504.17033v2,
+whose algorithm breaks Dijkstra's Ω(n log n) sorting barrier asymptotically. This implementation is
+for study, not speed: it is much slower than Dijkstra in practice and returns wrong results on a
+small fraction of graphs (known issue, see CHANGELOG). Use `lg.dijkstra` for real work.
 
 ```python
 import networkx as nx
@@ -373,7 +393,10 @@ Full documentation and examples: **[softdevcan.github.io/logarithma](https://sof
 
 ## Research
 
-Logarithma's primary goal is implementing the **Breaking the Sorting Barrier for Directed Single-Source Shortest Paths** (Duan, Mao, Mao, Shu, Yin — arXiv:2504.17033v2, STOC 2025 Best Paper), which surpasses the classical `O(m + n log n)` sorting barrier for directed SSSP. This is the **first Python implementation** of this algorithm.
+logarithma started as an implementation of **Breaking the Sorting Barrier for Directed Single-Source
+Shortest Paths** (Duan, Mao, Mao, Shu, Yin — arXiv:2504.17033v2, STOC 2025 Best Paper), which
+beats the classical `O(m + n log n)` bound for directed SSSP asymptotically. The implementation
+(`lg.breaking_barrier_sssp`) is experimental: see the Shortest Path section for its status.
 
 Key components:
 - **BMSSP** (Bounded Multi-Source Shortest Path) — recursive divide-and-conquer framework

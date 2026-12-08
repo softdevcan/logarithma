@@ -40,6 +40,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   graph, `weight` that is not an attribute name).
 - All logarithma exceptions can be pickled (multiprocessing, joblib).
 
+### Changed
+- README / PyPI description / documentation site lead with the positioning "Faster shortest paths
+  for NetworkX, with identical results." and measured numbers; `llms.txt` added. Claims about
+  `breaking_barrier_sssp` ("first Python implementation", "surpasses Dijkstra") replaced by its
+  actual status (experimental).
+
 ### Fixed
 - `dijkstra_with_path(G, s, target=0)` ignored a target equal to `0`.
 - `dijkstra` / `dijkstra_with_path` raised `TypeError` on mixed-type node labels.
