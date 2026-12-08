@@ -1,10 +1,10 @@
 # CLAUDE.md — logarithma
 
-NetworkX üzerine kurulu Python graf algoritmaları kütüphanesi (PyPI `logarithma`, MIT, Python 3.8+).
+NetworkX üzerine kurulu Python graf algoritmaları kütüphanesi (PyPI `logarithma`, MIT, Python 3.12+, Rust çekirdek).
 Ana hedef: Duan et al. (2025, arXiv:2504.17033) "Breaking the Sorting Barrier" SSSP'sinin Python
 implementasyonu; yanında klasik shortest-path, traversal, MST, max-flow, SCC/topo ve görselleştirme.
 
-**Durum (2026-12-08): v0.6.0.** Klasik algoritmalar NetworkX oracle'ıyla tutarlı.
+**Durum (2026-12-08): v0.7.0** (build/CI sürümü; algoritmalar hâlâ Python). Klasik algoritmalar NetworkX oracle'ıyla tutarlı.
 `breaking_barrier_sssp` **doğrulukta hatalı ve makale karmaşıklığında değil** — ayrıntı
 `src/logarithma/algorithms/shortest_path/CLAUDE.md`. Bilinen hatalar `tests/unit/test_known_bugs.py`'de
 strict-xfail olarak izlenir; liste oradadır.
@@ -56,7 +56,7 @@ Kullanıcı hangi dilde yazarsa o dilde yanıt ver.
 |---|---|---|
 | 1–3 | v0.2–0.4 | ✅ BFS/DFS, utils, viz, A*, BF, BiDijkstra, MST, flow, SCC, topo |
 | 4–5 | v0.5–0.6 | ⚠️ Breaking barrier (hatalı, yavaş), Cython, Floyd-Warshall, Johnson |
-| 6 | v0.7 | 📋 Hijyen + CI + maturin/Rust iskeleti (Cython kalkar) |
+| 6 | v0.7 | ✅ Hijyen + CI + maturin/Rust iskeleti (Cython kalkar) |
 | 7 | v0.8 | 📋 `lg.Graph` (CSR), Dijkstra ailesi Rust'ta, NetworkX backend |
 | 8 | v1.0 | 📋 Kalan algoritmalar Rust'ta, API dondurma — tarih yeniden planlanacak |
 

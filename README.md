@@ -138,7 +138,7 @@ distances = lg.breaking_barrier_sssp(G, 's')
 # {'s': 0, 'A': 2, 'B': 5, 'C': 3}
 ```
 
-**Performance (v0.6.0, sparse graphs m ≈ 2n)** — historical: measured in v0.6.0 with the optional Cython extension, which was removed in v0.7.0; the current pure-Python implementation is slower. Re-measured with the Rust core in v0.8.0.
+**Performance (v0.6.0, sparse graphs m ≈ 2n)** — historical: measured in v0.6.0 with the optional Cython extension, which was removed in v0.7.0; the current pure-Python implementation is slower. To be re-measured with the Rust core in v0.8.0.
 
 | n | Dijkstra | Breaking Barrier | Ratio |
 |---|---|---|---|
@@ -181,7 +181,7 @@ from logarithma.utils import (
     graph_density, diameter, graph_summary,
 )
 
-G = generate_random_graph(n=100, edge_prob=0.1, weighted=True, seed=42)
+G = generate_random_graph(n=100, edge_probability=0.1, weighted=True, seed=42)
 print(graph_summary(G))
 # {'nodes': 100, 'edges': 491, 'density': 0.099, 'avg_degree': 9.82, ...}
 ```

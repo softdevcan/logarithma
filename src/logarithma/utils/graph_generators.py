@@ -282,8 +282,9 @@ def generate_tree_graph(
     if seed is not None:
         random.seed(seed)
     
-    # Generate random tree
-    G = nx.random_tree(n, seed=seed)
+    # Generate random tree (nx.random_tree was removed in NetworkX 3.4)
+    random_tree = getattr(nx, "random_labeled_tree", None) or nx.random_tree
+    G = random_tree(n, seed=seed)
     
     if weighted:
         for u, v in G.edges():
