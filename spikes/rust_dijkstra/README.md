@@ -41,6 +41,10 @@ that forwards to zig's llvm-dlltool (`tools/dlltool-shim`). For real development
 **VS Build Tools (C++ workload)** or develop in WSL/Linux. CI builds wheels with
 `maturin generate-ci github` regardless.
 
+**Update (same day):** VS Build Tools 2026 (MSVC 14.52, SDK 10.0.26100) installed. Plain
+`CARGO_TARGET_DIR=target-msvc maturin develop --release` (default msvc toolchain) works now; rustc
+finds the MSVC linker itself. Re-run gave the same picture: e2e 3.0–4.6x, cached ~21x, 64 sources ~200x.
+
 ## Run
 ```
 bash build.sh                              # once per Rust change

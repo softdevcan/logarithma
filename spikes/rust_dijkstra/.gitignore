@@ -3,3 +3,4 @@ target/
 *.pyd
 tools/target/
 tools/bin/
+target-msvc/
