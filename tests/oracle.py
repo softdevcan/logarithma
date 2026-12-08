@@ -296,7 +296,7 @@ CHECKS: Dict[str, Check] = {
 KNOWN_BUGS: Dict[str, str] = {
     "breaking_barrier_sssp":
         "~0.1-0.3% of random graphs in every family: wrong distances / missing "
-        "reachable nodes (pure + Cython). Repro: test_known_bugs.py",
+        "reachable nodes. Repro: test_known_bugs.py",
 }
 
 

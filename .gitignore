@@ -208,3 +208,8 @@ __marimo__/
 
 # Claude Code (per-user local settings)
 .claude/settings.local.json
+
+# Rust extension build artifacts (maturin develop)
+*.pdb
+src/logarithma/_core*.pyd
+src/logarithma/_core*.so

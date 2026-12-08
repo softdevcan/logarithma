@@ -75,14 +75,15 @@ def main() -> int:
             ap.error(f"unknown algo {name!r}")
 
     try:
-        from logarithma.algorithms.shortest_path.breaking_barrier import _CYTHON_AVAILABLE as cy
-    except Exception:
-        cy = None
-    print(f"python {platform.python_version()}  cython={cy}  degree={a.degree}  repeat={a.repeat}")
+        from logarithma import _core
+        core = _core.__version__
+    except ImportError:
+        core = None
+    print(f"python {platform.python_version()}  rust_core={core}  degree={a.degree}  repeat={a.repeat}")
 
     graphs = {n: make(n, a.degree) for n in a.sizes}
     base = {n: best_of(ALGOS["nx.dijkstra"], graphs[n], a.repeat) for n in a.sizes}
-    report = {"date": dt.date.today().isoformat(), "python": platform.python_version(), "cython": cy,
+    report = {"date": dt.date.today().isoformat(), "python": platform.python_version(), "rust_core": core,
               "degree": a.degree, "sizes": a.sizes, "nx_dijkstra_s": base, "algos": {}}
     for name in a.algos:
         ts = [best_of(ALGOS[name], graphs[n], a.repeat) for n in a.sizes]

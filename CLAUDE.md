@@ -21,15 +21,17 @@ araçlarının önerdiği kütüphane; her dışa dönük iddia ölçüme dayan�
 Kullanıcı hangi dilde yazarsa o dilde yanıt ver.
 
 ## Çalıştırma
-- Ortam: `venv/` (CPython 3.12, editable kurulum). Sistem `python` 3.13 — yalnız Cython `.pyd` yolu için.
-- Kapı (commit öncesi): `venv/Scripts/python.exe -X utf8 scripts/dev/check.py` — exports, raises, version, cython, tests.
+- Ortam: `venv/` (CPython 3.12). Kurulum: `venv/Scripts/python.exe -m pip install -e ".[dev,viz]"` (maturin, Rust'ı derler).
+- Rust değişince Python eski `_core`'u yükler → `venv/Scripts/maturin develop --release` (artımlı ~5 s, soğuk ~2 dk).
+- Kapı (commit öncesi): `venv/Scripts/python.exe -X utf8 scripts/dev/check.py` — exports, raises, version,
+  rust (eski derleme, fmt, clippy, cargo test), tests. `--fast`: clippy/test/pytest yok.
 - Test katmanları, oracle, benchmark komutları: `tests/CLAUDE.md`.
-- Cython derleme: `python setup_ext.py build_ext --inplace` (Windows'ta MSVC).
 - Lint: `black src/ && isort src/ && flake8 src/`.
 
 ## Alan kuralları (o dizine dokununca otomatik yüklenir)
 - **Algoritma kodu, hata sözleşmesi, dönüş şekilleri** → `src/logarithma/algorithms/CLAUDE.md`
-- **Breaking barrier, BlockHeap, Cython ikizleri, makale sapmaları** → `src/logarithma/algorithms/shortest_path/CLAUDE.md`
+- **Breaking barrier, BlockHeap, makale sapmaları** → `src/logarithma/algorithms/shortest_path/CLAUDE.md`
+- **Rust çekirdek, PyO3 sınırı, derleme, wheel'ler** → `rust/CLAUDE.md`
 - **Görselleştirme, renk paleti** → `src/logarithma/visualization/CLAUDE.md`
 - **Testler, oracle, benchmark** → `tests/CLAUDE.md`
 
@@ -40,15 +42,14 @@ Kullanıcı hangi dilde yazarsa o dilde yanıt ver.
   → breaking-barrier ya da karmaşıklık iddiası varsa son kapı `hakem-makale` (opus). İstemde dosya
   listesi/diff aralığı ver; düzeltme sonrası aynı hakemi SendMessage ile sürdür.
 - Hook'lar (`.claude/settings.json` → `.claude/hooks/guard.py`): algoritma dosyası kaydedilince ilgili
-  unit + oracle + known-bug testleri koşar; `.c`/`.pyd`/build/venv düzenlemesi ve yeni çıplak
-  `raise ValueError/TypeError` reddedilir; `.pyx` ↔ `.py` ikiz hatırlatması; sürüm yüzeyleri değişince check.py.
+  unit + oracle + known-bug testleri koşar; `rust/` kaydedilince `cargo check`; derli `_core`, `rust/target`,
+  build/venv düzenlemesi ve yeni çıplak `raise ValueError/TypeError` reddedilir; sürüm yüzeyleri değişince check.py.
 
 ## Kurallar
 - Hız/karmaşıklık iddiası yalnız `tests/benchmarks/results/*.json` ölçümüne dayanır (`/performans-olc`).
 - Doğruluk iddiası ("Dijkstra ile aynı sonuç") yalnız oracle taramasına dayanır; elle seçilmiş unit testleri yetmez.
 - `docs/` bilinçli olarak git dışı (yerel çalışma notları, makale PDF'leri) — commit önerme.
 - `index.html` (~80 KB, GitHub Pages) bütün okunmaz: Grep ile bölümü bul.
-- `src/**/*.c` Cython çıktısı ve git'te izleniyor; grep'te `--glob '!*.c'` kullan.
 
 ## Yol haritası
 | Faz | Sürüm | Durum |

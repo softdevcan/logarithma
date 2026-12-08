@@ -1,0 +1,17 @@
+//! Rust core of logarithma, imported from Python as `logarithma._core`.
+//!
+//! Layout rule: algorithm modules stay PyO3-free (plain Rust, testable with
+//! `cargo test`); everything that touches Python lives in `py.rs`.
+
+mod py;
+
+/// Crate version; equal to the Python package version (checked by scripts/dev/check.py).
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn version_is_semver() {
+        assert_eq!(super::VERSION.split('.').count(), 3);
+    }
+}

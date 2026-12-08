@@ -6,7 +6,7 @@ Makale: Duan, Mao, Mao, Shu, Yin (2025), arXiv:2504.17033v2. PDF ve planlar yere
 
 ## Durum (ölçüldü 2026-12-08)
 - **Doğruluk: hatalı.** Rastgele grafların ~%0.1–0.3'ünde her ailede (pozitif ağırlık dahil) yanlış
-  mesafe / eksik erişilebilir düğüm; saf Python ve Cython aynı. Minimal karşı örnek (9 düğüm, 14 kenar):
+  mesafe / eksik erişilebilir düğüm (v0.6'da saf Python ve Cython yolları aynı hatayı verdi). Minimal karşı örnek (9 düğüm, 14 kenar):
   `tests/unit/test_known_bugs.py::test_breaking_barrier_positive_weights_counterexample`.
   Mevcut 63 unit testi bunu yakalamaz — doğrulama oracle ile: `tests/oracle.py breaking_barrier_sssp --seeds 1000`.
 - **Performans: makale karmaşıklığında değil.** `scripts/dev/bench.py` eğimi ≈1.65 (Dijkstra ≈1.03);
@@ -21,17 +21,9 @@ Makale: Duan, Mao, Mao, Shu, Yin (2025), arXiv:2504.17033v2. PDF ve planlar yere
 - `_compute_params`: k, t için doğal log, l için log2 — makale tek taban kullanır.
 - Çağrı yığını: `_bmssp_int` özyinelemeli (derinlik l ≈ log n / t, küçük).
 
-## İkiz dosyalar (Cython)
-| Saf Python | Cython | Derli |
-|---|---|---|
-| `breaking_barrier.py` (`_find_pivots_int`, `_base_case_int`, `_bmssp_int`, `_should_relax_int`) | `breaking_barrier_core.pyx` (`bmssp_run`) | `breaking_barrier_core.cp313-*.pyd` |
-| `block_heap.py` (`BlockHeap`) | `block_heap.pyx` | `block_heap_cy.cp313-*.pyd` |
-
-- `.pyd` yalnız CPython 3.13'te yüklenir; `venv` 3.12 → saf Python yolu. İki yolu da sına:
-  `venv/Scripts/python.exe ...` ve `python ...` (3.13, `PYTHONPATH=src`).
-- Bir algoritma adımı değişirse ikisine de uygula, sonra `python setup_ext.py build_ext --inplace`
-  (Windows'ta MSVC `cl.exe` gerekir). `scripts/dev/check.py` eski `.pyd`'yi `cython` kapısında yakalar.
-- `.c` dosyaları Cython çıktısı: hook düzenlemeyi reddeder; okumak yerine `.pyx`'i oku.
+## Cython (kaldırıldı, v0.7)
+v0.6'daki Cython ikizleri (`*.pyx`) silindi; algoritma saf Python. Rust yeniden yazımı v0.8+ —
+`rust/CLAUDE.md`. Yukarıdaki "~465x (Cython)" ölçümü tarihsel.
 
 ## Değişiklik sonrası
 Oracle (`/oracle`) → bench (`/performans-olc`) → `hakem-makale` (opus). README/index.html'deki

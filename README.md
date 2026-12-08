@@ -20,12 +20,8 @@ With visualization support:
 pip install logarithma[viz]
 ```
 
-With optional Cython acceleration for `breaking_barrier_sssp`:
-
-```bash
-pip install "logarithma[fast]"
-python setup_ext.py build_ext --inplace
-```
+Prebuilt wheels (with the compiled Rust core) are published for Linux, Windows and macOS;
+no compiler is needed.
 
 **Requirements:** Python 3.12+, NumPy ≥ 1.26, NetworkX ≥ 3.2
 
@@ -149,7 +145,7 @@ distances = lg.breaking_barrier_sssp(G, 's')
 | 1000 | 1.7ms | 47ms | 26× |
 | 2000 | 3.4ms | 74ms | 21× |
 
-> The algorithm is asymptotically optimal (O(m log²/³ n) vs Dijkstra's O(m + n log n)) — the practical crossover point requires very large n. Cython acceleration reduces the constant factor ~5–7× vs pure Python.
+> The algorithm is asymptotically optimal (O(m log²/³ n) vs Dijkstra's O(m + n log n)) — the practical crossover point requires very large n.
 
 ### Graph Traversal
 
@@ -345,7 +341,6 @@ Key components:
 - **BlockHeap** (Lemma 3.3) — block-based linked list data structure with Insert / BatchPrepend / Pull
 - **Constant-degree transform** (Frederickson 1983) — graph preprocessing for theoretical guarantees
 - **Assumption 2.1** — lexicographic tiebreaking for deterministic predecessor forest
-- **Cython acceleration** (v0.6.0) — `_should_relax` as `cdef inline nogil`, typed memoryviews for ~5–7× speedup over v0.5.0
 
 ## License
 

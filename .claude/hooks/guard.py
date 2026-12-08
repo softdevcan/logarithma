@@ -3,16 +3,17 @@
     python .claude/hooks/guard.py pre    PreToolUse,  Edit|Write
     python .claude/hooks/guard.py post   PostToolUse, Edit|Write
 
-pre : 1) deny edits to generated/build files (Cython .c, binaries, egg-info, build/, dist/, venv/)
+pre : 1) deny edits to generated/build files (compiled _core, rust/target, egg-info, build/, dist/, venv/)
       2) deny a NEW bare `raise ValueError/TypeError` in src/logarithma/algorithms
          (rule: use logarithma.algorithms.exceptions helpers)
 post: 1) algorithm source edited -> run its unit tests + its oracle checks + known-bug
          repros; on failure feed the tail back to Claude (decision: block)
-      2) .pyx or its pure-Python twin edited -> remind to keep the twin in sync / rebuild
+      2) rust/ source edited -> `cargo check`; on error feed it back (block), else remind to rebuild
       3) version/export surfaces edited -> run scripts/dev/check.py --fast, report (non-blocking)
 A hook error never breaks the tool: unexpected situations exit 0 silently.
 """
 import json
+import os
 import re
 import subprocess
 import sys
@@ -23,7 +24,9 @@ SRC = ROOT / "src" / "logarithma"
 ALGO = SRC / "algorithms"
 UNIT = ROOT / "tests" / "unit"
 
-GENERATED_DIRS = [ROOT / "build", ROOT / "dist", ROOT / "venv", ROOT / "src" / "logarithma.egg-info"]
+RUST = ROOT / "rust"
+GENERATED_DIRS = [ROOT / "build", ROOT / "dist", ROOT / "venv", ROOT / "src" / "logarithma.egg-info",
+                  RUST / "target"]
 RAISE = re.compile(r"^\s*raise (ValueError|TypeError)\b", re.M)
 
 # module stem -> (unit test stems, oracle -k expression)
@@ -42,7 +45,6 @@ MAP = {
     "tarjan_scc": (["tarjan_scc"], "tarjan"),
     "topological_sort": (["topological_sort"], "topological"),
 }
-PYX_TWINS = {"block_heap.pyx": "block_heap.py", "breaking_barrier_core.pyx": "breaking_barrier.py"}
 SURFACES = {ROOT / "pyproject.toml", ROOT / "index.html", ROOT / "CHANGELOG.md", SRC / "__init__.py"}
 
 
@@ -94,9 +96,9 @@ def pre(data):
 
     if any(under(path, d) for d in GENERATED_DIRS):
         deny(f"{path.relative_to(ROOT)} is generated/build output. Edit the source and rebuild instead.")
-    if under(path, ALGO) and path.suffix in (".c", ".pyd", ".so"):
-        deny(f"{path.name} is Cython output. Edit the .pyx (and its pure-Python twin), then "
-             "`python setup_ext.py build_ext --inplace`.")
+    if under(path, SRC) and path.suffix in (".pyd", ".so"):
+        deny(f"{path.name} is the compiled Rust extension. Edit rust/src/*.rs, then "
+             "`venv/Scripts/maturin develop --release`.")
 
     if under(path, ALGO) and path.suffix == ".py" and path.name != "exceptions.py":
         if tool == "Edit":
@@ -123,13 +125,16 @@ def post(data):
         return
     notes = []
 
-    if path.name in PYX_TWINS and under(path, ALGO):
-        notes.append(f"{path.name} changed: mirror the logic in {PYX_TWINS[path.name]} and rebuild "
-                     "(`python setup_ext.py build_ext --inplace`); until then the compiled binary runs OLD code "
-                     "on Pythons that load it.")
-    for pyx, twin in PYX_TWINS.items():
-        if path.name == twin and under(path, ALGO):
-            notes.append(f"{twin} changed: if a hot-path function changed, mirror it in {pyx} and rebuild.")
+    if under(path, RUST) and (path.suffix == ".rs" or path.name == "Cargo.toml"):
+        env = dict(os.environ, PYO3_PYTHON=python())
+        r = subprocess.run(["cargo", "check", "--all-targets", "--message-format", "short"], cwd=RUST, env=env,
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=240)
+        if r.returncode:
+            errs = [l for l in (r.stdout + r.stderr).splitlines() if "error" in l or "warning" in l][:20]
+            emit({"decision": "block",
+                  "reason": f"cargo check failed after editing {path.name}:\n" + "\n".join(errs)})
+        notes.append(f"{path.name}: cargo check ok. Python still loads the OLD _core until "
+                     "`venv/Scripts/maturin develop --release` (scripts/dev/check.py flags a stale build).")
 
     if path in SURFACES or (path.name == "__init__.py" and under(path, SRC)):
         code, lines = run([python(), "-X", "utf8", "scripts/dev/check.py", "--fast"], timeout=60)
