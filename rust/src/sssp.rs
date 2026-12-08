@@ -57,12 +57,14 @@ pub struct Scratch {
 
 impl Scratch {
     pub fn new(n: usize) -> Self {
+        // All-zero buffers come from the allocator's zeroed pages (no O(n) write):
+        // entries are reset by `touch` before use and read only while current.
         Scratch {
             stamp: vec![0; n],
             epoch: 0,
-            dist: vec![f64::NAN; n],
-            seen: vec![f64::NAN; n],
-            parent: vec![NONE; n],
+            dist: vec![0.0; n],
+            seen: vec![0.0; n],
+            parent: vec![0; n],
         }
     }
 

@@ -93,11 +93,17 @@ Supported (NetworkX ≥ 3.4):
   `dijkstra_path[_length]`, `bidirectional_dijkstra`, `all_pairs_dijkstra[_path][_length]`.
 - Unweighted (weights ignored): `single_source_shortest_path[_length]`,
   `single_target_shortest_path[_length]`, `all_pairs_shortest_path[_length]`,
-  `bidirectional_shortest_path`, `predecessor`. With the priority setting,
-  `bidirectional_shortest_path`, `predecessor` and the `*_length` single-node functions run on
-  the backend only once the graph is converted (NetworkX answers them faster than a
-  conversion costs). Generic entry points such as `nx.shortest_path` / `nx.shortest_path_length`
-reach the backend only through the priority setting, not with `backend="logarithma"`.
+  `bidirectional_shortest_path`, `predecessor`.
+
+Generic entry points such as `nx.shortest_path` / `nx.shortest_path_length` reach the backend
+only through the priority setting, not with `backend="logarithma"`.
+
+The first call on a graph converts all of it; later calls reuse the conversion. So with the
+priority setting, `bidirectional_shortest_path`, `single_source_shortest_path_length` and
+`single_target_shortest_path_length` stay in NetworkX until the graph has been converted —
+by any other backend call on it, or by passing an `lg.Graph` — because NetworkX answers them
+faster than a conversion costs. For the same reason a query that touches little of a large
+graph (a small `cutoff`, a nearby target) is faster in NetworkX on a graph not yet converted.
 
 - Run by NetworkX itself, transparently: negative weights, graphs mixing int and float weights
   (a missing weight counts as the int `1`), weights of other numeric types (Fraction, Decimal,
@@ -109,12 +115,14 @@ reach the backend only through the priority setting, not with `backend="logarith
   editing `G[u][v]["weight"]` in place — or call `G.__networkx_cache__.clear()` afterwards;
   this is NetworkX's rule for every backend. NetworkX notes each cache hit with a warning;
   silence it with `nx.config.warnings_to_ignore.add("cache")`.
+- Keys and path nodes are the graph's own node objects. NetworkX echoes the object you pass as
+  the source, so a source given as an equal object of another type (`np.int64(1)` for node `1`)
+  comes back as `np.int64(1)` from NetworkX and as `1` from the backend.
 
-For repeated queries without NetworkX's dispatch, compile once with `lg.Graph`. (One caveat:
-on a *directed* `lg.Graph` you built yourself, searches that walk edges backwards
-(`bidirectional_dijkstra`, `bidirectional_shortest_path`, `single_target_shortest_path[_length]`)
-may pick a different path among equal-length paths, or list nodes in another order, than NetworkX
-when edges were added out of node order; distances are always the same. Calls on the NetworkX graph itself, through the backend or `lg.*`, match exactly.)
+For repeated queries without NetworkX's dispatch, compile once with `lg.Graph`. It keeps the
+neighbour order of `G.adj` and, for a directed graph, the predecessor order of `G.pred`, so
+NetworkX functions called on it return exactly what they return on `G` (a pickled `lg.Graph`
+keeps both orders too).
 
 ```python
 import logarithma as lg

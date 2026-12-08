@@ -27,7 +27,13 @@ weights count as 1), floats when every weight is a float, and a source's
 distance is the int 0.
 Graphs with fewer than ``SMALL_GRAPH`` nodes are left to NetworkX, which is
 faster there, and so are the ``CHEAP`` functions until the graph is converted
-(``should_run``; measured: NetworkX beats a conversion for them).
+(``should_run``).  A first call converts the whole graph, so a query that touches
+little of it (small ``cutoff``, nearby target) is faster in NetworkX on a fresh graph.
+
+Result keys and path nodes are the graph's own node objects.  NetworkX echoes the
+object the caller passed for the source (and sometimes the target), so a source
+given as an equal object of another type (``np.int64(1)`` for node ``1``) appears
+as ``np.int64(1)`` there and as ``1`` here.
 
 Converted graphs are cached by NetworkX in ``G.__networkx_cache__`` and reused
 until ``G`` is changed through its methods.
@@ -78,8 +84,10 @@ UNWEIGHTED = (
 FUNCTIONS = DIJKSTRA + UNWEIGHTED
 #: Functions NetworkX answers faster than a graph conversion costs: run them only
 #: on a graph that is already converted (an lg.Graph or a cached conversion).
+#: Measured: tests/benchmarks/results/2026-12-08_v0.9_unweighted.json (first call
+#: 1.07x, 2.0x and ~400x slower than NetworkX; predecessor is 3x faster, so not here).
 CHEAP = frozenset({"bidirectional_shortest_path", "single_source_shortest_path_length",
-                   "single_target_shortest_path_length", "predecessor"})
+                   "single_target_shortest_path_length"})
 #: Sources per parallel chunk in all_pairs_dijkstra_path_length.
 ALL_PAIRS_CHUNK = 64
 #: Below this many nodes NetworkX's own Dijkstra is faster than converting.

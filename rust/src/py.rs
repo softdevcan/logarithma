@@ -183,7 +183,19 @@ fn adjacency_to_csr<'py>(
             let w = if multigraph {
                 items_into(data, &mut keyed)?;
                 if keyed.is_empty() {
-                    continue; // a key dict with no edges is not an edge
+                    // Only reachable by editing G._adj directly. NetworkX's unweighted
+                    // functions still see the neighbour, its weighted ones fail on min([]):
+                    // no CSR reproduces both, so refuse (the backend hands it to NetworkX).
+                    return Err(lg_error(
+                        py,
+                        "InvalidWeightError",
+                        vec![
+                            u.clone(),
+                            v.clone(),
+                            data.clone(),
+                            PyString::new(py, "multigraph edge with no keys").into_any(),
+                        ],
+                    ));
                 }
                 let mut best = f64::INFINITY;
                 for (_, d) in &keyed {
@@ -259,9 +271,12 @@ fn pred_csr<'py>(
 #[pyclass(name = "CsrGraph", module = "logarithma._core", frozen)]
 pub struct PyCsrGraph {
     pub(crate) csr: CsrGraph,
-    /// Reverse arcs of a directed graph: from `G._pred` (NetworkX order) when
-    /// requested at conversion, otherwise transposed from `csr` on first use.
-    rev: OnceLock<CsrGraph>,
+    /// Reverse arcs of a directed graph in NetworkX's `G._pred` order (snapshot at
+    /// conversion or by `ensure_pred`); backward searches prefer it.
+    pred: OnceLock<CsrGraph>,
+    /// Reverse arcs transposed from `csr` (row order by node id), used when the
+    /// `G._pred` order is unknown.
+    transposed: OnceLock<CsrGraph>,
     /// Reusable search state: a query costs O(nodes it reaches), not O(n).
     pool: Mutex<Vec<Scratch>>,
     nodes: Py<PyList>,
@@ -281,10 +296,12 @@ impl PyCsrGraph {
     }
 
     fn reverse(&self) -> &CsrGraph {
-        if self.directed {
-            self.rev.get_or_init(|| self.csr.transpose())
-        } else {
+        if !self.directed {
             &self.csr
+        } else if let Some(pred) = self.pred.get() {
+            pred
+        } else {
+            self.transposed.get_or_init(|| self.csr.transpose())
         }
     }
 
@@ -352,9 +369,10 @@ impl PyCsrGraph {
             let parent = sc.parent(v as usize);
             let path = match built.get(&parent) {
                 Some(pp) if parent != sssp::NONE => {
-                    let l = pp.get_slice(0, usize::MAX).cast_into::<PyList>()?;
-                    l.append(&node)?;
-                    l
+                    // `pp + [node]`: one exact-size allocation, like NetworkX's `p1 + [w]`
+                    pp.as_any()
+                        .add(PyList::new(py, [&node])?)?
+                        .cast_into::<PyList>()?
                 }
                 _ => PyList::new(py, [&node])?,
             };
@@ -386,13 +404,15 @@ impl PyCsrGraph {
             let node = nodes.get_item(v as usize)?;
             // a parent is discovered before its child, so its path is already built
             let path = match built.get(&sc.parent(v as usize)) {
-                Some(pp) if reverse => {
-                    PyList::new(py, std::iter::once(node.clone()).chain(pp.iter()))?
-                }
+                Some(pp) if reverse => PyList::new(py, [&node])?
+                    .as_any()
+                    .add(pp)?
+                    .cast_into::<PyList>()?,
                 Some(pp) => {
-                    let l = pp.get_slice(0, usize::MAX).cast_into::<PyList>()?;
-                    l.append(&node)?;
-                    l
+                    // `pp + [node]`: one exact-size allocation, like NetworkX's `p1 + [w]`
+                    pp.as_any()
+                        .add(PyList::new(py, [&node])?)?
+                        .cast_into::<PyList>()?
                 }
                 None => PyList::new(py, [&node])?,
             };
@@ -449,15 +469,16 @@ impl PyCsrGraph {
                 "graphs with nodes + 2 * arcs >= 2^32 are not supported",
             ));
         }
-        let rev = OnceLock::new();
+        let pred = OnceLock::new();
         if directed && with_pred {
-            let _ = rev.set(pred_csr(py, graph, &nodes, &index, multigraph, weight)?);
+            let _ = pred.set(pred_csr(py, graph, &nodes, &index, multigraph, weight)?);
         }
         let int_dist =
             stats.all_int && stats.max_abs * (n.saturating_sub(1) as f64) < 9007199254740992.0;
         Ok(PyCsrGraph {
             csr,
-            rev,
+            pred,
+            transposed: OnceLock::new(),
             pool: Mutex::new(Vec::new()),
             nodes: nodes.unbind(),
             index: index.unbind(),
@@ -469,10 +490,11 @@ impl PyCsrGraph {
         })
     }
 
-    /// Snapshot `G._pred` for the backward search (NetworkX's order) unless the
-    /// reverse arcs exist already. No-op for undirected graphs.
+    /// Snapshot `G._pred` for backward searches (NetworkX's order) unless it was
+    /// taken already. `graph` must be the graph this snapshot was converted from,
+    /// unchanged. No-op for undirected graphs.
     fn ensure_pred(&self, py: Python<'_>, graph: &Bound<'_, PyAny>) -> PyResult<()> {
-        if self.directed && self.rev.get().is_none() {
+        if self.directed && self.pred.get().is_none() {
             let mut st = Stats::new();
             let pred = pred_csr_with(
                 py,
@@ -483,7 +505,7 @@ impl PyCsrGraph {
                 &self.weight,
                 &mut st,
             )?;
-            let _ = self.rev.set(pred);
+            let _ = self.pred.set(pred); // a concurrent call stored the same snapshot
         }
         Ok(())
     }
@@ -588,6 +610,24 @@ impl PyCsrGraph {
                 )
             })
             .transpose()
+    }
+
+    /// Reverse arcs `(v, u, weight)` (row `v` lists its predecessors `u`) in storage
+    /// order: NetworkX's `G._pred` order when it was snapshot, else transposed.
+    /// Undirected graphs: the same as `arcs()`.
+    fn reverse_arcs<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
+        let nodes = self.nodes.bind(py);
+        let out = PyList::empty(py);
+        for (v, u, w) in self.reverse().arc_list() {
+            out.append((nodes.get_item(v)?, nodes.get_item(u)?, w))?;
+        }
+        Ok(out)
+    }
+
+    /// Whether backward searches follow NetworkX's `G._pred` order.
+    #[getter]
+    fn has_pred_order(&self) -> bool {
+        !self.directed || self.pred.get().is_some()
     }
 
     /// All arcs as `(u, v, weight)` tuples in storage order.
@@ -711,7 +751,7 @@ impl PyCsrGraph {
                 let nodes = self.nodes.bind(py);
                 let out = PyDict::new(py);
                 for &v in &order {
-                    out.set_item(nodes.get_item(v as usize)?, sc.dist[v as usize] as u64)?;
+                    out.set_item(nodes.get_item(v as usize)?, sc.dist(v as usize) as u64)?;
                 }
                 Some(out)
             } else {

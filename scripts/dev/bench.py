@@ -8,7 +8,9 @@ Scaling benchmark: wall time vs n, ratio to NetworkX, empirical exponent.
 Graph: random directed G(n, m = degree*n), uniform(0,1) weights, fixed seed.
 `slope` is the least-squares exponent b in time ~ n^b over the sizes given
 (m grows with n, so O(m log n) reads ~1.0-1.1; anything near 2 is quadratic).
---save writes tests/benchmarks/results/<date>_<algo>.json (cite it in claims).
+--save writes tests/benchmarks/results/<date>_<algos or --name>.json (cite it in claims).
+`ratio_vs_nx` divides by nx Dijkstra's time; `ratio_vs_ref` (when present) divides
+`<X> backend (...)` by the NetworkX function it replaces, `nx.<X>`, run in the same report.
 """
 
 from __future__ import annotations
@@ -60,6 +62,19 @@ ALGOS = {
     "nx.apsp_length x64": lambda g, s: list(itertools.islice(nx.all_pairs_shortest_path_length(g), 64)),
     "apsp_length x64 backend (cached)": lambda g, s: list(
         itertools.islice(nx.all_pairs_shortest_path_length(g, backend="logarithma"), 64)),
+    # functions NetworkX may answer faster than a conversion costs (backend CHEAP set)
+    "nx.target_length": lambda g, s: nx.single_target_shortest_path_length(g, s),
+    "target_length backend (first call)": lambda g, s: (
+        g.__networkx_cache__.clear(), nx.single_target_shortest_path_length(g, s, backend="logarithma"))[1],
+    "target_length backend (cached)": lambda g, s: nx.single_target_shortest_path_length(g, s, backend="logarithma"),
+    "nx.predecessor": lambda g, s: nx.predecessor(g, s),
+    "predecessor backend (first call)": lambda g, s: (
+        g.__networkx_cache__.clear(), nx.predecessor(g, s, backend="logarithma"))[1],
+    "predecessor backend (cached)": lambda g, s: nx.predecessor(g, s, backend="logarithma"),
+    "nx.bidir_bfs": lambda g, s: nx.bidirectional_shortest_path(g, s, _far(g)),
+    "bidir_bfs backend (first call)": lambda g, s: (
+        g.__networkx_cache__.clear(), nx.bidirectional_shortest_path(g, s, _far(g), backend="logarithma"))[1],
+    "bidir_bfs backend (cached)": lambda g, s: nx.bidirectional_shortest_path(g, s, _far(g), backend="logarithma"),
 }
 
 
@@ -71,6 +86,14 @@ def _compiled(g):
     key = id(g)
     if key not in _CACHE:
         _CACHE[key] = lg.Graph(g)
+    return _CACHE[key]
+
+
+def _far(g):
+    """Last node a BFS from node 0 reaches (cached; first computed in the untimed warm-up)."""
+    key = ("far", id(g))
+    if key not in _CACHE:
+        _CACHE[key] = list(nx.single_source_shortest_path_length(g, 0, backend="networkx"))[-1]
     return _CACHE[key]
 
 
@@ -105,6 +128,7 @@ def main() -> int:
     ap.add_argument("--degree", type=int, default=4)
     ap.add_argument("--repeat", type=int, default=3)
     ap.add_argument("--save", action="store_true")
+    ap.add_argument("--name", help="file name for --save (default: the algo names joined)")
     a = ap.parse_args()
     a.algos = a.algos or ["dijkstra", "breaking_barrier_sssp"]
     for name in a.algos:
@@ -129,10 +153,16 @@ def main() -> int:
         cells = "  ".join(f"n={n}: {t:.4f}s ({t / base[n]:.1f}x nx)" for n, t in zip(a.sizes, ts))
         print(f"{name:24s} slope={b:.2f}  {cells}")
         report["algos"][name] = {"seconds": ts, "ratio_vs_nx": [t / base[n] for n, t in zip(a.sizes, ts)], "slope": b}
+    for name, row in report["algos"].items():
+        ref = "nx." + name.split(" backend")[0] if " backend" in name else None
+        if ref in report["algos"]:
+            row["ref"] = ref
+            row["ratio_vs_ref"] = [t / r for t, r in zip(row["seconds"], report["algos"][ref]["seconds"])]
+            print(f"{name:34s} vs {ref}: " + "  ".join(f"{x:.2f}x time" for x in row["ratio_vs_ref"]))
     if a.save:
         out = ROOT / "tests" / "benchmarks" / "results"
         out.mkdir(parents=True, exist_ok=True)
-        f = out / f"{report['date']}_{'+'.join(a.algos)}.json"
+        f = out / f"{report['date']}_{a.name or '+'.join(a.algos)}.json"
         f.write_text(json.dumps(report, indent=2), encoding="utf-8")
         print(f"saved {f.relative_to(ROOT)}")
     return 0

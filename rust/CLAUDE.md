@@ -9,7 +9,7 @@ Crate `logarithma-core`, Python'dan `logarithma._core` olarak yüklenir (maturin
 | `src/graph.rs` | `CsrGraph` (u32 düğüm kimliği, satır içi sıra = ekleme sırası), `CsrBuilder` | hayır |
 | `src/sssp.rs` | Dijkstra ailesi (`dijkstra_in`, `bidirectional_in`, `dijkstra_many`); NetworkX'i adım adım taklit eder; `Scratch` = epoch damgalı yeniden kullanılan durum (sorgu maliyeti O(ulaşılan)) | hayır |
 | `src/bfs.rs` | Ağırlıksız aile (`bfs_in`, `bfs_many`, `predecessor_in`, `bidirectional_in`); NetworkX `unweighted.py`'yi adım adım taklit eder, ağırlıkları yok sayar; `Scratch`'te `dist` = seviye | hayır |
-| `src/py.rs` | `CsrGraph` pyclass (`from_networkx`, `G._adj`/`_pred` yürüyüşü, `dijkstra`/`bidirectional`/`dijkstra_many`, scratch havuzu), `lg_error`, `ping` | evet |
+| `src/py.rs` | `CsrGraph` pyclass (`from_networkx`, `G._adj`/`_pred` yürüyüşü, `ensure_pred`, `reverse_arcs`, `dijkstra`/`bidirectional`/`dijkstra_many`, `bfs`/`bfs_many`/`bfs_predecessor`/`bfs_bidirectional`, scratch havuzu), `lg_error`, `ping`. Ters yön: `pred` (NetworkX `_pred` sırası) varsa o, yoksa `transposed` | evet |
 
 Python tarafı: `src/logarithma/graph.py` (`lg.Graph` sarmalayıcı). Ağırlık kuralı NetworkX ile aynı:
 `data.get(weight, 1)`, multigraph'ta paralel kenarların minimumu, NaN/sayı-olmayan → `InvalidWeightError`.

@@ -312,6 +312,7 @@ def test_cheap_functions_wait_for_a_converted_graph():
     G = nx.path_graph(nx_backend.SMALL_GRAPH, create_using=nx.DiGraph)
     assert nx_backend.should_run("bidirectional_shortest_path", (G, 0, 5), {}) is not True
     assert nx_backend.should_run("single_source_shortest_path", (G, 0), {}) is True
+    assert nx_backend.should_run("predecessor", (G, 0), {}) is True  # measured faster even with conversion
     nx.single_source_shortest_path(G, 0, backend="logarithma")  # fills the cache
     assert nx_backend.should_run("bidirectional_shortest_path", (G, 0, 5), {}) is True
     assert nx_backend.should_run("bidirectional_shortest_path", (lg.Graph(G), 0, 5), {}) is True
@@ -322,11 +323,60 @@ def test_unweighted_on_lg_graph_ignores_its_weight():
     g = lg.Graph(G, weight="cost")
     assert nx_backend.can_run("single_source_shortest_path", (g, 0), {}) is True
     assert nx.single_source_shortest_path(g, 0) == {0: [0], 1: [0, 1], 2: [0, 2]}
-    # user-built directed lg.Graph: backward searches have NetworkX's lengths (order may differ)
-    assert nx.single_target_shortest_path_length(g, 2) == nx.single_target_shortest_path_length(G, 2, backend="networkx")
+    assert repr(nx.single_target_shortest_path_length(g, 2)) == repr(
+        nx.single_target_shortest_path_length(G, 2, backend="networkx"))
 
 
 def test_function_lists_agree():
     import _logarithma_nx
 
     assert tuple(_logarithma_nx._FUNCTIONS) == nx_backend.FUNCTIONS
+
+
+# -- order is NetworkX's on every lg.Graph (review of v0.9 phase 1) -----------
+
+
+def _out_of_order_digraph():
+    G = nx.DiGraph()
+    G.add_nodes_from(range(4))
+    G.add_edges_from([(2, 3), (1, 3), (0, 1), (0, 2)])  # G.pred[3] lists 2 before 1
+    return G
+
+
+@pytest.mark.parametrize("name,args", [
+    ("single_target_shortest_path", (3,)), ("single_target_shortest_path_length", (3,)),
+    ("bidirectional_shortest_path", (0, 3)), ("bidirectional_dijkstra", (0, 3)),
+])
+def test_user_built_directed_lg_graph_matches_networkx(name, args):
+    G = _out_of_order_digraph()
+    g = lg.Graph(G)
+    assert repr(getattr(nx, name)(g, *args)) == repr(getattr(nx, name)(G, *args, backend="networkx"))
+
+
+@pytest.mark.parametrize("directed", [False, True])
+def test_pickled_lg_graph_keeps_neighbour_and_predecessor_order(directed):
+    import random
+
+    H = nx.gnm_random_graph(150, 600, seed=5, directed=directed)
+    for u, v, d in H.edges(data=True):
+        d["weight"] = random.Random(u * 31 + v).randint(1, 3)
+    h = pickle.loads(pickle.dumps(lg.Graph(H)))
+    for name in ("single_source_shortest_path", "single_source_dijkstra_path", "single_target_shortest_path"):
+        assert repr(getattr(nx, name)(h, 0)) == repr(getattr(nx, name)(H, 0, backend="networkx")), name
+    back = lg.Graph(H).to_networkx()
+    assert [list(back.adj[n]) for n in back] == [list(H.adj[n]) for n in H]
+    if directed:
+        assert [list(back.pred[n]) for n in back] == [list(H.pred[n]) for n in H]
+        assert back[0][next(iter(back[0]))] is back.pred[next(iter(back[0]))][0]  # shared data dict
+
+
+def test_emptied_multigraph_key_dict_goes_to_networkx():
+    M = nx.MultiGraph()
+    M.add_edge(0, 1)
+    M.add_edge(1, 2)
+    M._adj[0][1].clear()  # in-place edit: NetworkX's unweighted functions still see 0-1
+    for name in ("single_source_shortest_path_length", "predecessor", "single_source_shortest_path"):
+        ref, got = _both(name, M, 0)
+        assert ref == got
+    with pytest.raises(lg.InvalidWeightError):
+        lg.Graph(M)
