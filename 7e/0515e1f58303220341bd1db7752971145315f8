@@ -1,0 +1,60 @@
+README.md
+  s_98f72b94977d5e::t_025f3c99bc4ed4 23-24
+  s_98f72b94977d5e::t_5e07cf4cfce691 148
+.claude/agents/hakem-makale.md
+  s_98f72b94977d5e::t_535d3194ba53c9 18
+.claude/skills/oracle/SKILL.md
+  s_98f72b94977d5e::t_535d3194ba53c9 35
+.claude/skills/performans-olc/SKILL.md
+  s_98f72b94977d5e::t_535d3194ba53c9 3,15-16,33
+src/logarithma/algorithms/shortest_path/CLAUDE.md
+  s_98f72b94977d5e::t_535d3194ba53c9 9,24-26
+tests/CLAUDE.md
+  s_98f72b94977d5e::t_535d3194ba53c9 8
+scripts/dev/bench.py
+  s_98f72b94977d5e::t_762fa209c43c8c 78-82,86
+src/logarithma/algorithms/shortest_path/breaking_barrier.py
+  s_98f72b94977d5e::t_762fa209c43c8c 49-50,454-460
+tests/oracle.py
+  s_98f72b94977d5e::t_762fa209c43c8c 299
+.github/workflows/tests.yml
+  s_98f72b94977d5e::t_132388c69e55fc 27-28,33-35,37
+rust/CLAUDE.md
+  s_98f72b94977d5e::t_9d11f17eaf565b 1-27
+index.html
+  s_98f72b94977d5e::t_025f3c99bc4ed4 1411,1413-1414
+rust/src/py.rs
+  s_98f72b94977d5e::t_e04bd14e68c808 1-17
+scripts/dev/check.py
+  s_98f72b94977d5e::t_730873499514cd 5,11-14,23,32,79-80,89-99,101-128,147-149
+.github/workflows/python-publish.yml
+  s_98f72b94977d5e::t_7b13b4aeaa2a2a 1-6,8,13,19-39,41-42,44-57,59-70,72-81,83-95,97-107,109-116,118-121,125-126,128,130-133
+rust/Cargo.toml
+  s_98f72b94977d5e::t_e04bd14e68c808 1-18
+rust/src/lib.rs
+  s_98f72b94977d5e::t_e04bd14e68c808 1-17
+CHANGELOG.md
+  s_98f72b94977d5e::t_025f3c99bc4ed4 11-13,27-29
+pyproject.toml
+  s_98f72b94977d5e::t_e04bd14e68c808 2-3,36,48-53
+.claude/hooks/guard.py
+  s_98f72b94977d5e::t_dcdf2f2a345212 134-135
+CLAUDE.md
+  s_98f72b94977d5e::t_acd0c92d96a898 24-27,33-34,45-46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.8",
+  "base_commit_sha": "7e0515e1f58303220341bd1db7752971145315f8",
+  "prompts": {},
+  "sessions": {
+    "s_98f72b94977d5e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "611b2e93-2bc5-47d5-96e8-8b9b61d28428",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "softdevcan <akyildirimcan@gmail.com>"
+    }
+  }
+}
