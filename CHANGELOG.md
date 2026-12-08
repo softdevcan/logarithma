@@ -5,6 +5,40 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- NetworkX backend: the unweighted shortest-path family — `single_source_shortest_path[_length]`,
+  `single_target_shortest_path[_length]`, `all_pairs_shortest_path[_length]`,
+  `bidirectional_shortest_path`, `predecessor` — on a new Rust BFS kernel, with NetworkX's
+  results (discovery order, first-discoverer paths, `predecessor`'s cutoff rules, exceptions and
+  messages). Measured on a random directed graph, 100k nodes / 400k edges, against the same
+  NetworkX function (`tests/benchmarks/results/2026-12-08_v0.9_unweighted.json`):
+  `single_source_shortest_path` 2.6x faster on the first call (conversion included) and 8.2x
+  on a converted graph, `predecessor` 3.0x / 9.8x, `single_source_shortest_path_length` and
+  `single_target_shortest_path_length` 6.2x / 7.1x on a converted graph, the first 64 rows of
+  `all_pairs_shortest_path_length` 9.0x on a converted graph.
+
+### Changed
+- With the priority setting (`NETWORKX_BACKEND_PRIORITY=logarithma`), the unweighted functions
+  above now run on the backend too, and the conversion they make stays in
+  `G.__networkx_cache__`. `bidirectional_shortest_path`, `single_source_shortest_path_length`
+  and `single_target_shortest_path_length` stay in NetworkX until the graph is converted:
+  NetworkX answers them faster than a conversion costs (first call 2x to 400x slower, measured).
+- `lg.Graph(G)` on a directed graph also snapshots the predecessor order of `G.pred`, so
+  backward searches on it match NetworkX exactly; building one takes ~1.5x longer (100k nodes:
+  0.11 s -> 0.17 s, `2026-12-08_v0.9_graph_conversion_with_pred.json`).
+- A multigraph edge whose key dict was emptied in place (`G._adj[u][v].clear()`) raises
+  `InvalidWeightError` in `lg.Graph`; the backend hands such graphs to NetworkX.
+
+### Fixed
+- On a directed `lg.Graph` built with `lg.Graph(G)`, `bidirectional_dijkstra` could choose a
+  different equal-length path than NetworkX (0.8.0 known issue); now it matches.
+- Pickling an `lg.Graph` (and `lg.Graph.to_networkx()`) kept arc order only within each row of
+  the source; neighbour and predecessor order are now kept exactly.
+- `all_pairs_*` with a small `cutoff` on a large graph no longer pays O(nodes) per worker for
+  search state (1M nodes, 64 sources, cutoff 1: 73 ms -> 7 ms).
+
 ## [0.8.0] - 2026-12-08
 
 **Faster shortest paths for NetworkX, with identical results.** logarithma is now a NetworkX

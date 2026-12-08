@@ -218,3 +218,165 @@ def test_convert_round_trip():
     assert nx_backend.convert_to_nx({"x": 1}) == {"x": 1}
     unit = nx_backend.convert_from_nx(nx.DiGraph([(0, 1, {"weight": 7})]))  # weight=None: unit weights
     assert unit.arcs() == [(0, 1, 1.0)]
+
+
+# -- unweighted family (NetworkX unweighted.py) ------------------------------
+
+
+UNWEIGHTED_CALLS = [
+    ("single_source_shortest_path_length", lambda G, s, t: (s,), {}),
+    ("single_source_shortest_path_length", lambda G, s, t: (s,), {"cutoff": 1}),
+    ("single_source_shortest_path", lambda G, s, t: (s,), {}),
+    ("single_source_shortest_path", lambda G, s, t: (s,), {"cutoff": 1.5}),
+    ("single_target_shortest_path_length", lambda G, s, t: (t,), {}),
+    ("single_target_shortest_path", lambda G, s, t: (t,), {"cutoff": 2}),
+    ("all_pairs_shortest_path_length", lambda G, s, t: (), {}),
+    ("all_pairs_shortest_path", lambda G, s, t: (), {"cutoff": 1}),
+    ("bidirectional_shortest_path", lambda G, s, t: (s, t), {}),
+    ("predecessor", lambda G, s, t: (s,), {}),
+    ("predecessor", lambda G, s, t: (s,), {"cutoff": 0}),  # falsy cutoff: no limit
+    ("predecessor", lambda G, s, t: (s,), {"cutoff": -1}),  # still expands the source
+    ("predecessor", lambda G, s, t: (s, t), {"return_seen": True}),
+    ("predecessor", lambda G, s, t: (s,), {"target": "missing", "return_seen": True}),
+    # errors and their (differing) NetworkX messages
+    ("single_source_shortest_path_length", lambda G, s, t: ("missing",), {}),
+    ("single_source_shortest_path", lambda G, s, t: ("missing",), {}),
+    ("single_target_shortest_path", lambda G, s, t: ("missing",), {}),
+    ("bidirectional_shortest_path", lambda G, s, t: ("missing", t), {}),
+    ("bidirectional_shortest_path", lambda G, s, t: (s, "missing"), {}),
+    ("predecessor", lambda G, s, t: ("missing",), {}),
+]
+
+
+def _unweighted_graphs():
+    # weights are ignored, including ones the weighted functions would refuse
+    D = nx.DiGraph()
+    D.add_edges_from([(0, 1), (0, 2), (1, 3), (2, 3), (3, 4), (5, 0), (4, 4)], weight=float("nan"))
+    D.add_edge(2, 1, weight=-7)
+    return {"directed": D, "undirected": nx.Graph(D), "multi": nx.MultiDiGraph(D),
+            "isolated": nx.empty_graph(3, create_using=nx.DiGraph)}
+
+
+@pytest.mark.parametrize("kind", ["directed", "undirected", "multi", "isolated"])
+@pytest.mark.parametrize("name,args,kwargs", UNWEIGHTED_CALLS,
+                         ids=[f"{c[0]}-{i}" for i, c in enumerate(UNWEIGHTED_CALLS)])
+def test_unweighted_matches_networkx(kind, name, args, kwargs):
+    G = _unweighted_graphs()[kind]
+    nodes = list(G)
+    ref, got = _both(name, G, *args(G, nodes[0], nodes[-1]), **kwargs)
+    assert ref == got
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_unweighted_random_graphs(seed):
+    import random
+
+    rnd = random.Random(seed)
+    n = rnd.randint(1, 25)
+    G = rnd.choice([nx.Graph, nx.DiGraph, nx.MultiGraph, nx.MultiDiGraph])()
+    labels = list(range(n)) if seed % 2 else [f"v{i}" for i in rnd.sample(range(100), n)]
+    rnd.shuffle(labels)
+    G.add_nodes_from(labels)
+    G.add_edges_from((rnd.choice(labels), rnd.choice(labels)) for _ in range(rnd.randint(0, 3 * n)))
+    s, t = rnd.choice(labels), rnd.choice(labels)
+    cutoff = rnd.choice([None, 0, 1, 2, 2.5, -1, float("nan"), True, 10**400])
+    for name, args, kwargs in [
+        ("single_source_shortest_path_length", (s,), {"cutoff": cutoff}),
+        ("single_source_shortest_path", (s,), {"cutoff": cutoff}),
+        ("single_target_shortest_path_length", (t,), {"cutoff": cutoff}),
+        ("single_target_shortest_path", (t,), {"cutoff": cutoff}),
+        ("all_pairs_shortest_path_length", (), {"cutoff": cutoff}),
+        ("all_pairs_shortest_path", (), {"cutoff": cutoff}),
+        ("bidirectional_shortest_path", (s, t), {}),
+        ("predecessor", (s,), {"cutoff": cutoff, "return_seen": True}),
+    ]:
+        ref, got = _both(name, G, *args, **kwargs)
+        assert ref == got, (name, args, kwargs)
+
+
+def test_unweighted_reuses_a_weighted_conversion():
+    G = nx.gnm_random_graph(120, 500, seed=3, directed=True)
+    old = list(nx.config.backend_priority.algos)
+    try:
+        nx.config.backend_priority.algos = ["logarithma"]
+        nx.single_source_dijkstra_path_length(G, 0)  # caches a weighted conversion
+        assert nx_backend._converted(G)
+        for name, args in [("single_source_shortest_path", (0,)), ("single_target_shortest_path", (5,)),
+                           ("bidirectional_shortest_path", (0, 5)), ("predecessor", (0,))]:
+            assert repr(getattr(nx, name)(G, *args)) == repr(getattr(nx, name)(G, *args, backend="networkx"))
+    finally:
+        nx.config.backend_priority.algos = old
+
+
+def test_cheap_functions_wait_for_a_converted_graph():
+    G = nx.path_graph(nx_backend.SMALL_GRAPH, create_using=nx.DiGraph)
+    assert nx_backend.should_run("bidirectional_shortest_path", (G, 0, 5), {}) is not True
+    assert nx_backend.should_run("single_source_shortest_path", (G, 0), {}) is True
+    assert nx_backend.should_run("predecessor", (G, 0), {}) is True  # measured faster even with conversion
+    nx.single_source_shortest_path(G, 0, backend="logarithma")  # fills the cache
+    assert nx_backend.should_run("bidirectional_shortest_path", (G, 0, 5), {}) is True
+    assert nx_backend.should_run("bidirectional_shortest_path", (lg.Graph(G), 0, 5), {}) is True
+
+
+def test_unweighted_on_lg_graph_ignores_its_weight():
+    G = nx.DiGraph([(0, 1, {"cost": 5}), (1, 2, {"cost": 5}), (0, 2, {"cost": 50})])
+    g = lg.Graph(G, weight="cost")
+    assert nx_backend.can_run("single_source_shortest_path", (g, 0), {}) is True
+    assert nx.single_source_shortest_path(g, 0) == {0: [0], 1: [0, 1], 2: [0, 2]}
+    assert repr(nx.single_target_shortest_path_length(g, 2)) == repr(
+        nx.single_target_shortest_path_length(G, 2, backend="networkx"))
+
+
+def test_function_lists_agree():
+    import _logarithma_nx
+
+    assert tuple(_logarithma_nx._FUNCTIONS) == nx_backend.FUNCTIONS
+
+
+# -- order is NetworkX's on every lg.Graph (review of v0.9 phase 1) -----------
+
+
+def _out_of_order_digraph():
+    G = nx.DiGraph()
+    G.add_nodes_from(range(4))
+    G.add_edges_from([(2, 3), (1, 3), (0, 1), (0, 2)])  # G.pred[3] lists 2 before 1
+    return G
+
+
+@pytest.mark.parametrize("name,args", [
+    ("single_target_shortest_path", (3,)), ("single_target_shortest_path_length", (3,)),
+    ("bidirectional_shortest_path", (0, 3)), ("bidirectional_dijkstra", (0, 3)),
+])
+def test_user_built_directed_lg_graph_matches_networkx(name, args):
+    G = _out_of_order_digraph()
+    g = lg.Graph(G)
+    assert repr(getattr(nx, name)(g, *args)) == repr(getattr(nx, name)(G, *args, backend="networkx"))
+
+
+@pytest.mark.parametrize("directed", [False, True])
+def test_pickled_lg_graph_keeps_neighbour_and_predecessor_order(directed):
+    import random
+
+    H = nx.gnm_random_graph(150, 600, seed=5, directed=directed)
+    for u, v, d in H.edges(data=True):
+        d["weight"] = random.Random(u * 31 + v).randint(1, 3)
+    h = pickle.loads(pickle.dumps(lg.Graph(H)))
+    for name in ("single_source_shortest_path", "single_source_dijkstra_path", "single_target_shortest_path"):
+        assert repr(getattr(nx, name)(h, 0)) == repr(getattr(nx, name)(H, 0, backend="networkx")), name
+    back = lg.Graph(H).to_networkx()
+    assert [list(back.adj[n]) for n in back] == [list(H.adj[n]) for n in H]
+    if directed:
+        assert [list(back.pred[n]) for n in back] == [list(H.pred[n]) for n in H]
+        assert back[0][next(iter(back[0]))] is back.pred[next(iter(back[0]))][0]  # shared data dict
+
+
+def test_emptied_multigraph_key_dict_goes_to_networkx():
+    M = nx.MultiGraph()
+    M.add_edge(0, 1)
+    M.add_edge(1, 2)
+    M._adj[0][1].clear()  # in-place edit: NetworkX's unweighted functions still see 0-1
+    for name in ("single_source_shortest_path_length", "predecessor", "single_source_shortest_path"):
+        ref, got = _both(name, M, 0)
+        assert ref == got
+    with pytest.raises(lg.InvalidWeightError):
+        lg.Graph(M)

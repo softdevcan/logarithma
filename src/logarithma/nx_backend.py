@@ -1,5 +1,5 @@
 """
-NetworkX backend: run NetworkX's Dijkstra functions on the Rust core.
+NetworkX backend: run NetworkX's shortest-path functions on the Rust core.
 
     nx.single_source_dijkstra_path_length(G, s, backend="logarithma")
     # or for every call:  NETWORKX_BACKEND_PRIORITY=logarithma
@@ -19,11 +19,21 @@ NetworkX implementation of the same function:
   code on the original graph, so NetworkX's results, types and errors (including
   ``ValueError("Contradictory paths found ...")``) are unchanged.
 
+Unweighted functions (``single_source_shortest_path`` ...) ignore weights and
+never fall back for weight reasons.
+
 Distances have NetworkX's types: ints when every weight is an int (missing
 weights count as 1), floats when every weight is a float, and a source's
 distance is the int 0.
 Graphs with fewer than ``SMALL_GRAPH`` nodes are left to NetworkX, which is
-faster there (``should_run``).
+faster there, and so are the ``CHEAP`` functions until the graph is converted
+(``should_run``).  A first call converts the whole graph, so a query that touches
+little of it (small ``cutoff``, nearby target) is faster in NetworkX on a fresh graph.
+
+Result keys and path nodes are the graph's own node objects.  NetworkX echoes the
+object the caller passed for the source (and sometimes the target), so a source
+given as an equal object of another type (``np.int64(1)`` for node ``1``) appears
+as ``np.int64(1)`` there and as ``1`` here.
 
 Converted graphs are cached by NetworkX in ``G.__networkx_cache__`` and reused
 until ``G`` is changed through its methods.
@@ -46,7 +56,7 @@ from logarithma.algorithms.shortest_path._compiled import as_cutoff
 from logarithma.graph import Graph
 
 BACKEND = "logarithma"
-FUNCTIONS = (
+DIJKSTRA = (
     "single_source_dijkstra_path_length",
     "single_source_dijkstra_path",
     "single_source_dijkstra",
@@ -60,6 +70,24 @@ FUNCTIONS = (
     "all_pairs_dijkstra_path",
     "all_pairs_dijkstra",
 )
+#: NetworkX unweighted.py: weights are ignored, no ``weight`` parameter.
+UNWEIGHTED = (
+    "single_source_shortest_path_length",
+    "single_source_shortest_path",
+    "single_target_shortest_path_length",
+    "single_target_shortest_path",
+    "all_pairs_shortest_path_length",
+    "all_pairs_shortest_path",
+    "bidirectional_shortest_path",
+    "predecessor",
+)
+FUNCTIONS = DIJKSTRA + UNWEIGHTED
+#: Functions NetworkX answers faster than a graph conversion costs: run them only
+#: on a graph that is already converted (an lg.Graph or a cached conversion).
+#: Measured: tests/benchmarks/results/2026-12-08_v0.9_unweighted.json (first call
+#: 1.07x, 2.0x and ~400x slower than NetworkX; predecessor is 3x faster, so not here).
+CHEAP = frozenset({"bidirectional_shortest_path", "single_source_shortest_path_length",
+                   "single_target_shortest_path_length"})
 #: Sources per parallel chunk in all_pairs_dijkstra_path_length.
 ALL_PAIRS_CHUNK = 64
 #: Below this many nodes NetworkX's own Dijkstra is faster than converting.
@@ -158,6 +186,8 @@ def can_run(name: str, args: tuple, kwargs: dict) -> Any:
     w = _weight_arg(name, args, kwargs)
     if w is _NOT_SET:
         return "arguments do not match the NetworkX signature"
+    if name in UNWEIGHTED:
+        return True  # weights are not read: any compiled graph will do
     if not (w is None or isinstance(w, str)):
         return "weight functions are not supported by the logarithma backend"
     G = args[0] if args else kwargs.get("G")
@@ -172,9 +202,18 @@ def can_run(name: str, args: tuple, kwargs: dict) -> Any:
 
 def should_run(name: str, args: tuple, kwargs: dict) -> Any:
     G = args[0] if args else kwargs.get("G")
-    if isinstance(G, nx.Graph) and len(G) < SMALL_GRAPH:
-        return f"graph has fewer than {SMALL_GRAPH} nodes: NetworkX is faster without conversion"
+    if isinstance(G, nx.Graph):
+        if len(G) < SMALL_GRAPH:
+            return f"graph has fewer than {SMALL_GRAPH} nodes: NetworkX is faster without conversion"
+        if name in CHEAP and not _converted(G):
+            return f"NetworkX's {name} is faster than converting the graph"
     return True
+
+
+def _converted(G: nx.Graph) -> bool:
+    """Whether NetworkX holds a logarithma conversion of G (reused, so no cost)."""
+    cache = getattr(G, "__networkx_cache__", None) or {}
+    return bool(cache.get("backends", {}).get(BACKEND))
 
 
 # ---------------------------------------------------------------------------
@@ -204,9 +243,14 @@ def _source_graph(G: Any) -> nx.Graph:
 
 
 def _networkx(name: str, G: Any, *args: Any, **kwargs: Any) -> Any:
-    if isinstance(G, Graph) and G.weight == _UNIT:
+    if name not in UNWEIGHTED and isinstance(G, Graph) and G.weight == _UNIT:
         kwargs["weight"] = None
     return getattr(nx, name)(_source_graph(G), *args, backend="networkx", **kwargs)
+
+
+def _plain(cutoff: Any) -> bool:
+    """A cutoff whose comparisons with int levels the core reproduces exactly."""
+    return cutoff is None or type(cutoff) in (int, float, bool)
 
 
 def _check_sources(G: Graph, sources: Any) -> list:
@@ -342,6 +386,105 @@ def all_pairs_dijkstra(G, cutoff=None, weight="weight"):
         return
     for n in G:
         yield (n, _run(G, [n], cutoff=cutoff, paths=True))
+
+
+# ---------------------------------------------------------------------------
+# Unweighted (NetworkX: unweighted.py); weights are ignored
+# ---------------------------------------------------------------------------
+
+
+def _bfs(G, source, cutoff, *, lengths=True, paths=False, reverse=False):
+    if reverse:
+        original = G._source() if G._source is not None else None
+        if original is not None:  # walk predecessors in NetworkX's G._pred order
+            G._core.ensure_pred(original)
+    return G._core.bfs(source, as_cutoff(cutoff), lengths, paths, reverse)
+
+
+def single_source_shortest_path_length(G, source, cutoff=None):
+    if isinstance(G, _Delegate) or not _plain(cutoff):
+        return _networkx("single_source_shortest_path_length", G, source, cutoff=cutoff)
+    if source not in G:
+        raise nx.NodeNotFound(f"Source {source} is not in G")
+    return _bfs(G, source, cutoff)[0]
+
+
+def single_source_shortest_path(G, source, cutoff=None):
+    if isinstance(G, _Delegate) or not _plain(cutoff):
+        return _networkx("single_source_shortest_path", G, source, cutoff=cutoff)
+    if source not in G:
+        raise nx.NodeNotFound(f"Source {source} not in G")
+    return _bfs(G, source, cutoff, lengths=False, paths=True)[1]
+
+
+def single_target_shortest_path_length(G, target, cutoff=None):
+    if isinstance(G, _Delegate) or not _plain(cutoff):
+        return _networkx("single_target_shortest_path_length", G, target, cutoff=cutoff)
+    if target not in G:
+        raise nx.NodeNotFound(f"Target {target} is not in G")
+    return _bfs(G, target, cutoff, reverse=True)[0]
+
+
+def single_target_shortest_path(G, target, cutoff=None):
+    if isinstance(G, _Delegate) or not _plain(cutoff):
+        return _networkx("single_target_shortest_path", G, target, cutoff=cutoff)
+    if target not in G:
+        raise nx.NodeNotFound(f"Target {target} not in G")
+    return _bfs(G, target, cutoff, lengths=False, paths=True, reverse=True)[1]
+
+
+def all_pairs_shortest_path_length(G, cutoff=None):
+    if isinstance(G, _Delegate) or not _plain(cutoff):
+        yield from _networkx("all_pairs_shortest_path_length", G, cutoff=cutoff)
+        return
+    nodes = list(G)
+    for i in range(0, len(nodes), ALL_PAIRS_CHUNK):
+        chunk = nodes[i : i + ALL_PAIRS_CHUNK]
+        yield from zip(chunk, G._core.bfs_many(chunk, as_cutoff(cutoff)))
+
+
+def all_pairs_shortest_path(G, cutoff=None):
+    if isinstance(G, _Delegate) or not _plain(cutoff):
+        yield from _networkx("all_pairs_shortest_path", G, cutoff=cutoff)
+        return
+    for n in G:
+        yield (n, _bfs(G, n, cutoff, lengths=False, paths=True)[1])
+
+
+def bidirectional_shortest_path(G, source, target):
+    if isinstance(G, _Delegate):
+        return _networkx("bidirectional_shortest_path", G, source, target)
+    if source not in G:
+        raise nx.NodeNotFound(f"Source {source} is not in G")
+    if target not in G:
+        raise nx.NodeNotFound(f"Target {target} is not in G")
+    original = G._source() if G._source is not None else None
+    if original is not None:  # backward search in NetworkX's G.pred order
+        G._core.ensure_pred(original)
+    path = G._core.bfs_bidirectional(source, target)
+    if path is None:
+        raise nx.NetworkXNoPath(f"No path between {source} and {target}.")
+    return path
+
+
+def predecessor(G, source, target=None, cutoff=None, return_seen=None):
+    if isinstance(G, _Delegate) or not _plain(cutoff):
+        return _networkx("predecessor", G, source, target=target, cutoff=cutoff, return_seen=return_seen)
+    if source not in G:
+        raise nx.NodeNotFound(f"Source {source} not in G")
+    # NetworkX stops after a level when ``cutoff and cutoff <= level``: a falsy cutoff is no limit
+    pred, seen = G._core.bfs_predecessor(source, as_cutoff(cutoff) if cutoff else None)
+    if target is not None:
+        if return_seen:
+            if target not in pred:
+                return ([], -1)
+            return (pred[target], seen[target])
+        if target not in pred:
+            return []
+        return pred[target]
+    if return_seen:
+        return (pred, seen)
+    return pred
 
 
 class _Interface:

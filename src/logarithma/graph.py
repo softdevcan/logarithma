@@ -74,7 +74,9 @@ class Graph:
     * a multigraph's parallel edges collapse to their minimum weight, so the
       snapshot itself is never a multigraph (see :attr:`from_multigraph`);
     * an undirected edge is stored as two arcs (a self-loop as one);
-    * neighbour order is ``G.adj`` order.
+    * neighbour order is ``G.adj`` order, and for a directed graph the
+      predecessor order of ``G.pred`` is kept too, so searches that walk edges
+      backwards choose NetworkX's path among equal-length paths.
 
     Mutating the source graph afterwards does not affect the snapshot.
     Not exported by ``from logarithma import *`` (it would shadow
@@ -103,7 +105,8 @@ class Graph:
 
     def __init__(self, graph: nx.Graph, weight: str = "weight"):
         _check_inputs(graph, weight)
-        self._core = _core.CsrGraph.from_networkx(graph, weight)
+        # directed: also snapshot G._pred now (the source may change later)
+        self._core = _core.CsrGraph.from_networkx(graph, weight, True)
         self._n_edges: Optional[int] = None
         self._source = None  # weakref to the source nx graph (set by the NetworkX backend)
         self._neg: Any = None  # cached negative_arc(): None = unknown, False = none, else the arc
@@ -199,10 +202,21 @@ class Graph:
         """
         G = nx.DiGraph() if self.is_directed() else nx.Graph()
         G.add_nodes_from(self.nodes)
-        arcs = self.arcs()
-        if self._core.int_weights:  # all weights were ints: give them back as ints
-            arcs = [(u, v, int(w)) for u, v, w in arcs]
-        G.add_weighted_edges_from(arcs, weight=self.weight)
+        attr, as_int = self.weight, self._core.int_weights  # all ints: give them back as ints
+        # Fill the adjacency dicts directly, row by row, so every row keeps the snapshot's
+        # order (adding edges one by one would reorder the rows of their other endpoint).
+        # Both directions of an edge share one data dict, as in NetworkX.
+        data: dict = {}
+        adj = G._adj
+        for u, v, w in self.arcs():
+            d = data.get((v, u)) if not G.is_directed() else None
+            if d is None:
+                d = data[(u, v)] = {attr: int(w) if as_int else w}
+            adj[u][v] = d
+        if G.is_directed():
+            pred = G._pred
+            for v, u, _ in self._core.reverse_arcs():
+                pred[v][u] = data[(u, v)]
         return G
 
     # -- protocols ----------------------------------------------------------
@@ -217,8 +231,8 @@ class Graph:
         return iter(self.nodes)
 
     def __reduce__(self):
-        # Rebuilt from structure + weights (nodes, weights and arc order within a
-        # row survive; the multigraph origin flag does not).
+        # Rebuilt from structure + weights (nodes, weights, neighbour order and the
+        # predecessor order survive; the multigraph origin flag does not).
         return (_rebuild, (self.to_networkx(), self.weight))
 
     def __repr__(self) -> str:

@@ -11,6 +11,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use pyo3::{PyTraverseError, PyVisit};
 
+use crate::bfs;
 use crate::graph::{CsrBuilder, CsrGraph};
 use crate::sssp::{self, Reached, Run, Scratch};
 
@@ -26,6 +27,9 @@ fn lg_error(py: Python<'_>, class: &str, args: Vec<Bound<'_, PyAny>>) -> PyErr {
 }
 
 type Items<'py> = Vec<(Bound<'py, PyAny>, Bound<'py, PyAny>)>;
+
+/// `(levels, paths)` of a BFS, each present only when requested.
+type MaybeDicts<'py> = (Option<Bound<'py, PyDict>>, Option<Bound<'py, PyDict>>);
 
 /// Copy a mapping's items into `out` before touching them. Iterating a dict with
 /// PyO3 panics if it changes size, and Python callbacks run during the walk
@@ -179,7 +183,19 @@ fn adjacency_to_csr<'py>(
             let w = if multigraph {
                 items_into(data, &mut keyed)?;
                 if keyed.is_empty() {
-                    continue; // a key dict with no edges is not an edge
+                    // Only reachable by editing G._adj directly. NetworkX's unweighted
+                    // functions still see the neighbour, its weighted ones fail on min([]):
+                    // no CSR reproduces both, so refuse (the backend hands it to NetworkX).
+                    return Err(lg_error(
+                        py,
+                        "InvalidWeightError",
+                        vec![
+                            u.clone(),
+                            v.clone(),
+                            data.clone(),
+                            PyString::new(py, "multigraph edge with no keys").into_any(),
+                        ],
+                    ));
                 }
                 let mut best = f64::INFINITY;
                 for (_, d) in &keyed {
@@ -255,9 +271,12 @@ fn pred_csr<'py>(
 #[pyclass(name = "CsrGraph", module = "logarithma._core", frozen)]
 pub struct PyCsrGraph {
     pub(crate) csr: CsrGraph,
-    /// Reverse arcs of a directed graph: from `G._pred` (NetworkX order) when
-    /// requested at conversion, otherwise transposed from `csr` on first use.
-    rev: OnceLock<CsrGraph>,
+    /// Reverse arcs of a directed graph in NetworkX's `G._pred` order (snapshot at
+    /// conversion or by `ensure_pred`); backward searches prefer it.
+    pred: OnceLock<CsrGraph>,
+    /// Reverse arcs transposed from `csr` (row order by node id), used when the
+    /// `G._pred` order is unknown.
+    transposed: OnceLock<CsrGraph>,
     /// Reusable search state: a query costs O(nodes it reaches), not O(n).
     pool: Mutex<Vec<Scratch>>,
     nodes: Py<PyList>,
@@ -277,10 +296,12 @@ impl PyCsrGraph {
     }
 
     fn reverse(&self) -> &CsrGraph {
-        if self.directed {
-            self.rev.get_or_init(|| self.csr.transpose())
-        } else {
+        if !self.directed {
             &self.csr
+        } else if let Some(pred) = self.pred.get() {
+            pred
+        } else {
+            self.transposed.get_or_init(|| self.csr.transpose())
         }
     }
 
@@ -348,9 +369,10 @@ impl PyCsrGraph {
             let parent = sc.parent(v as usize);
             let path = match built.get(&parent) {
                 Some(pp) if parent != sssp::NONE => {
-                    let l = pp.get_slice(0, usize::MAX).cast_into::<PyList>()?;
-                    l.append(&node)?;
-                    l
+                    // `pp + [node]`: one exact-size allocation, like NetworkX's `p1 + [w]`
+                    pp.as_any()
+                        .add(PyList::new(py, [&node])?)?
+                        .cast_into::<PyList>()?
                 }
                 _ => PyList::new(py, [&node])?,
             };
@@ -361,6 +383,41 @@ impl PyCsrGraph {
             if let Some(path) = built.get(v) {
                 out.set_item(nodes.get_item(*v as usize)?, path)?;
             }
+        }
+        Ok(out)
+    }
+
+    /// `{node: [path]}` of a BFS in discovery order (NetworkX's `paths` order).
+    /// Paths run source -> node, or node -> target for a `reverse` search.
+    fn bfs_paths<'py>(
+        &self,
+        py: Python<'py>,
+        order: &[u32],
+        sc: &Scratch,
+        reverse: bool,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let nodes = self.nodes.bind(py);
+        let mut built: std::collections::HashMap<u32, Bound<'py, PyList>> =
+            std::collections::HashMap::with_capacity(order.len());
+        let out = PyDict::new(py);
+        for &v in order {
+            let node = nodes.get_item(v as usize)?;
+            // a parent is discovered before its child, so its path is already built
+            let path = match built.get(&sc.parent(v as usize)) {
+                Some(pp) if reverse => PyList::new(py, [&node])?
+                    .as_any()
+                    .add(pp)?
+                    .cast_into::<PyList>()?,
+                Some(pp) => {
+                    // `pp + [node]`: one exact-size allocation, like NetworkX's `p1 + [w]`
+                    pp.as_any()
+                        .add(PyList::new(py, [&node])?)?
+                        .cast_into::<PyList>()?
+                }
+                None => PyList::new(py, [&node])?,
+            };
+            out.set_item(&node, &path)?;
+            built.insert(v, path);
         }
         Ok(out)
     }
@@ -412,15 +469,16 @@ impl PyCsrGraph {
                 "graphs with nodes + 2 * arcs >= 2^32 are not supported",
             ));
         }
-        let rev = OnceLock::new();
+        let pred = OnceLock::new();
         if directed && with_pred {
-            let _ = rev.set(pred_csr(py, graph, &nodes, &index, multigraph, weight)?);
+            let _ = pred.set(pred_csr(py, graph, &nodes, &index, multigraph, weight)?);
         }
         let int_dist =
             stats.all_int && stats.max_abs * (n.saturating_sub(1) as f64) < 9007199254740992.0;
         Ok(PyCsrGraph {
             csr,
-            rev,
+            pred,
+            transposed: OnceLock::new(),
             pool: Mutex::new(Vec::new()),
             nodes: nodes.unbind(),
             index: index.unbind(),
@@ -432,10 +490,11 @@ impl PyCsrGraph {
         })
     }
 
-    /// Snapshot `G._pred` for the backward search (NetworkX's order) unless the
-    /// reverse arcs exist already. No-op for undirected graphs.
+    /// Snapshot `G._pred` for backward searches (NetworkX's order) unless it was
+    /// taken already. `graph` must be the graph this snapshot was converted from,
+    /// unchanged. No-op for undirected graphs.
     fn ensure_pred(&self, py: Python<'_>, graph: &Bound<'_, PyAny>) -> PyResult<()> {
-        if self.directed && self.rev.get().is_none() {
+        if self.directed && self.pred.get().is_none() {
             let mut st = Stats::new();
             let pred = pred_csr_with(
                 py,
@@ -446,7 +505,7 @@ impl PyCsrGraph {
                 &self.weight,
                 &mut st,
             )?;
-            let _ = self.rev.set(pred);
+            let _ = self.pred.set(pred); // a concurrent call stored the same snapshot
         }
         Ok(())
     }
@@ -553,6 +612,24 @@ impl PyCsrGraph {
             .transpose()
     }
 
+    /// Reverse arcs `(v, u, weight)` (row `v` lists its predecessors `u`) in storage
+    /// order: NetworkX's `G._pred` order when it was snapshot, else transposed.
+    /// Undirected graphs: the same as `arcs()`.
+    fn reverse_arcs<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
+        let nodes = self.nodes.bind(py);
+        let out = PyList::empty(py);
+        for (v, u, w) in self.reverse().arc_list() {
+            out.append((nodes.get_item(v)?, nodes.get_item(u)?, w))?;
+        }
+        Ok(out)
+    }
+
+    /// Whether backward searches follow NetworkX's `G._pred` order.
+    #[getter]
+    fn has_pred_order(&self) -> bool {
+        !self.directed || self.pred.get().is_some()
+    }
+
     /// All arcs as `(u, v, weight)` tuples in storage order.
     fn arcs<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
         let nodes = self.nodes.bind(py);
@@ -649,6 +726,116 @@ impl PyCsrGraph {
             out.append(self.dist_dict(py, &r.order, &src, |i, _| r.dist[i])?)?;
         }
         Ok(out)
+    }
+
+    /// Breadth-first search from `source` (NetworkX unweighted semantics; weights
+    /// are ignored). `reverse` follows arcs backwards (`G._pred` order once
+    /// `ensure_pred` ran), for NetworkX's `single_target_*`. Returns
+    /// `(levels, paths)`, each None unless requested; levels are ints.
+    #[pyo3(signature = (source, cutoff = None, lengths = true, paths = false, reverse = false))]
+    fn bfs<'py>(
+        &self,
+        py: Python<'py>,
+        source: Bound<'py, PyAny>,
+        cutoff: Option<f64>,
+        lengths: bool,
+        paths: bool,
+        reverse: bool,
+    ) -> PyResult<MaybeDicts<'py>> {
+        let s = self.index_of(py, &source)?;
+        let g = if reverse { self.reverse() } else { &self.csr };
+        let mut sc = self.take_scratch();
+        let order = py.detach(|| bfs::bfs_in(g, &mut sc, &[s], cutoff));
+        let result = (|| {
+            let levels = if lengths {
+                let nodes = self.nodes.bind(py);
+                let out = PyDict::new(py);
+                for &v in &order {
+                    out.set_item(nodes.get_item(v as usize)?, sc.dist(v as usize) as u64)?;
+                }
+                Some(out)
+            } else {
+                None
+            };
+            let p = if paths {
+                Some(self.bfs_paths(py, &order, &sc, reverse)?)
+            } else {
+                None
+            };
+            Ok((levels, p))
+        })();
+        self.give_scratch(sc);
+        result
+    }
+
+    /// Levels from each source, computed in parallel without the GIL: one
+    /// `{node: level}` per source, in the order given.
+    #[pyo3(signature = (sources, cutoff = None))]
+    fn bfs_many<'py>(
+        &self,
+        py: Python<'py>,
+        sources: Vec<Bound<'py, PyAny>>,
+        cutoff: Option<f64>,
+    ) -> PyResult<Bound<'py, PyList>> {
+        let src = self.ids(py, &sources)?;
+        let csr = &self.csr;
+        let runs: Vec<Reached> = py.detach(|| bfs::bfs_many(csr, &src, cutoff));
+        let nodes = self.nodes.bind(py);
+        let out = PyList::empty(py);
+        for r in runs {
+            let d = PyDict::new(py);
+            for (i, &v) in r.order.iter().enumerate() {
+                d.set_item(nodes.get_item(v as usize)?, r.dist[i] as u64)?;
+            }
+            out.append(d)?;
+        }
+        Ok(out)
+    }
+
+    /// NetworkX `predecessor(G, source, cutoff)` as `(pred, seen)` dicts. Pass
+    /// `cutoff=None` for a falsy NetworkX cutoff (NetworkX then has no limit).
+    #[pyo3(signature = (source, cutoff = None))]
+    fn bfs_predecessor<'py>(
+        &self,
+        py: Python<'py>,
+        source: Bound<'py, PyAny>,
+        cutoff: Option<f64>,
+    ) -> PyResult<(Bound<'py, PyDict>, Bound<'py, PyDict>)> {
+        let s = self.index_of(py, &source)?;
+        let csr = &self.csr;
+        let mut sc = self.take_scratch();
+        let p = py.detach(|| bfs::predecessor_in(csr, &mut sc, s, cutoff));
+        self.give_scratch(sc);
+        let nodes = self.nodes.bind(py);
+        let lists: Vec<Bound<'py, PyList>> = p.order.iter().map(|_| PyList::empty(py)).collect();
+        for &(pos, v) in &p.pairs {
+            lists[pos as usize].append(nodes.get_item(v as usize)?)?;
+        }
+        let (pred, seen) = (PyDict::new(py), PyDict::new(py));
+        for (i, &v) in p.order.iter().enumerate() {
+            let node = nodes.get_item(v as usize)?;
+            pred.set_item(&node, &lists[i])?;
+            seen.set_item(&node, p.level[i])?;
+        }
+        Ok((pred, seen))
+    }
+
+    /// Bidirectional BFS (NetworkX `bidirectional_shortest_path`): the path, or
+    /// None if `target` is unreachable.
+    fn bfs_bidirectional<'py>(
+        &self,
+        py: Python<'py>,
+        source: Bound<'py, PyAny>,
+        target: Bound<'py, PyAny>,
+    ) -> PyResult<Option<Bound<'py, PyList>>> {
+        let (s, t) = (self.index_of(py, &source)?, self.index_of(py, &target)?);
+        let (fwd, bwd) = (&self.csr, self.reverse());
+        let mut sc = [self.take_scratch(), self.take_scratch()];
+        let found = py.detach(|| bfs::bidirectional_in(fwd, bwd, &mut sc, s, t));
+        let [a, b] = sc;
+        self.give_scratch(a);
+        self.give_scratch(b);
+        found.map(|ids| self.node_path(py, &ids)).transpose()
     }
 }
 
