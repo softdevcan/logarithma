@@ -1,0 +1,39 @@
+spikes/rust_dijkstra/src/lib.rs
+  s_98f72b94977d5e::t_d6da0cb4350bd0 1-97,99-100,102-137
+  s_98f72b94977d5e::t_79b4451019b3b0 98,101
+spikes/rust_dijkstra/bench.py
+  s_98f72b94977d5e::t_1035f66d100c60 1-179
+spikes/rust_dijkstra/README.md
+  s_98f72b94977d5e::t_9c14c61df58e38 1-49
+spikes/rust_dijkstra/tools/dlltool-shim/Cargo.toml
+  s_98f72b94977d5e::t_52f275ee09f120 1-6
+spikes/rust_dijkstra/Cargo.toml
+  s_98f72b94977d5e::t_37ca237cd7fd12 1-19
+spikes/rust_dijkstra/pyproject.toml
+  s_98f72b94977d5e::t_8ed01d98ed97be 1-9
+spikes/rust_dijkstra/tools/dlltool-shim/src/main.rs
+  s_98f72b94977d5e::t_52f275ee09f120 1-11
+spikes/rust_dijkstra/results.json
+  s_98f72b94977d5e::t_f7ad7a52f35efc 1-166
+spikes/rust_dijkstra/.gitignore
+  s_98f72b94977d5e::t_c3e2e13a1f344d 1-3
+  s_98f72b94977d5e::t_52f275ee09f120 4-5
+spikes/rust_dijkstra/build.sh
+  s_98f72b94977d5e::t_0b13181fdc97d3 1-17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.8",
+  "base_commit_sha": "9c68f7278785173b461c11931c1f59574695e12f",
+  "prompts": {},
+  "sessions": {
+    "s_98f72b94977d5e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "611b2e93-2bc5-47d5-96e8-8b9b61d28428",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "softdevcan <akyildirimcan@gmail.com>"
+    }
+  }
+}
