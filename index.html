@@ -297,7 +297,7 @@
   <a class="nav-brand" href="#">
     <div class="logo">λ</div>
     Logarithma
-    <span class="nav-badge">v0.7.0</span>
+    <span class="nav-badge">v0.8.0</span>
   </a>
   <div class="nav-links">
     <a href="#installation">Installation</a>
@@ -380,10 +380,10 @@
         calls, 32× for many sources — same distances, same paths, same exceptions.
       </p>
       <div class="hero-badges">
-        <span class="badge badge-blue">v0.7.0</span>
+        <span class="badge badge-blue">v0.8.0</span>
         <span class="badge badge-green">Python 3.12+</span>
         <span class="badge badge-yellow">MIT License</span>
-        <span class="badge badge-blue">452 Tests</span>
+        <span class="badge badge-blue">582 Tests</span>
       </div>
       <div class="hero-actions">
         <a href="#installation" class="btn btn-primary">Get Started</a>
@@ -1753,7 +1753,25 @@ G3 = from_edge_list(edges)</code></pre>
             <div class="timeline-line"></div>
           </div>
           <div class="timeline-content">
-            <div class="timeline-version">v0.7.0 — <span style="color:var(--accent)">Current</span></div>
+            <div class="timeline-version">v0.8.0 — <span style="color:var(--accent)">Current</span></div>
+            <div class="timeline-date">December 2026</div>
+            <ul class="timeline-items">
+              <li><strong>NetworkX backend</strong>: <code>NETWORKX_BACKEND_PRIORITY=logarithma</code> runs the Dijkstra family on the Rust core, same results as NetworkX</li>
+              <li><code>lg.Graph</code> — compiled CSR snapshot for repeated queries; <code>lg.dijkstra_batch</code> for many sources in parallel</li>
+              <li>3.6× faster on the first call, 12.7× on later calls, 32× for 64 sources (100k nodes / 400k edges)</li>
+              <li>NetworkX's own shortest-path test suite passes on the backend</li>
+              <li>582 unit tests</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="timeline-item">
+          <div class="timeline-dot-col">
+            <div class="timeline-dot done"></div>
+            <div class="timeline-line"></div>
+          </div>
+          <div class="timeline-content">
+            <div class="timeline-version">v0.7.0</div>
             <div class="timeline-date">December 2026</div>
             <ul class="timeline-items">
               <li><strong>Rust core</strong> scaffold (<code>logarithma._core</code>, PyO3, abi3) built with maturin</li>
@@ -1936,12 +1954,12 @@ G3 = from_edge_list(edges)</code></pre>
 
         <div class="timeline-item">
           <div class="timeline-dot-col">
-            <div class="timeline-dot future"></div>
+            <div class="timeline-dot done"></div>
             <div class="timeline-line"></div>
           </div>
           <div class="timeline-content">
-            <div class="timeline-version">v0.8.0</div>
-            <div class="timeline-date">Planned</div>
+            <div class="timeline-version">v0.8.0 — <span style="color:var(--accent2)">Released</span></div>
+            <div class="timeline-date">December 2026</div>
             <ul class="timeline-items">
               <li><code>lg.Graph</code> (CSR) and the Dijkstra family in Rust</li>
               <li>NetworkX backend: <code>nx.shortest_path_length(G, s, backend="logarithma")</code></li>

@@ -5,7 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.8.0] - 2026-12-08
+
+**Faster shortest paths for NetworkX, with identical results.** logarithma is now a NetworkX
+backend: the Dijkstra family runs on the Rust core and returns NetworkX's results (values,
+types, equal-length path choice, exceptions). `lg.Graph` compiles a graph once for repeated
+queries; `lg.dijkstra_batch` runs many sources in parallel.
+
+### Known issues
+Tracked as strict-xfail repros in `tests/unit/test_known_bugs.py`:
+- `breaking_barrier_sssp` (experimental) returns wrong distances / misses reachable nodes on a
+  small fraction of graphs, and raises `AttributeError` (not a `GraphError`) on undirected input.
+- `bfs_path(G, s, target=0)` ignores a target node equal to `0`.
+- `topological_sort` on an undirected graph raises `UndirectedGraphRequiredError`, whose message
+  says the opposite.
 
 ### Changed (breaking)
 - `dijkstra`, `dijkstra_with_path` and `bidirectional_dijkstra` run on the Rust core and follow
