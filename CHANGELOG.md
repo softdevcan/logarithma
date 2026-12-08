@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `result['paths'][target]` / `result['distances'][target]`.
 
 ### Added
-- Test CI on Linux/Windows/macOS × Python 3.12/3.14, including an oracle sweep vs NetworkX.
+- Test CI on Linux/Windows × Python 3.12/3.14, including an oracle sweep vs NetworkX.
 - Differential test harness (`tests/oracle.py`), known-bug repros, `scripts/dev/check.py`
   gate and `scripts/dev/bench.py` scaling benchmark.
 

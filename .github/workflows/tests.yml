@@ -19,7 +19,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # macOS omitted: hosted macOS runners hit capacity limits (jobs never acquired, 2026-12-08);
+        # macOS is covered by the release wheel build instead.
+        os: [ubuntu-latest, windows-latest]
         python: ["3.12", "3.14"]
     steps:
       - uses: actions/checkout@v4
