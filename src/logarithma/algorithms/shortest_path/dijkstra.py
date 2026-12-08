@@ -19,12 +19,13 @@ from typing import Any, Dict, Hashable, Iterable, List, Optional, Union
 import networkx as nx
 
 from logarithma.algorithms.exceptions import validate_source, validate_target
-from logarithma.algorithms.shortest_path._compiled import prepare
+from logarithma.algorithms.shortest_path._compiled import as_cutoff, prepare
 from logarithma.graph import Graph
 
 GraphLike = Union[nx.Graph, Graph]
 
-#: Sources per parallel chunk in :func:`dijkstra_batch` (bounds peak memory).
+#: Sources per parallel chunk in :func:`dijkstra_batch`. Bounds the core's working
+#: memory; the returned dicts are O(len(sources) * reached nodes) regardless.
 BATCH_CHUNK = 64
 
 
@@ -72,7 +73,7 @@ def dijkstra(
     """
     g = prepare(graph, weight, "dijkstra")
     validate_source(g, source)
-    dist, _ = g._core.dijkstra([source], None, cutoff, False)
+    dist, _ = g._core.dijkstra([source], None, as_cutoff(cutoff), False)
     return dist
 
 
@@ -97,7 +98,8 @@ def dijkstra_with_path(
 
     Returns:
         ``{'distances': {node: dist}, 'paths': {node: [source, ..., node]}}`` for the
-        settled nodes.  With ``target``, ``paths`` is ``{target: path}`` (``[]`` if
+        settled nodes (``distances`` in settle order, ``paths`` in discovery order, as
+        NetworkX).  Distances are float64 sums.  With ``target``, ``paths`` is ``{target: path}`` (``[]`` if
         unreachable) and ``distances`` holds the nodes settled before stopping.
 
     Raises:
@@ -126,7 +128,7 @@ def dijkstra_with_path(
     validate_source(g, source)
     if target is not None:
         validate_target(g, target)
-    dist, paths = g._core.dijkstra([source], target, cutoff, True)
+    dist, paths = g._core.dijkstra([source], target, as_cutoff(cutoff), True)
     if target is not None:
         return {"distances": dist, "paths": {target: paths.get(target, [])}}
     return {"distances": dist, "paths": paths}
@@ -165,6 +167,6 @@ def dijkstra_batch(
     out: Dict[Any, Dict[Any, float]] = {}
     for i in range(0, len(sources), BATCH_CHUNK):
         chunk = sources[i : i + BATCH_CHUNK]
-        for s, dist in zip(chunk, g._core.dijkstra_many(chunk, cutoff)):
+        for s, dist in zip(chunk, g._core.dijkstra_many(chunk, as_cutoff(cutoff))):
             out[s] = dist
     return out

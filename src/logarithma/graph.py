@@ -96,12 +96,17 @@ class Graph:
         UnsupportedInputError: If ``graph`` is not a NetworkX graph or ``weight`` is not a str.
     """
 
-    __slots__ = ("_core", "_n_edges", "__weakref__")
+    __slots__ = ("_core", "_n_edges", "_source", "_neg", "__weakref__")
+
+    #: Lets NetworkX dispatch ``nx.<function>(lg.Graph, ...)`` to the logarithma backend.
+    __networkx_backend__ = "logarithma"
 
     def __init__(self, graph: nx.Graph, weight: str = "weight"):
         _check_inputs(graph, weight)
         self._core = _core.CsrGraph.from_networkx(graph, weight)
         self._n_edges: Optional[int] = None
+        self._source = None  # weakref to the source nx graph (set by the NetworkX backend)
+        self._neg: Any = None  # cached negative_arc(): None = unknown, False = none, else the arc
 
     @classmethod
     def _compile(cls, graph: nx.Graph, weight: str = "weight", with_pred: bool = False) -> "Graph":
@@ -111,6 +116,8 @@ class Graph:
         self = cls.__new__(cls)
         self._core = _core.CsrGraph.from_networkx(graph, weight, with_pred)
         self._n_edges = None
+        self._source = None
+        self._neg = None
         return self
 
     @classmethod
@@ -177,8 +184,11 @@ class Graph:
         return self._core.arcs()
 
     def negative_arc(self) -> Optional[Tuple[Any, Any, float]]:
-        """The first arc with a negative weight, or ``None``."""
-        return self._core.negative_arc()
+        """The first arc with a negative weight, or ``None`` (computed once per snapshot)."""
+        if self._neg is None:
+            arc = self._core.negative_arc()
+            self._neg = arc if arc is not None else False
+        return self._neg or None
 
     def to_networkx(self) -> nx.Graph:
         """A ``DiGraph`` (or ``Graph``) with the snapshot's structure and weights only.

@@ -23,6 +23,7 @@ Families (edge cases are the point — add one when a new bug class appears):
     selfloop    directed, positive weights + self loops
     strnodes    directed, string node labels, positive weights
     sparse      directed, very sparse (many unreachable nodes), source 0
+    shuffled    directed, nodes and edges inserted in random order (G.pred order != node order)
 """
 
 from __future__ import annotations
@@ -87,6 +88,14 @@ def make_graph(family: str, seed: int) -> Tuple[nx.Graph, object]:
         for u, v in g.edges():
             g[u][v]["weight"] = rnd.uniform(0.01, 10)
         g = nx.relabel_nodes(g, {v: f"v{v}" for v in g})
+    elif family == "shuffled":
+        base = _gnp(rnd, seed, True)
+        edges = list(base.edges())
+        rnd.shuffle(edges)
+        g = nx.DiGraph()
+        g.add_nodes_from(rnd.sample(list(base), len(base)))
+        for u, v in edges:
+            g.add_edge(u, v, weight=rnd.choice([1, 1, 2, rnd.uniform(0.5, 3)]))
     elif family == "sparse":
         n = rnd.randint(1, 40)
         g = nx.gnm_random_graph(n, rnd.randint(0, n), seed=seed, directed=True)
@@ -98,7 +107,7 @@ def make_graph(family: str, seed: int) -> Tuple[nx.Graph, object]:
     return g, rnd.choice(list(g))
 
 
-FAMILIES = ["pos", "zero", "ties", "neg", "undirected", "selfloop", "strnodes", "sparse"]
+FAMILIES = ["pos", "zero", "ties", "neg", "undirected", "selfloop", "strnodes", "sparse", "shuffled"]
 NONNEG = [f for f in FAMILIES if f != "neg"]
 DIRECTED_NONNEG = [f for f in NONNEG if f != "undirected"]
 

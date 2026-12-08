@@ -19,10 +19,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   All three accept a NetworkX graph or an `lg.Graph`.
 
 ### Added
+- **NetworkX backend** (`backend="logarithma"` or `NETWORKX_BACKEND_PRIORITY=logarithma`) for
+  `single_source_dijkstra[_path][_length]`, `multi_source_dijkstra[_path][_length]`,
+  `dijkstra_path[_length]`, `bidirectional_dijkstra` and `all_pairs_dijkstra[_path][_length]`:
+  same results and exceptions as NetworkX; weight functions and negative weights fall back to
+  NetworkX. `lg.Graph` objects can be passed to these NetworkX functions directly.
 - `dijkstra_batch(G, sources)`: many single-source runs in parallel on all cores, GIL released.
 - Speed (100k nodes / 400k edges, vs `nx.single_source_dijkstra_path_length`): one call incl.
   conversion ~3.5–3.8x; on a prebuilt `lg.Graph` ~12–15x; 64 sources via `dijkstra_batch`
-  ~29x. Results are returned as NetworkX-ordered dicts, which costs part of the raw kernel speed.
+  ~30x; a nearby point-to-point query on a 1M-node graph ~2-3 µs (NetworkX ~10-14 µs: search
+  state is reused per `lg.Graph`, so a query costs O(nodes reached)). Results are returned as
+  NetworkX-ordered dicts, which costs part of the raw kernel speed.
+- Integer weights beyond 2**53 (not exact as float64) are rejected with `InvalidWeightError` by
+  the `lg.*` functions; the NetworkX backend hands such graphs to NetworkX.
 - `lg.Graph`: immutable CSR snapshot of any NetworkX graph (incl. multigraphs and views), built
   in the Rust core. Weight semantics match NetworkX (`data.get(weight, 1)`, minimum over parallel
   edges); neighbour order follows `G.adj`. Converting 100k nodes / 400k edges takes ~0.11 s.

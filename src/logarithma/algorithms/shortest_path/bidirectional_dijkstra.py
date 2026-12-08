@@ -6,9 +6,12 @@ Two Dijkstra searches, forward from the source and backward from the target
 (over reversed arcs for directed graphs), alternating until they meet.  Mirrors
 ``networkx.bidirectional_dijkstra`` step for step, including which path is
 returned among equal-length paths when given a NetworkX graph (the backward
-search follows ``G.pred`` order).  For an ``lg.Graph`` built with
-``lg.Graph(G)`` the backward order is derived from the forward arcs instead;
-the distance is the same, the chosen path may differ among ties.
+search follows ``G.pred`` order).  For a directed ``lg.Graph`` built with
+``lg.Graph(G)`` the backward order is derived from the forward arcs instead:
+when ``G.pred`` order differs from node order (edges added out of node order),
+another shortest path may be chosen among ties.  The distance is the forward
+part plus the backward part, so with float weights it can differ from a
+one-directional search in the last bit.
 
 Time complexity: O((V + E) log V) worst case; usually explores far fewer nodes
 than one-directional Dijkstra on long point-to-point queries.
@@ -39,7 +42,8 @@ def bidirectional_dijkstra(
 
     Returns:
         ``{'distance': float, 'path': [source, ..., target]}``;
-        ``{'distance': inf, 'path': []}`` if ``target`` is unreachable.
+        ``{'distance': inf, 'path': []}`` if there is no path (a path over an
+        infinite-weight edge is returned with distance ``inf``).
 
     Raises:
         EmptyGraphError:       If the graph has no nodes.

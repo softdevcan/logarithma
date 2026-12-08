@@ -5,7 +5,8 @@ Shared entry for algorithms that run on the Rust core.
 an ``lg.Graph`` and applies the checks every compiled algorithm needs.
 """
 
-from typing import Any
+import math
+from typing import Any, Optional
 
 from logarithma.algorithms.exceptions import (
     NegativeWeightError,
@@ -13,6 +14,19 @@ from logarithma.algorithms.exceptions import (
     validate_graph,
 )
 from logarithma.graph import Graph
+
+
+def as_cutoff(cutoff: Any) -> Optional[float]:
+    """``cutoff`` as a float for the core; ints beyond float range become +-inf
+    (NetworkX compares exact ints, so a huge cutoff means "no limit")."""
+    if cutoff is None:
+        return None
+    try:
+        return float(cutoff)
+    except OverflowError:
+        return math.inf if cutoff > 0 else -math.inf
+    except (TypeError, ValueError):
+        raise UnsupportedInputError("cutoff", f"expected a number or None, got {cutoff!r}") from None
 
 
 def prepare(
