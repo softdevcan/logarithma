@@ -26,7 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   same results, types and exceptions as NetworkX. Run by NetworkX itself: negative weights,
   mixed int/float or non-native numeric weights, graphs under 64 nodes, and weight functions
   (with the priority setting). `lg.Graph` objects can be passed to these NetworkX functions
-  directly; one compiled with another `weight` is refused, never silently used. Requires
+  directly; one compiled with another `weight` is refused, never silently used. On a directed
+  `lg.Graph` built by the user, `bidirectional_dijkstra` may choose another equal-length path
+  than NetworkX (distances equal); calls on the NetworkX graph match exactly. Requires
   NetworkX >= 3.4.
 - `dijkstra_batch(G, sources)`: many single-source runs in parallel on all cores, GIL released.
 - Speed (100k nodes / 400k edges, vs `nx.single_source_dijkstra_path_length`; JSON in

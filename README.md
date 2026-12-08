@@ -103,7 +103,10 @@ Supported: `single_source_dijkstra[_path][_length]`, `multi_source_dijkstra[_pat
   this is NetworkX's rule for every backend. NetworkX notes each cache hit with a warning;
   silence it with `nx.config.warnings_to_ignore.add("cache")`.
 
-For repeated queries without NetworkX's dispatch, compile once with `lg.Graph`:
+For repeated queries without NetworkX's dispatch, compile once with `lg.Graph`. (One caveat:
+on a *directed* `lg.Graph` you built yourself, `bidirectional_dijkstra` may pick a different path
+among equal-length paths than NetworkX when edges were added out of node order; distances are
+always the same. Calls on the NetworkX graph itself, through the backend or `lg.*`, match exactly.)
 
 ```python
 import logarithma as lg
