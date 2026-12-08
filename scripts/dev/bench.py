@@ -36,7 +36,23 @@ ALGOS = {
     "bfs": lambda g, s: lg.bfs(g, s),
     "nx.dijkstra": lambda g, s: nx.single_source_dijkstra_path_length(g, s),
     "graph_conversion": lambda g, s: lg.Graph.from_networkx(g),
+    # graph compiled once (outside the timer), then one query: the repeated-query path
+    "dijkstra[lg.Graph]": lambda g, s: lg.dijkstra(_compiled(g), s),
+    # 64 sources in parallel on a compiled graph vs. what nx needs for the same work
+    "dijkstra_batch64": lambda g, s: lg.dijkstra_batch(_compiled(g), list(g)[:64]),
+    "nx.dijkstra x64": lambda g, s: [nx.single_source_dijkstra_path_length(g, x) for x in list(g)[:64]],
 }
+
+
+_CACHE: dict = {}
+
+
+def _compiled(g):
+    """lg.Graph for g, built once per graph (first call happens in an untimed warm-up)."""
+    key = id(g)
+    if key not in _CACHE:
+        _CACHE[key] = lg.Graph(g)
+    return _CACHE[key]
 
 
 def make(n: int, degree: int, seed: int = 1) -> nx.DiGraph:
@@ -48,6 +64,7 @@ def make(n: int, degree: int, seed: int = 1) -> nx.DiGraph:
 
 
 def best_of(fn, g, repeat: int) -> float:
+    fn(g, 0)  # warm-up (also builds any cached lg.Graph)
     times = []
     for _ in range(repeat):
         t = time.perf_counter()

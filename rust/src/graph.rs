@@ -50,6 +50,16 @@ impl CsrGraph {
             .collect()
     }
 
+    /// Reverse graph: arc `(u, v, w)` becomes `(v, u, w)`; rows ordered by source node id.
+    pub fn transpose(&self) -> CsrGraph {
+        let arcs: Vec<(u32, u32, f64)> = self
+            .arc_list()
+            .into_iter()
+            .map(|(u, v, w)| (v as u32, u as u32, w))
+            .collect();
+        CsrGraph::from_arcs(self.n(), &arcs)
+    }
+
     /// Build from an edge list (stable: arcs keep their input order per source).
     /// Panics if a node id is `>= n`; intended for tests and Rust callers.
     pub fn from_arcs(n: usize, arcs: &[(u32, u32, f64)]) -> Self {
@@ -81,7 +91,7 @@ impl CsrGraph {
 
 /// Row-by-row builder: call `push_arc` for the arcs of node 0, then `end_row`,
 /// then node 1, and so on; `finish` once all `n` rows are closed.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct CsrBuilder {
     indptr: Vec<usize>,
     indices: Vec<u32>,

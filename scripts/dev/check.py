@@ -100,7 +100,7 @@ def check_rust(full: bool):
     problems = []
     # 1) the extension the tests will import is built from the current sources
     binaries = list(SRC.glob("_core*.pyd")) + list(SRC.glob("_core*.so"))
-    sources = list((RUST / "src").rglob("*.rs")) + [RUST / "Cargo.toml"]
+    sources = list((RUST / "src").rglob("*.rs")) + [RUST / "Cargo.toml", RUST / "Cargo.lock"]
     newest_src = max(s.stat().st_mtime for s in sources)
     if not binaries:
         problems.append("logarithma._core not built -> pip install -e . (or maturin develop --release)")

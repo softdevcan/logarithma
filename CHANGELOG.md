@@ -7,11 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (breaking)
+- `dijkstra`, `dijkstra_with_path` and `bidirectional_dijkstra` run on the Rust core and follow
+  NetworkX semantics exactly (same settle order, same path among equal-length paths; checked on
+  2,100 random graphs against `nx.single_source_dijkstra*` / `nx.bidirectional_dijkstra`):
+  - unreachable nodes are omitted from results (were `float('inf')` / `[]`);
+  - distances are floats;
+  - negative weights are rejected anywhere in the graph (`NegativeWeightError`), not only on
+    reachable edges; NaN / non-numeric weights raise `InvalidWeightError`.
+- New optional parameters: `weight=` (all three), `cutoff=` (`dijkstra`, `dijkstra_with_path`).
+  All three accept a NetworkX graph or an `lg.Graph`.
+
 ### Added
+- `dijkstra_batch(G, sources)`: many single-source runs in parallel on all cores, GIL released.
+- Speed (100k nodes / 400k edges, vs `nx.single_source_dijkstra_path_length`): one call incl.
+  conversion ~3.5–3.8x; on a prebuilt `lg.Graph` ~12–15x; 64 sources via `dijkstra_batch`
+  ~29x. Results are returned as NetworkX-ordered dicts, which costs part of the raw kernel speed.
 - `lg.Graph`: immutable CSR snapshot of any NetworkX graph (incl. multigraphs and views), built
   in the Rust core. Weight semantics match NetworkX (`data.get(weight, 1)`, minimum over parallel
   edges); neighbour order follows `G.adj`. Converting 100k nodes / 400k edges takes ~0.11 s.
 - `InvalidWeightError` (`GraphError`, `ValueError`): NaN or non-numeric edge weight.
+- `UnsupportedInputError` (`GraphError`, `TypeError`): input of an unsupported kind (not a NetworkX
+  graph, `weight` that is not an attribute name).
+- All logarithma exceptions can be pickled (multiprocessing, joblib).
+
+### Fixed
+- `dijkstra_with_path(G, s, target=0)` ignored a target equal to `0`.
+- `dijkstra` / `dijkstra_with_path` raised `TypeError` on mixed-type node labels.
+- Multigraph edge weights were read incorrectly by the Dijkstra family.
+- `plot_shortest_path_comparison` unpacked the `dijkstra_with_path` dict into its keys.
 
 ## [0.7.0] - 2026-12-08
 

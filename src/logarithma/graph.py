@@ -104,6 +104,16 @@ class Graph:
         self._n_edges: Optional[int] = None
 
     @classmethod
+    def _compile(cls, graph: nx.Graph, weight: str = "weight", with_pred: bool = False) -> "Graph":
+        """Internal: like ``Graph(graph, weight)``; ``with_pred`` also snapshots ``G._pred``
+        (directed graphs) so backward searches follow NetworkX's predecessor order."""
+        _check_inputs(graph, weight)
+        self = cls.__new__(cls)
+        self._core = _core.CsrGraph.from_networkx(graph, weight, with_pred)
+        self._n_edges = None
+        return self
+
+    @classmethod
     def from_networkx(cls, graph: nx.Graph, weight: str = "weight") -> "Graph":
         """Same as ``Graph(graph, weight)``.
 

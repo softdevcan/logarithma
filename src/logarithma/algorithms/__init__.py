@@ -17,6 +17,7 @@ Modules:
 from .shortest_path import (
     dijkstra,
     dijkstra_with_path,
+    dijkstra_batch,
     astar,
     astar_with_stats,
     euclidean_heuristic,
@@ -54,6 +55,7 @@ __all__ = [
     # Shortest Path
     'dijkstra',
     'dijkstra_with_path',
+    'dijkstra_batch',
     'astar',
     'astar_with_stats',
     'euclidean_heuristic',

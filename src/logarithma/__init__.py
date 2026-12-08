@@ -39,6 +39,7 @@ from .algorithms import (
     # Dijkstra
     dijkstra,
     dijkstra_with_path,
+    dijkstra_batch,
     # A*
     astar,
     astar_with_stats,
@@ -85,6 +86,7 @@ __all__ = [
     # Shortest Path
     'dijkstra',
     'dijkstra_with_path',
+    'dijkstra_batch',
     'astar',
     'astar_with_stats',
     'euclidean_heuristic',

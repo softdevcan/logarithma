@@ -5,6 +5,7 @@
 
 pub mod graph;
 mod py;
+pub mod sssp;
 
 /// Crate version; equal to the Python package version (checked by scripts/dev/check.py).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

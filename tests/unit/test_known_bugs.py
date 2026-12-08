@@ -31,24 +31,10 @@ def test_breaking_barrier_positive_weights_counterexample():
     assert run_oracle_graph("breaking_barrier_sssp", G, 4) is None
 
 
-@pytest.mark.xfail(strict=True, reason="`if target:` treats node 0 as 'no target'")
-def test_dijkstra_with_path_target_zero():
-    G = nx.DiGraph([(1, 0), (0, 2)])
-    assert set(lg.dijkstra_with_path(G, 1, target=0)["paths"]) == {0}
-
-
 @pytest.mark.xfail(strict=True, reason="bfs_path: `if target:` treats node 0 as 'no target'")
 def test_bfs_path_target_zero():
     G = nx.DiGraph([(1, 0), (0, 2)])
     assert set(lg.bfs_path(G, 1, target=0)["paths"]) == {0}
-
-
-@pytest.mark.xfail(strict=True, reason="heap compares nodes on distance ties -> TypeError")
-def test_dijkstra_mixed_node_types():
-    G = nx.Graph()
-    G.add_edge("a", 1, weight=1)
-    G.add_edge("a", (2, 3), weight=1)
-    assert lg.dijkstra(G, "a") == {"a": 0, 1: 1, (2, 3): 1}
 
 
 @pytest.mark.xfail(strict=True, reason="undirected input raises AttributeError, not a GraphError")
@@ -65,13 +51,3 @@ def test_topological_sort_undirected_error_message():
     assert "requires a directed graph" in str(exc.value)
 
 
-@pytest.mark.xfail(strict=True, reason="MultiDiGraph: G[u][v].get('weight') reads the key dict -> default 1")
-def test_multigraph_not_silently_wrong():
-    G = nx.MultiDiGraph()
-    G.add_edge(0, 1, weight=5)
-    G.add_edge(0, 1, weight=7)
-    try:
-        d = lg.dijkstra(G, 0)
-    except GraphError:
-        return  # rejecting multigraphs explicitly is also a fix
-    assert d[1] == 5

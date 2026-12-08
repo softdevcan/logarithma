@@ -149,7 +149,8 @@ def plot_shortest_path(
         >>> from logarithma import dijkstra_with_path
         >>> from logarithma.visualization import plot_shortest_path
         >>> G = nx.karate_club_graph()
-        >>> distance, path = dijkstra_with_path(G, 0, 33)
+        >>> r = dijkstra_with_path(G, 0, 33)
+        >>> distance, path = r['distances'][33], r['paths'][33]
         >>> plot_shortest_path(G, path, title=f"Shortest Path (distance={distance})")
     """
     if not MATPLOTLIB_AVAILABLE:
