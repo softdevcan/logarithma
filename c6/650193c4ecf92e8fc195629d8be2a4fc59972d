@@ -1,0 +1,34 @@
+README.md
+  s_98f72b94977d5e::t_02e24e7c6616b9 20-21,93-94,160,213,374-375,386-387,396
+scripts/dev/bench.py
+  s_98f72b94977d5e::t_02e24e7c6616b9 17,111
+index.html
+  s_98f72b94977d5e::t_02e24e7c6616b9 333,444,512,580-623,884-885,1461-1462,1514,1868,2012-2013
+src/logarithma/visualization/graph_plotter.py
+  s_98f72b94977d5e::t_b9784dead77dfc 346
+  s_98f72b94977d5e::t_104f20f114dd27 356
+examples/visualization/02_algorithm_visualization.py
+  s_98f72b94977d5e::t_02e24e7c6616b9 31-32,85-86,90
+  s_98f72b94977d5e::t_6ce173de8fe52c 44
+tests/unit/test_known_bugs.py
+  s_98f72b94977d5e::t_02e24e7c6616b9 54-79,82-83
+  s_98f72b94977d5e::t_52b02d724c29f1 80-81
+CHANGELOG.md
+  s_98f72b94977d5e::t_02e24e7c6616b9 22-24,27-29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.8",
+  "base_commit_sha": "c6650193c4ecf92e8fc195629d8be2a4fc59972d",
+  "prompts": {},
+  "sessions": {
+    "s_98f72b94977d5e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "611b2e93-2bc5-47d5-96e8-8b9b61d28428",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "softdevcan <akyildirimcan@gmail.com>"
+    }
+  }
+}
