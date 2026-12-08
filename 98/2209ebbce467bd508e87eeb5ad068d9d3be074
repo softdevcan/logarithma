@@ -1,0 +1,63 @@
+.claude/agents/hakem-makale.md
+  s_98f72b94977d5e::t_a0d0a432696993 1-40
+tests/unit/test_oracle.py
+  s_98f72b94977d5e::t_28bc32b8a24bc8 1-34
+.claude/settings.json
+  s_98f72b94977d5e::t_330efc0aee5903 1-40
+.claude/skills/performans-olc/SKILL.md
+  s_98f72b94977d5e::t_c143144c0fa80e 1-33
+scripts/dev/check.py
+  s_98f72b94977d5e::t_d0ab27fc690b4b 1-123
+src/logarithma/algorithms/shortest_path/CLAUDE.md
+  s_98f72b94977d5e::t_bd17b9b23bd2a1 1-38
+scripts/dev/bench.py
+  s_98f72b94977d5e::t_8b22be30247232 66,72-75
+  s_98f72b94977d5e::t_36a399da1b430f 1-65,67-71,76-103
+.claude/agents/hakem-api.md
+  s_98f72b94977d5e::t_08d55be61744dd 1-29
+.claude/skills/algoritma-ekle/SKILL.md
+  s_98f72b94977d5e::t_ab84de8225bd2c 1-42
+src/logarithma/algorithms/CLAUDE.md
+  s_98f72b94977d5e::t_dd063e5ea8897c 1-42
+src/logarithma/visualization/CLAUDE.md
+  s_98f72b94977d5e::t_4b7ddc1e2bfb7d 1-25
+tests/CLAUDE.md
+  s_98f72b94977d5e::t_80299b02140741 1-17
+CLAUDE.md
+  s_98f72b94977d5e::t_9d30d555719365 1-50
+tests/oracle.py
+  s_98f72b94977d5e::t_0a4c267161a198 1-291,300-398,400-415
+  s_98f72b94977d5e::t_e7bf95668797c0 399
+  s_98f72b94977d5e::t_80ecd457936041 292-299
+.claude/skills/oracle/SKILL.md
+  s_98f72b94977d5e::t_4c8310f4d53d0a 1-42
+.claude/skills/surum-cikar/SKILL.md
+  s_98f72b94977d5e::t_1d50556b90e518 1-44
+tests/unit/test_known_bugs.py
+  s_98f72b94977d5e::t_23818df3ae4929 1-77
+.gitignore
+  s_98f72b94977d5e::t_00275123d41cc3 208-210
+.claude/agents/hakem-dogruluk.md
+  s_98f72b94977d5e::t_c731c23aa44cba 1-41
+tests/benchmarks/results/2026-12-08_dijkstra+breaking_barrier_sssp.json
+  s_98f72b94977d5e::t_8b22be30247232 1-50
+.claude/hooks/guard.py
+  s_98f72b94977d5e::t_29eecc3c38c2d3 157
+  s_98f72b94977d5e::t_faee64311bd0ac 1-156,158-176
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.8",
+  "base_commit_sha": "982209ebbce467bd508e87eeb5ad068d9d3be074",
+  "prompts": {},
+  "sessions": {
+    "s_98f72b94977d5e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "611b2e93-2bc5-47d5-96e8-8b9b61d28428",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "softdevcan <akyildirimcan@gmail.com>"
+    }
+  }
+}
