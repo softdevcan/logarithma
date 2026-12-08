@@ -3,9 +3,20 @@
 Crate `logarithma-core`, Python'dan `logarithma._core` olarak yüklenir (maturin, PyO3 0.30,
 `abi3-py312` → platform başına tek wheel). Mimari ve faz planı: `docs/v0.8_rust_backend_plan.md`.
 
+## Modüller
+| Dosya | İçerik | PyO3? |
+|---|---|---|
+| `src/graph.rs` | `CsrGraph` (u32 düğüm kimliği, satır içi sıra = ekleme sırası), `CsrBuilder` | hayır |
+| `src/py.rs` | `CsrGraph` pyclass (`from_networkx`, `G._adj` yürüyüşü), `lg_error`, `ping` | evet |
+
+Python tarafı: `src/logarithma/graph.py` (`lg.Graph` sarmalayıcı). Ağırlık kuralı NetworkX ile aynı:
+`data.get(weight, 1)`, multigraph'ta paralel kenarların minimumu, NaN/sayı-olmayan → `InvalidWeightError`.
+Komşu sırası `G.adj` sırası — eşit uzunluklu yollarda NetworkX'in seçimini tekrar üretmek için şart; bozma.
+
 ## Sınır kuralı
 - Algoritma modülleri PyO3 bilmez: düz Rust, `cargo test` ile test edilir.
 - Python'a dokunan her şey `src/py.rs`'te: dönüşüm, `py.detach(...)` ile GIL bırakma, hata eşleme.
+- İnceleme: `rust/` değişikliğinde `hakem-rust` (+ algoritma ise `hakem-dogruluk`) paralel.
 - Rust tarafında panic Python'a sızmaz: girdi doğrulaması Python kabuğunda (`exceptions.py` validator'ları)
   ya da `py.rs`'te `PyResult` hatası olarak; hata sınıfı `logarithma.algorithms.exceptions`'tan.
 - Public Python API'si `src/logarithma/`'da kalır; `_core` alt çizgili ve iç kullanım içindir.

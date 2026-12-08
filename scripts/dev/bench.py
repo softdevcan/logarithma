@@ -35,6 +35,7 @@ ALGOS = {
     "bellman_ford": lambda g, s: lg.bellman_ford(g, s),
     "bfs": lambda g, s: lg.bfs(g, s),
     "nx.dijkstra": lambda g, s: nx.single_source_dijkstra_path_length(g, s),
+    "graph_conversion": lambda g, s: lg.Graph.from_networkx(g),
 }
 
 

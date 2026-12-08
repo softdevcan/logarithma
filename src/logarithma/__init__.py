@@ -75,8 +75,10 @@ from .algorithms import (
     InvalidModeError,
     NotDAGError,
     UndirectedGraphRequiredError,
+    InvalidWeightError,
 )
 from .algorithms.traversal import bfs, bfs_path, dfs, dfs_path, detect_cycle
+from .graph import Graph
 
 __all__ = [
     # Shortest Path
@@ -120,6 +122,9 @@ __all__ = [
     'InvalidModeError',
     'NotDAGError',
     'UndirectedGraphRequiredError',
+    'InvalidWeightError',
+    # Compiled graph
+    'Graph',
     # Metadata
     '__version__',
     '__author__',

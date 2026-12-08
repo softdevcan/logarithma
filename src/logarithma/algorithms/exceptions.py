@@ -60,6 +60,26 @@ class NegativeWeightError(GraphError, ValueError):
         )
 
 
+class InvalidWeightError(GraphError, ValueError):
+    """Raised when an edge weight is not a usable real number (NaN or non-numeric).
+
+    Attributes:
+        u, v:    Endpoints of the offending edge.
+        weight:  The raw attribute value.
+        reason:  Short description, e.g. ``"NaN"`` or ``"not a real number"``.
+    """
+
+    def __init__(self, u: Any, v: Any, weight: Any, reason: str):
+        self.u = u
+        self.v = v
+        self.weight = weight
+        self.reason = reason
+        super().__init__(
+            f"Invalid edge weight on '{u}' -> '{v}': {weight!r} ({reason}). "
+            f"Edge weights must be real numbers."
+        )
+
+
 class NegativeCycleError(GraphError, ValueError):
     """Raised when a negative-weight cycle reachable from the source is detected.
 

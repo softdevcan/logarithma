@@ -43,7 +43,7 @@ from .traversal import bfs, bfs_path, dfs, dfs_path, detect_cycle
 from .mst import kruskal_mst, prim_mst
 from .network_flow import max_flow
 from .graph_properties import tarjan_scc, topological_sort
-from .exceptions import NotDAGError, UndirectedGraphRequiredError
+from .exceptions import InvalidWeightError, NotDAGError, UndirectedGraphRequiredError
 
 __all__ = [
     # Shortest Path
@@ -87,4 +87,5 @@ __all__ = [
     'InvalidModeError',
     'NotDAGError',
     'UndirectedGraphRequiredError',
+    'InvalidWeightError',
 ]

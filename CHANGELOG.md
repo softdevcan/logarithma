@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- `lg.Graph`: immutable CSR snapshot of any NetworkX graph (incl. multigraphs and views), built
+  in the Rust core. Weight semantics match NetworkX (`data.get(weight, 1)`, minimum over parallel
+  edges); neighbour order follows `G.adj`. Converting 100k nodes / 400k edges takes ~0.11 s.
+- `InvalidWeightError` (`GraphError`, `ValueError`): NaN or non-numeric edge weight.
+
 ## [0.7.0] - 2026-12-08
 
 Infrastructure release: new build system and CI ahead of the Rust core (v0.8.0).
