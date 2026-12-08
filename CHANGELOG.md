@@ -5,9 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.7.0] - 2026-12-08
+
+Infrastructure release: new build system and CI ahead of the Rust core (v0.8.0).
+No algorithm changed behaviour.
+
+### Known issues
+Tracked as strict-xfail repros in `tests/unit/test_known_bugs.py`; fixes land with the
+Rust core in v0.8.0.
+- `breaking_barrier_sssp` returns wrong distances / misses reachable nodes on ~0.1–0.3% of
+  random graphs, and raises `AttributeError` (not a `GraphError`) on undirected input.
+- `dijkstra_with_path(G, s, target=0)` and `bfs_path(G, s, target=0)` ignore a target node equal to `0`.
+- `dijkstra`, `dijkstra_with_path` and `prim_mst` raise `TypeError` on mixed-type node labels
+  with tied distances / weights.
+- Multigraphs: edge weights are read incorrectly (no error).
+- `topological_sort` on an undirected graph raises `UndirectedGraphRequiredError`, whose message
+  says the opposite ("requires an undirected graph"); a directed-graph error class is planned.
 
 ### Changed (breaking)
+- The `fast` extra (`pip install "logarithma[fast]"`) no longer exists (Cython tier removed).
 - Build backend is now maturin with a Rust extension (`logarithma._core`, abi3, Python ≥3.12).
   Prebuilt wheels: Linux x86_64/aarch64 (manylinux + musllinux), Windows x64, macOS x86_64/arm64.
   Algorithms still run in Python; they move to the Rust core from v0.8.0. Installing from source
@@ -16,6 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   NetworkX/NumPy/SciPy support windows.
 
 ### Fixed
+- `utils.generate_tree_graph` crashed on NetworkX ≥ 3.4 (`nx.random_tree` was removed);
+  now uses `nx.random_labeled_tree` when available.
+- Documentation examples (README, index.html) that used wrong result keys or arguments:
+  `max_flow` → `flow_value`, MST → `mst_edges`, `generate_random_graph(edge_probability=...)`,
+  `validate_graph(G, requirements)`; now checked by `tests/unit/test_docs.py`.
 - README Quick Start used `result['path']` / `result['distance']`; the API returns
   `result['paths'][target]` / `result['distances'][target]`.
 

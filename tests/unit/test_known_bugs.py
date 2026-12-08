@@ -37,6 +37,12 @@ def test_dijkstra_with_path_target_zero():
     assert set(lg.dijkstra_with_path(G, 1, target=0)["paths"]) == {0}
 
 
+@pytest.mark.xfail(strict=True, reason="bfs_path: `if target:` treats node 0 as 'no target'")
+def test_bfs_path_target_zero():
+    G = nx.DiGraph([(1, 0), (0, 2)])
+    assert set(lg.bfs_path(G, 1, target=0)["paths"]) == {0}
+
+
 @pytest.mark.xfail(strict=True, reason="heap compares nodes on distance ties -> TypeError")
 def test_dijkstra_mixed_node_types():
     G = nx.Graph()
@@ -50,6 +56,13 @@ def test_breaking_barrier_undirected_raises_graph_error():
     G = nx.Graph([(0, 1)])
     with pytest.raises(GraphError):
         lg.breaking_barrier_sssp(G, 0)
+
+
+@pytest.mark.xfail(strict=True, reason="raises UndirectedGraphRequiredError whose message says the opposite")
+def test_topological_sort_undirected_error_message():
+    with pytest.raises(GraphError) as exc:
+        lg.topological_sort(nx.Graph([(1, 2)]))
+    assert "requires a directed graph" in str(exc.value)
 
 
 @pytest.mark.xfail(strict=True, reason="MultiDiGraph: G[u][v].get('weight') reads the key dict -> default 1")

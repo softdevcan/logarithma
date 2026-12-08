@@ -66,7 +66,9 @@ jobs:
         include:
           - runner: macos-15-intel
             target: x86_64
-          - runner: macos-latest
+          # arm64 wheel cross-compiled on the Intel runner: hosted arm64 macOS runners sat in a
+          # capacity queue until cancelled on 2026-12-08 (dry runs 48073828476, 48095086404)
+          - runner: macos-15-intel
             target: aarch64
     steps:
       - uses: actions/checkout@v6

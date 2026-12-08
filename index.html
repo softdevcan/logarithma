@@ -297,7 +297,7 @@
   <a class="nav-brand" href="#">
     <div class="logo">λ</div>
     Logarithma
-    <span class="nav-badge">v0.6.0</span>
+    <span class="nav-badge">v0.7.0</span>
   </a>
   <div class="nav-links">
     <a href="#installation">Installation</a>
@@ -380,10 +380,10 @@
         Built on NetworkX. Production-ready, fully typed, comprehensively tested.
       </p>
       <div class="hero-badges">
-        <span class="badge badge-blue">v0.6.0</span>
+        <span class="badge badge-blue">v0.7.0</span>
         <span class="badge badge-green">Python 3.12+</span>
         <span class="badge badge-yellow">MIT License</span>
-        <span class="badge badge-blue">447 Tests</span>
+        <span class="badge badge-blue">452 Tests</span>
       </div>
       <div class="hero-actions">
         <a href="#installation" class="btn btn-primary">Get Started</a>
@@ -467,7 +467,7 @@ DG = nx.DiGraph()
 DG.add_edge('S', 'A', capacity=10)
 DG.add_edge('A', 'T', capacity=10)
 flow = lg.max_flow(DG, 'S', 'T')
-print(flow['max_flow_value'])  # 10
+print(flow['flow_value'])  # 10
 
 # Tarjan SCC
 DG2 = nx.DiGraph([('A','B'), ('B','C'), ('C','A')])
@@ -1013,8 +1013,8 @@ G.add_edge('D', 'E', weight=2)
 
 result = lg.kruskal_mst(G)
 print(result['total_weight'])   # minimum total weight
-print(result['edges'])          # list of (u, v, weight) tuples
-print(result['mst_graph'])      # NetworkX Graph of the MST
+print(result['mst_edges'])      # list of (u, v, weight) tuples
+print(result['num_components']) # 1 for a connected graph (else a spanning forest)
 
 # Error on directed graphs
 from logarithma import UndirectedGraphRequiredError
@@ -1033,7 +1033,7 @@ except UndirectedGraphRequiredError as e:
         </div>
         <pre><code class="language-python">result = lg.prim_mst(G, start='A')
 print(result['total_weight'])   # same as Kruskal on same graph
-print(result['edges'])          # list of (u, v, weight) tuples
+print(result['mst_edges'])      # list of (u, v, weight) tuples
 
 # start=None → random start node
 result = lg.prim_mst(G)</code></pre>
@@ -1075,9 +1075,9 @@ G.add_edge('A', 'T', capacity=10)
 G.add_edge('C', 'T', capacity=10)
 
 result = lg.max_flow(G, 'S', 'T')
-print(result['max_flow_value'])    # 20
+print(result['flow_value'])        # 20
 print(result['flow_dict'])         # {u: {v: flow_amount, ...}, ...}
-print(result['method'])            # 'edmonds_karp'
+print(result['residual_graph'])    # residual network after max flow
 
 # Custom capacity attribute name
 G2 = nx.DiGraph()
@@ -1463,7 +1463,7 @@ assert distances == dijkstra_dist</code></pre>
           asymptotically superior, but the recursive BMSSP framework, BlockHeap data structure,
           and constant-degree graph transform carry significant overhead. The practical crossover
           point (where Breaking Barrier becomes faster than Dijkstra) requires very large n.
-          The table was measured in v0.6.0 with the optional Cython extension, which was removed in v0.7.0; the current pure-Python implementation is slower. Re-measured with the Rust core in v0.8.0.
+          The table was measured in v0.6.0 with the optional Cython extension, which was removed in v0.7.0; the current pure-Python implementation is slower. To be re-measured with the Rust core in v0.8.0.
         </div>
       </div>
 
@@ -1532,13 +1532,13 @@ assert distances == dijkstra_dist</code></pre>
 )
 
 # Erdős-Rényi random graph with weights
-G = generate_random_graph(n=100, edge_prob=0.1, weighted=True, seed=42)
+G = generate_random_graph(n=100, edge_probability=0.1, weighted=True, seed=42)
 
 # 5×5 grid graph
 G_grid = generate_grid_graph(rows=5, cols=5)
 
 # Barabási-Albert scale-free graph (social network model)
-G_sf = generate_scale_free_graph(n=200, m=3)
+G_sf = generate_scale_free_graph(n=200)
 
 # Random tree
 G_tree = generate_tree_graph(n=50)</code></pre>
@@ -1550,7 +1550,11 @@ G_tree = generate_tree_graph(n=50)</code></pre>
           <span class="code-lang">python</span>
           <button class="copy-btn" onclick="copyCode(this)">Copy</button>
         </div>
-        <pre><code class="language-python">from logarithma.utils import is_connected, is_dag, has_negative_weights, validate_graph
+        <pre><code class="language-python">import networkx as nx
+from logarithma.utils import (
+    generate_random_graph, is_connected, is_dag, has_negative_weights, is_bipartite,
+    validate_graph,
+)
 
 G = generate_random_graph(50, 0.1)
 
@@ -1559,9 +1563,9 @@ print(is_dag(nx.DiGraph(G)))     # True if directed acyclic
 print(has_negative_weights(G))   # True if any edge weight < 0
 print(is_bipartite(G))           # True if graph is bipartite
 
-# Full validation report
-report = validate_graph(G)
-print(report)</code></pre>
+# Validate against a set of requirements
+report = validate_graph(G, {'connected': True, 'no_negative_weights': True, 'min_nodes': 10})
+print(report['valid'], report['errors'])</code></pre>
       </div>
 
       <h3>Metrics</h3>
@@ -1570,7 +1574,7 @@ print(report)</code></pre>
           <span class="code-lang">python</span>
           <button class="copy-btn" onclick="copyCode(this)">Copy</button>
         </div>
-        <pre><code class="language-python">from logarithma.utils import graph_summary, graph_density, diameter
+        <pre><code class="language-python">from logarithma.utils import generate_random_graph, graph_summary, graph_density, diameter
 
 G = generate_random_graph(100, 0.1, weighted=True)
 
@@ -1732,7 +1736,7 @@ G3 = from_edge_list(edges)</code></pre>
         <div class="callout-body">
           <strong>Breaking the Sorting Barrier SSSP</strong> (Duan et al., 2025 — arXiv:2504.17033v2)
           is the primary research goal of this library. It breaks the classical
-          <code>O(m + n log n)</code> barrier for directed SSSP. Implemented in v0.5.0, Cython-accelerated in v0.6.0.
+          <code>O(m + n log n)</code> barrier for directed SSSP. Implemented in v0.5.0 (the v0.6.0 Cython tier was removed in v0.7.0).
         </div>
       </div>
     </section>
@@ -1748,7 +1752,27 @@ G3 = from_edge_list(edges)</code></pre>
             <div class="timeline-line"></div>
           </div>
           <div class="timeline-content">
-            <div class="timeline-version">v0.6.0 — <span style="color:var(--accent)">Current</span></div>
+            <div class="timeline-version">v0.7.0 — <span style="color:var(--accent)">Current</span></div>
+            <div class="timeline-date">December 2026</div>
+            <ul class="timeline-items">
+              <li><strong>Rust core</strong> scaffold (<code>logarithma._core</code>, PyO3, abi3) built with maturin</li>
+              <li>Prebuilt wheels: Linux x86_64/aarch64, Windows x64, macOS x86_64/arm64</li>
+              <li>Python 3.12+ (NumPy ≥ 1.26, NetworkX ≥ 3.2)</li>
+              <li>Optional Cython tier removed (superseded by the Rust core)</li>
+              <li>Differential testing against NetworkX (18 checks across 8 graph families); test CI on Linux and Windows</li>
+              <li>README Quick Start fixed; known issues listed in the CHANGELOG</li>
+              <li>452 unit tests</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="timeline-item">
+          <div class="timeline-dot-col">
+            <div class="timeline-dot done"></div>
+            <div class="timeline-line"></div>
+          </div>
+          <div class="timeline-content">
+            <div class="timeline-version">v0.6.0</div>
             <div class="timeline-date">April 2026</div>
             <ul class="timeline-items">
               <li><strong>Cython acceleration</strong> for <code>breaking_barrier_sssp</code></li>
@@ -1896,15 +1920,46 @@ G3 = from_edge_list(edges)</code></pre>
 
         <div class="timeline-item">
           <div class="timeline-dot-col">
+            <div class="timeline-dot done"></div>
+            <div class="timeline-line"></div>
+          </div>
+          <div class="timeline-content">
+            <div class="timeline-version">v0.7.0 — <span style="color:var(--accent2)">Released</span></div>
+            <div class="timeline-date">December 2026</div>
+            <ul class="timeline-items">
+              <li>maturin build, Rust core scaffold, multi-platform wheels ✓</li>
+              <li>Test CI and differential tests against NetworkX ✓</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="timeline-item">
+          <div class="timeline-dot-col">
+            <div class="timeline-dot future"></div>
+            <div class="timeline-line"></div>
+          </div>
+          <div class="timeline-content">
+            <div class="timeline-version">v0.8.0</div>
+            <div class="timeline-date">Planned</div>
+            <ul class="timeline-items">
+              <li><code>lg.Graph</code> (CSR) and the Dijkstra family in Rust</li>
+              <li>NetworkX backend: <code>nx.shortest_path_length(G, s, backend="logarithma")</code></li>
+              <li>Results identical to NetworkX; known issues fixed</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="timeline-item">
+          <div class="timeline-dot-col">
             <div class="timeline-dot future"></div>
           </div>
           <div class="timeline-content">
             <div class="timeline-version">v1.0.0</div>
-            <div class="timeline-date">Planned — September 2026</div>
+            <div class="timeline-date">Planned</div>
             <ul class="timeline-items">
-              <li>Parallelization (multi-threading / NumPy vectorization)</li>
-              <li>Domain modules: logistics, finance, social networks</li>
-              <li>Production-ready stable release</li>
+              <li>Remaining algorithms on the Rust core</li>
+              <li>Path-finding features beyond NetworkX (repeated route queries)</li>
+              <li>Stable API</li>
             </ul>
           </div>
         </div>
