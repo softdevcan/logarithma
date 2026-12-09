@@ -4,7 +4,7 @@ NetworkX üzerine kurulu Python graf algoritmaları kütüphanesi (PyPI `logarit
 Ana hedef: Duan et al. (2025, arXiv:2504.17033) "Breaking the Sorting Barrier" SSSP'sinin Python
 implementasyonu; yanında klasik shortest-path, traversal, MST, max-flow, SCC/topo ve görselleştirme.
 
-**Durum (2026-12-08): v0.8.0** — NetworkX backend + Dijkstra ailesi Rust çekirdeğinde (NetworkX ile birebir aynı sonuç); diğer algoritmalar hâlâ Python. Klasik algoritmalar NetworkX oracle'ıyla tutarlı.
+**Durum (2026-12-09): v0.9.0** — NetworkX backend Rust çekirdeğinde: Dijkstra, ağırlıksız ve Bellman-Ford aileleri, johnson, betweenness/closeness (NetworkX 3.4–3.7 ile birebir, dict sırası dahil); `lg.*` algoritmaları hâlâ Python. Klasik algoritmalar NetworkX oracle'ıyla tutarlı; izlenen bilinen hata yok.
 `breaking_barrier_sssp` **makaleye sadık (Alg. 1–3 + Castro), oracle'da doğru; D Lemma 3.3 değil → makale süre sınırı yok** — ayrıntı
 `src/logarithma/algorithms/shortest_path/CLAUDE.md`. Bilinen hatalar `tests/unit/test_known_bugs.py`'de
 strict-xfail olarak izlenir; liste oradadır.
@@ -65,6 +65,8 @@ Kullanıcı hangi dilde yazarsa o dilde yanıt ver.
 | 4–5 | v0.5–0.6 | ⚠️ Breaking barrier (v0.9'da doğru; yavaş, makaleden sapmalar), Cython, Floyd-Warshall, Johnson |
 | 6 | v0.7 | ✅ Hijyen + CI + maturin/Rust iskeleti (Cython kalkar) |
 | 7 | v0.8 | ✅ `lg.Graph` (CSR), Dijkstra ailesi Rust'ta, NetworkX backend, konumlandırma |
-| 8 | v1.0 | 📋 Kalan algoritmalar Rust'ta, API dondurma — tarih yeniden planlanacak |
+| 8 | v0.9 | ✅ Backend: ağırlıksız + Bellman-Ford aileleri, johnson, centrality; bilinen hatalar kapandı; breaking barrier makaleye sadık |
+| 9 | v0.10 | 📋 Floyd-Warshall, A* backend'de; `lg.*` Rust çekirdeğinde; Lemma 3.3 (ertelendi) |
+| 10 | v1.0 | 📋 Kalan algoritmalar Rust'ta, API dondurma — tarih yeniden planlanacak |
 
 Faz planı ve açık kararlar: `docs/v0.8_rust_backend_plan.md` (yerel).

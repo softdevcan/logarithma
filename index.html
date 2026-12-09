@@ -297,7 +297,7 @@
   <a class="nav-brand" href="#">
     <div class="logo">λ</div>
     Logarithma
-    <span class="nav-badge">v0.8.0</span>
+    <span class="nav-badge">v0.9.0</span>
   </a>
   <div class="nav-links">
     <a href="#installation">Installation</a>
@@ -383,10 +383,10 @@
         same distances, same paths, same floats, same exceptions.
       </p>
       <div class="hero-badges">
-        <span class="badge badge-blue">v0.8.0</span>
+        <span class="badge badge-blue">v0.9.0</span>
         <span class="badge badge-green">Python 3.12+</span>
         <span class="badge badge-yellow">MIT License</span>
-        <span class="badge badge-blue">586 Tests</span>
+        <span class="badge badge-blue">1076 Tests</span>
       </div>
       <div class="hero-actions">
         <a href="#installation" class="btn btn-primary">Get Started</a>
@@ -1473,8 +1473,9 @@ assert distances == dijkstra_dist</code></pre>
       <h3>Compiled core</h3>
       <p>
         The optional Cython extensions of v0.6.0 were removed in v0.7.0. logarithma now ships
-        prebuilt wheels with a Rust core. In v0.8.0 the Dijkstra family moved to it;
-        <code>breaking_barrier_sssp</code> is still pure Python.
+        prebuilt wheels with a Rust core. In v0.8.0 the Dijkstra family moved to it; v0.9.0 added
+        the unweighted and Bellman-Ford families, Johnson and betweenness / closeness centrality
+        on the NetworkX backend. <code>breaking_barrier_sssp</code> is still pure Python.
       </p>
 
       <h3>Performance — Breaking Barrier vs Dijkstra</h3>
@@ -1799,7 +1800,25 @@ G3 = from_edge_list(edges)</code></pre>
             <div class="timeline-line"></div>
           </div>
           <div class="timeline-content">
-            <div class="timeline-version">v0.8.0 — <span style="color:var(--accent)">Current</span></div>
+            <div class="timeline-version">v0.9.0 — <span style="color:var(--accent)">Current</span></div>
+            <div class="timeline-date">December 2026</div>
+            <ul class="timeline-items">
+              <li><strong>NetworkX backend</strong> widens to the unweighted and Bellman-Ford families, Johnson, <code>betweenness_centrality</code> and <code>closeness_centrality</code>; results identical to NetworkX 3.4–3.7, dict order included</li>
+              <li>Betweenness centrality 106× faster than NetworkX (4,000 nodes, first call, 20 cores)</li>
+              <li>Fixed: a <code>weight=None</code> call could reuse a cached weighted conversion (since 0.8.0); every tracked known bug</li>
+              <li><code>breaking_barrier_sssp</code> follows the paper's Algorithms 1–3 and returns Dijkstra's distances in the oracle sweep</li>
+              <li>1076 unit tests</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="timeline-item">
+          <div class="timeline-dot-col">
+            <div class="timeline-dot done"></div>
+            <div class="timeline-line"></div>
+          </div>
+          <div class="timeline-content">
+            <div class="timeline-version">v0.8.0</div>
             <div class="timeline-date">December 2026</div>
             <ul class="timeline-items">
               <li><strong>NetworkX backend</strong>: <code>NETWORKX_BACKEND_PRIORITY=logarithma</code> runs the Dijkstra family on the Rust core, same results as NetworkX</li>
@@ -2010,6 +2029,35 @@ G3 = from_edge_list(edges)</code></pre>
               <li><code>lg.Graph</code> (CSR) and the Dijkstra family in Rust</li>
               <li>NetworkX backend: <code>nx.dijkstra_path_length(G, s, t, backend="logarithma")</code></li>
               <li>Results identical to NetworkX; the Dijkstra family's known issues fixed</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="timeline-item">
+          <div class="timeline-dot-col">
+            <div class="timeline-dot done"></div>
+            <div class="timeline-line"></div>
+          </div>
+          <div class="timeline-content">
+            <div class="timeline-version">v0.9.0 — <span style="color:var(--accent2)">Released</span></div>
+            <div class="timeline-date">December 2026</div>
+            <ul class="timeline-items">
+              <li>NetworkX backend: unweighted and Bellman-Ford families, Johnson, betweenness / closeness centrality</li>
+              <li>No tracked known bugs; <code>breaking_barrier_sssp</code> follows the paper (Algorithms 1–3)</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="timeline-item">
+          <div class="timeline-dot-col">
+            <div class="timeline-dot future"></div>
+            <div class="timeline-line"></div>
+          </div>
+          <div class="timeline-content">
+            <div class="timeline-version">v0.10.0</div>
+            <div class="timeline-date">Planned</div>
+            <ul class="timeline-items">
+              <li>Floyd-Warshall and A* on the backend; <code>lg.*</code> functions on the Rust core</li>
             </ul>
           </div>
         </div>

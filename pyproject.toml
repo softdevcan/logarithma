@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "logarithma"
-version = "0.8.0"
+version = "0.9.0"
 description = "Faster shortest paths for NetworkX, with identical results. A Rust-core NetworkX backend for the Dijkstra family."
 readme = "README.md"
 license = {file = "LICENSE"}
@@ -13,7 +13,7 @@ authors = [
 ]
 keywords = ["networkx", "networkx-backend", "dijkstra", "shortest-path", "graph", "rust", "algorithms"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",

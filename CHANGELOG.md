@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-09
+
 ### Added
 - NetworkX backend: the unweighted shortest-path family — `single_source_shortest_path[_length]`,
   `single_target_shortest_path[_length]`, `all_pairs_shortest_path[_length]`,
