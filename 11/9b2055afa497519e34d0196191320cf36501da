@@ -1,0 +1,41 @@
+CHANGELOG.md
+  s_09b81f2c9048f1::t_c1bb8bae421f1e 37-39,63-66,85,95,98-99
+index.html
+  s_09b81f2c9048f1::t_c1bb8bae421f1e 382,629-630,1434-1435,1481-1482,1489-1490,1495-1498,1505-1507,1772,1781-1783,1866
+  s_09b81f2c9048f1::t_779286150cf06a 1508-1509
+src/logarithma/algorithms/shortest_path/breaking_barrier.py
+  s_09b81f2c9048f1::t_c1bb8bae421f1e 38-41
+llms.txt
+  s_09b81f2c9048f1::t_c1bb8bae421f1e 14,28
+CLAUDE.md
+  s_09b81f2c9048f1::t_e6a0cfb9159c92 8,58
+tests/benchmarks/results/2026-12-09_v0.9_centrality_small_graphs.json
+  s_09b81f2c9048f1::t_5ffd8caade8a8c 1-215
+tests/benchmarks/results/2026-12-09_v0.9_small_graph_threshold.json
+  s_09b81f2c9048f1::t_8d57a722ddb2ef 1-123
+README.md
+  s_09b81f2c9048f1::t_779286150cf06a 251-252
+  s_09b81f2c9048f1::t_c1bb8bae421f1e 123-128,231,250
+tests/unit/test_breaking_barrier.py
+  s_09b81f2c9048f1::t_f18de9a2e8b233 308-335
+src/logarithma/nx_backend.py
+  s_09b81f2c9048f1::t_a5d4bc8c603823 31-34,115-118,128-131,133-135,263-264
+tests/unit/test_nx_backend.py
+  s_09b81f2c9048f1::t_efc47a412e3c97 317,629-638
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.8",
+  "base_commit_sha": "119b2055afa497519e34d0196191320cf36501da",
+  "prompts": {},
+  "sessions": {
+    "s_09b81f2c9048f1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "190564be-cba3-456f-827e-1f25fc10c784",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "softdevcan <akyildirimcan@gmail.com>"
+    }
+  }
+}
