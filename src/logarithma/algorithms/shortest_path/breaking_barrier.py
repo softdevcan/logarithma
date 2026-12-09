@@ -323,7 +323,7 @@ def breaking_barrier_sssp(
         >>> G.add_edge('B', 'C', weight=2)
         >>>
         >>> breaking_barrier_sssp(G, 's')
-        {'s': 0, 'A': 2, 'B': 5, 'C': 3}
+        {'s': 0.0, 'A': 2.0, 'B': 5.0, 'C': 3.0}
     """
     validate_graph(graph, "breaking_barrier_sssp")
     validate_directed(graph, "breaking_barrier_sssp")

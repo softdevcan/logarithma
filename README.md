@@ -114,8 +114,10 @@ only through the priority setting, not with `backend="logarithma"`.
 The first call on a graph converts all of it; later calls reuse the conversion. So with the
 priority setting, `bidirectional_shortest_path`, `single_source_shortest_path_length` and
 `single_target_shortest_path_length` stay in NetworkX until the graph has been converted —
-by any other backend call on it, or by passing an `lg.Graph` — because NetworkX answers them
-faster than a conversion costs. For the same reason a query that touches little of a large
+by any other backend call on it, or by passing an `lg.Graph` — because a conversion costs more
+than NetworkX's answer (first call: about 1.0–1.1× NetworkX's time for
+`single_source_shortest_path_length`, 2× for `single_target_shortest_path_length`, 146–402× for
+`bidirectional_shortest_path`; `tests/benchmarks/results/2026-12-08_v0.9_unweighted.json`). For the same reason a query that touches little of a large
 graph (a small `cutoff`, a nearby target) is faster in NetworkX on a graph not yet converted.
 
 - Run by NetworkX itself, transparently: negative weights in the Dijkstra family and weighted
@@ -182,7 +184,7 @@ DG.add_edge('A', 'B', weight=4)
 DG.add_edge('B', 'C', weight=-3)
 
 result = bellman_ford(DG, 'A')
-# distances: {'A': 0, 'B': 4, 'C': 1}
+# distances: {'A': 0.0, 'B': 4.0, 'C': 1.0}
 
 try:
     bellman_ford(graph_with_cycle, 'A')
@@ -245,17 +247,18 @@ G.add_edge('A', 'C', weight=1)
 G.add_edge('B', 'C', weight=2)
 
 distances = lg.breaking_barrier_sssp(G, 's')
-# {'s': 0, 'A': 2, 'B': 5, 'C': 3}
+# {'s': 0.0, 'A': 2.0, 'B': 5.0, 'C': 3.0}   (lg.* functions return floats)
 ```
 
 **Performance** (random directed graphs with 4 edges per node, `tests/benchmarks/results/2026-12-09_v0.9_breaking_barrier_faithful.json`):
-66–71× slower than NetworkX's Dijkstra from n = 1,000 to 8,000 (time ≈ n^1.10). Edge relaxations
-per node of the transformed graph stay between 8.0 and 9.0 from 4,000 to 512,000 nodes (k = 2,
-l = 3 throughout), and the paper's invariants (disjoint U_i, |P| ≤ |W|/k, Lemma 3.9's
-|U| ≤ 4k·2^{lt}) hold in every run (`2026-12-09_v0.9_breaking_barrier_ops_faithful.json`,
-`scripts/dev/bb_ops.py`). The relaxation count shows no superlinear term; that is not the paper's
-bound, and the heap's operations are O(log n) each. Independent implementations also measure the algorithm slower than Dijkstra in practice
-(Castro et al., arXiv:2511.03007).
+66–71× slower than NetworkX's Dijkstra from n = 1,000 to 8,000 (time ≈ n^1.10). With the paper's
+parameters, from n = 500 to 64,000 (n' = 4,000 to 512,000 nodes after the constant-degree
+transform), edge relaxations per transformed node stay between 8.0 and 9.0, but k = 2 and l = 3
+throughout, so this cannot show a log factor; with (k, t) forced to (4, 3) they rise from 10.6 to
+15.5 as l goes from 4 to 6 (`2026-12-09_v0.9_breaking_barrier_ops_faithful_kt43.json`). The paper's invariants (disjoint U_i, |P| ≤ |W|/k,
+Lemma 3.9's |U| ≤ 4k·2^{lt}) hold in every run (`2026-12-09_v0.9_breaking_barrier_ops_faithful.json`, `scripts/dev/bb_ops.py`). None of this
+is the paper's bound; the heap's operations are O(log n) each. Independent implementations also
+measure the algorithm slower than Dijkstra in practice (Castro et al., arXiv:2511.03007).
 
 ### Graph Traversal
 
@@ -292,7 +295,7 @@ from logarithma.utils import (
 
 G = generate_random_graph(n=100, edge_probability=0.1, weighted=True, seed=42)
 print(graph_summary(G))
-# {'nodes': 100, 'edges': 491, 'density': 0.099, 'avg_degree': 9.82, ...}
+# {'nodes': 100, 'edges': 474, 'density': 0.0957..., 'average_degree': 9.48, ...}
 ```
 
 ### MST (Minimum Spanning Tree)

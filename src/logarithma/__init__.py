@@ -2,9 +2,11 @@
 LOGARITHMA - Graph Algorithms Library
 =====================================
 
-High-performance graph algorithms library.
-Primary goal: implement the Breaking the Sorting Barrier SSSP algorithm
-(Duan et al., 2025 — arXiv:2504.17033v2).
+Faster shortest paths and centrality for NetworkX, with identical results: a
+Rust-core NetworkX backend (``backend="logarithma"`` or
+``NETWORKX_BACKEND_PRIORITY=logarithma``). Also its own implementations of classic
+graph algorithms, visualization helpers, and an experimental implementation of
+Duan et al.'s (2025, arXiv:2504.17033v2) Breaking the Sorting Barrier SSSP.
 
 Quick Start:
     >>> import logarithma as lg
@@ -32,7 +34,7 @@ Quick Start:
     >>> result = lg.bidirectional_dijkstra(G, 'A', 'C')
 """
 
-__version__ = "0.8.0"
+__version__ = "0.9.0"
 __author__ = "Can AKYILDIRIM"
 
 from .algorithms import (
