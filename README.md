@@ -111,23 +111,43 @@ Supported (NetworkX ≥ 3.4; tested on 3.4, 3.5, 3.6 and 3.7):
 Generic entry points such as `nx.shortest_path` / `nx.shortest_path_length` reach the backend
 only through the priority setting, not with `backend="logarithma"`.
 
-The first call on a graph converts all of it; later calls reuse the conversion. So with the
-priority setting, `bidirectional_shortest_path`, `single_source_shortest_path_length` and
-`single_target_shortest_path_length` stay in NetworkX until the graph has been converted —
-by any other backend call on it, or by passing an `lg.Graph` — because a conversion costs more
-than NetworkX's answer (first call: about 1.0–1.1× NetworkX's time for
-`single_source_shortest_path_length`, 2× for `single_target_shortest_path_length`, 146–402× for
-`bidirectional_shortest_path`; `tests/benchmarks/results/2026-12-08_v0.9_unweighted.json`). For the same reason a query that touches little of a large
-graph (a small `cutoff`, a nearby target) is faster in NetworkX on a graph not yet converted.
+The first call on a graph converts all of it; later calls reuse the conversion. On random
+directed graphs of 1,000–100,000 nodes (4 edges per node), the first call, conversion included,
+took this share of NetworkX's time (median over 5 random sources or source–target pairs;
+`tests/benchmarks/results/2026-12-09_v0.9.1_first_call_after.json`, reproduce with
+`python scripts/dev/first_call.py`):
+
+| Functions | First call | Later calls |
+|---|---|---|
+| Dijkstra single-, multi-source and all-pairs | 0.06–0.41× | 0.08–0.27× |
+| Bellman-Ford family, `johnson`, negative cycles | 0.11–0.25× | 0.02–0.20× |
+| `dijkstra_path[_length]` | 0.41–1.15× | 0.05–0.12× |
+| `single_source_shortest_path`, `predecessor`, `all_pairs_shortest_path[_length]` | 0.16–1.14× | 0.11–0.48× |
+
+For five functions a conversion costs as much as NetworkX's whole answer or more:
+`bidirectional_dijkstra` (converting first took 2.9×, 15× and 148× NetworkX's time at 1k, 10k
+and 100k nodes), `bidirectional_shortest_path`, `single_source_shortest_path_length` and
+`single_target_shortest_path[_length]`. With the priority setting, on a graph not yet converted,
+these run in NetworkX until about one conversion's worth of time has passed since their first
+call on that graph, then the graph is converted: a first call took 0.95–1.14× NetworkX's time
+(`bidirectional_shortest_path`, which NetworkX answers in 15–330 µs: 1.4–2.3×), and loops of
+2 to 1,000 queries (up to 100 at 100k nodes) took at most 2.9× the better of "always NetworkX"
+and "convert first" (`2026-12-09_v0.9.1_query_loop.json`). An explicit `backend="logarithma"`
+always converts, and so does a call to any other backend function; an `lg.Graph` needs none.
+
+A query that touches little of a large graph — a source with no or few out-edges, a small
+`cutoff`, a nearby target — is answered by NetworkX in microseconds, while the backend's first
+call still converts the whole graph: up to about 1,400× NetworkX's time on such a query at
+10k nodes (the max columns of `2026-12-09_v0.9.1_first_call_after.json`).
 
 - Run by NetworkX itself, transparently: negative weights in the Dijkstra family and weighted
   centrality, graphs mixing int and float weights (a missing weight counts as the int `1`),
   weights of other numeric types (Fraction, Decimal, numpy scalars), and small graphs: under 64
-  nodes (96 for the unweighted functions, 16 for centrality). Above these sizes the backend's first
-  call, conversion included, measured faster than NetworkX
-  (`tests/benchmarks/results/2026-12-09_v0.9_small_graph_threshold.json`,
-  `2026-12-09_v0.9_centrality_small_graphs.json`; the Bellman-Ford family shares the 64-node
-  threshold without its own measurement). Weight *functions* are
+  nodes (96 for the unweighted functions, 16 for centrality), where the backend's first call
+  measured slower: Dijkstra from 48 nodes, `single_source_shortest_path` from 96 and centrality
+  from 16 measured faster (`tests/benchmarks/results/2026-12-09_v0.9_small_graph_threshold.json`,
+  `2026-12-09_v0.9_centrality_small_graphs.json`); the Bellman-Ford family shares the 64-node
+  threshold, measured only from 1,000 nodes (table above). Weight *functions* are
   run by NetworkX when you use the priority setting; with an explicit `backend="logarithma"`
   NetworkX raises `NotImplementedError`, as for any backend.
 - NetworkX caches the converted graph in `G.__networkx_cache__`, so repeated calls skip the

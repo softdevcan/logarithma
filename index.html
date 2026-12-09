@@ -628,9 +628,13 @@ lg.dijkstra_batch(g, ['s', 'a'])         # many sources in parallel</code></pre>
         reach the backend only through the priority setting. Run by NetworkX itself: negative
         weights in the Dijkstra family and weighted centrality, mixed int/float or non-native
         numeric weights, small graphs (under 64 nodes; 96 for unweighted functions, 16 for
-        centrality — above these the first call measured faster than NetworkX, except the
-        Bellman-Ford family, which shares the 64-node threshold without its own measurement),
-        weight functions.
+        centrality), weight functions. With the priority setting,
+        <code>bidirectional_dijkstra</code>, <code>bidirectional_shortest_path</code>,
+        <code>single_source_shortest_path_length</code> and
+        <code>single_target_shortest_path[_length]</code> stay in NetworkX on a graph not yet
+        converted until about one conversion's time has passed, then convert; the first call of
+        every other function converts the whole graph, so a query that reaches few nodes can be
+        slower than NetworkX on a fresh graph (<code>2026-12-09_v0.9.1_first_call_after.json</code>).
         Change graphs through their methods (<code>G.add_edge</code>) or call
         <code>G.__networkx_cache__.clear()</code> after in-place edits.
       </p>

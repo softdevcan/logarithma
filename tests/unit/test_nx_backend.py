@@ -313,14 +313,82 @@ def test_unweighted_reuses_a_weighted_conversion():
         nx.config.backend_priority.algos = old
 
 
-def test_cheap_functions_wait_for_a_converted_graph():
+class _Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    c = _Clock()
+    monkeypatch.setattr(nx_backend.time, "perf_counter", c)
+    return c
+
+
+def test_deferred_set():
+    assert nx_backend.CHEAP <= nx_backend.DEFERRED
+    assert {"bidirectional_dijkstra", "single_target_shortest_path"} <= nx_backend.DEFERRED
+    # measured faster than NetworkX even with the conversion: not deferred
+    for name in ("dijkstra_path", "dijkstra_path_length", "bellman_ford_path", "predecessor",
+                 "single_source_shortest_path", "single_source_dijkstra"):
+        assert name not in nx_backend.DEFERRED, name
+
+
+def test_deferred_functions_convert_after_about_one_conversion(clock):
     G = nx.path_graph(nx_backend.SMALL_UNWEIGHTED_GRAPH, create_using=nx.DiGraph)
-    assert nx_backend.should_run("bidirectional_shortest_path", (G, 0, 5), {}) is not True
-    assert nx_backend.should_run("single_source_shortest_path", (G, 0), {}) is True
-    assert nx_backend.should_run("predecessor", (G, 0), {}) is True  # measured faster even with conversion
+    budget = nx_backend._conversion_estimate(G)
+    assert budget > 0
+    for name in ("bidirectional_shortest_path", "bidirectional_dijkstra"):
+        assert nx_backend.should_run(name, (G, 0, 5), {}) is not True, name  # starts the clock
+    clock.now += budget / 2
+    assert nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {}) is not True
+    clock.now += budget
+    assert nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {}) is True
+    assert nx_backend.should_run("single_target_shortest_path", (G, 5), {}) is True
+
+
+def test_changing_the_graph_restarts_the_clock(clock):
+    G = nx.path_graph(nx_backend.SMALL_UNWEIGHTED_GRAPH, create_using=nx.DiGraph)
+    nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {})
+    clock.now += 10 * nx_backend._conversion_estimate(G)
+    G.add_edge(0, 7)  # NetworkX clears G.__networkx_cache__
+    assert nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {}) is not True
+
+
+def test_deferral_without_a_cache_stays_in_networkx(clock, monkeypatch):
+    G = nx.path_graph(nx_backend.SMALL_UNWEIGHTED_GRAPH, create_using=nx.DiGraph)
+    monkeypatch.setattr(nx.config, "cache_converted_graphs", False)
+    nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {})
+    clock.now += 10 * nx_backend._conversion_estimate(G)
+    assert nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {}) is not True
+
+
+def test_converted_or_compiled_graphs_are_not_deferred():
+    G = nx.path_graph(nx_backend.SMALL_UNWEIGHTED_GRAPH, create_using=nx.DiGraph)
+    assert nx_backend.should_run("bidirectional_shortest_path", (lg.Graph(G), 0, 5), {}) is True
     nx.single_source_shortest_path(G, 0, backend="logarithma")  # fills the cache
     assert nx_backend.should_run("bidirectional_shortest_path", (G, 0, 5), {}) is True
-    assert nx_backend.should_run("bidirectional_shortest_path", (lg.Graph(G), 0, 5), {}) is True
+    assert nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {}) is True
+
+
+def test_deferred_call_matches_networkx_in_both_phases(clock):
+    G = nx.gnm_random_graph(200, 800, seed=5, directed=True)
+    for u, v in G.edges():
+        G[u][v]["weight"] = (u * 7 + v) % 5 + 1
+    old = list(nx.config.backend_priority.algos)
+    try:
+        nx.config.backend_priority.algos = ["logarithma"]
+        ref = repr(nx.bidirectional_dijkstra(G, 0, 9, backend="networkx"))
+        assert repr(nx.bidirectional_dijkstra(G, 0, 9)) == ref  # in NetworkX
+        assert not nx_backend._converted(G)
+        clock.now += 10 * nx_backend._conversion_estimate(G)
+        assert repr(nx.bidirectional_dijkstra(G, 0, 9)) == ref  # converted
+        assert nx_backend._converted(G)
+    finally:
+        nx.config.backend_priority.algos = old
 
 
 def test_unweighted_on_lg_graph_ignores_its_weight():

@@ -31,8 +31,12 @@ distance is the int 0.
 Graphs with fewer than ``SMALL_GRAPH`` nodes (``SMALL_UNWEIGHTED_GRAPH`` for the
 unweighted family, ``SMALL_CENTRALITY_GRAPH`` for centrality) are left to NetworkX
 (the thresholds and their measurements are documented where they are defined), and
-so are the ``CHEAP`` functions until the graph is converted (``should_run``).  A first call converts the whole graph, so a query that touches
-little of it (small ``cutoff``, nearby target) is faster in NetworkX on a fresh graph.
+so are the ``DEFERRED`` functions on an unconverted graph until about one conversion's
+time has passed since their first call on it (``should_run``, ``_defer``).  These
+policies apply when NetworkX dispatches by ``nx.config.backend_priority``; an explicit
+``backend="logarithma"`` always converts.  A first call converts the whole graph, so a
+query that touches little of it (an isolated source, small ``cutoff``, nearby target)
+is faster in NetworkX on a fresh graph.
 
 Result keys and path nodes are the graph's own node objects.  NetworkX echoes the
 object the caller passed for the source (and sometimes the target), so a source
@@ -50,7 +54,9 @@ from __future__ import annotations
 
 import inspect
 import os
+import time
 import weakref
+from itertools import islice
 from typing import Any, Dict, Iterator, Tuple
 
 import networkx as nx
@@ -123,6 +129,22 @@ SMALL_CENTRALITY_GRAPH = 16
 #: 1.07x, 2.0x and ~400x slower than NetworkX; predecessor is 3x faster, so not here).
 CHEAP = frozenset({"bidirectional_shortest_path", "single_source_shortest_path_length",
                    "single_target_shortest_path_length"})
+#: Functions whose first call on a fresh graph (conversion included) measured about as
+#: slow as NetworkX's or slower: CHEAP, plus bidirectional_dijkstra (median 2.9x, 15x and
+#: 148x at 1k, 10k and 100k nodes) and single_target_shortest_path (1.7x, 1.9x, 0.8x).
+#: On an unconverted graph they run in NetworkX until about one conversion's time has
+#: passed since the first such call on this version of the graph, then convert: loops of
+#: 2-1000 queries measured at most 2.9x the better of "always NetworkX" and "convert
+#: first" (ski rental).  Measured: tests/benchmarks/results/2026-12-09_v0.9.1_first_call_after.json
+#: (raw = conversion included) and 2026-12-09_v0.9.1_query_loop.json.
+DEFERRED = CHEAP | {"bidirectional_dijkstra", "single_target_shortest_path"}
+#: Estimated conversion seconds per node and per arc, the reverse CSR included.  For the
+#: deferred functions, first call minus a later call measured 0.06-0.45 us per
+#: (nodes + arcs) (first_call_after.json, raw and cached columns).
+CONVERT_SECONDS_PER_ITEM = 0.2e-6
+#: ``G.__networkx_cache__`` key of the deferral clock; NetworkX clears the cache, and so
+#: the clock, whenever G changes through its methods.
+_DEFER_KEY = "logarithma.deferred"
 #: Sources per parallel chunk in all_pairs_dijkstra_path_length.
 ALL_PAIRS_CHUNK = 64
 #: Smallest graph the weighted shortest-path functions run on. Dijkstra's first
@@ -264,9 +286,29 @@ def should_run(name: str, args: tuple, kwargs: dict) -> Any:
                  else SMALL_UNWEIGHTED_GRAPH if name in UNWEIGHTED else SMALL_GRAPH)
         if len(G) < small:
             return f"graph has fewer than {small} nodes: NetworkX is faster without conversion"
-        if name in CHEAP and not _converted(G):
-            return f"NetworkX's {name} is faster than converting the graph"
+        if name in DEFERRED and not _converted(G) and _defer(G):
+            return f"NetworkX's {name} is faster than converting the graph (so far)"
     return True
+
+
+def _defer(G: nx.Graph) -> bool:
+    """Whether a deferred function should still run in NetworkX on this unconverted G."""
+    cache = getattr(G, "__networkx_cache__", None)
+    if cache is None or not getattr(nx.config, "cache_converted_graphs", True):
+        return True  # a conversion would not be kept: every call would pay it again
+    now = time.perf_counter()
+    started = cache.get(_DEFER_KEY)
+    if started is None:
+        cache[_DEFER_KEY] = (now, _conversion_estimate(G))
+        return True
+    return now - started[0] < started[1]
+
+
+def _conversion_estimate(G: nx.Graph) -> float:
+    """Seconds a conversion of G is expected to take (degree sampled: O(1))."""
+    sample = [len(nbrs) for nbrs in islice(G._adj.values(), 32)]
+    degree = sum(sample) / len(sample) if sample else 0.0
+    return CONVERT_SECONDS_PER_ITEM * len(G) * (1.0 + degree)
 
 
 def _converted(G: nx.Graph) -> bool:
