@@ -1,0 +1,36 @@
+src/_logarithma_nx/__init__.py
+  s_09b81f2c9048f1::t_580fe1ce4701d0 46-48,58
+tests/unit/test_nx_backend.py
+  s_09b81f2c9048f1::t_52d0824897a522 576-601
+  s_09b81f2c9048f1::t_84f8d43563fb39 539-575
+rust/src/bf.rs
+  s_09b81f2c9048f1::t_88c22b1b3afa28 230-234
+  s_09b81f2c9048f1::t_77ac6d063a1b18 151-154,156-157,162-164,216-219,227
+tests/benchmarks/results/2026-12-09_v0.9_centrality_1thread.json
+  s_09b81f2c9048f1::t_580fe1ce4701d0 23,32,45,54,67,76,89,98
+src/logarithma/nx_backend.py
+  s_09b81f2c9048f1::t_22bbb5ecf2e75a 855-886,897-900
+  s_09b81f2c9048f1::t_580fe1ce4701d0 2-4,17-18,31-32,748-764,793
+  s_09b81f2c9048f1::t_f5fa0703dfa1ff 114-115
+  s_09b81f2c9048f1::t_77ac6d063a1b18 604,686-689
+.github/workflows/tests.yml
+  s_09b81f2c9048f1::t_3fa569060e59eb 39,42-48
+rust/src/py.rs
+  s_09b81f2c9048f1::t_77ac6d063a1b18 979
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.8",
+  "base_commit_sha": "1df861b2c42c3b3945e4bbaf3369d8f6155d6722",
+  "prompts": {},
+  "sessions": {
+    "s_09b81f2c9048f1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "190564be-cba3-456f-827e-1f25fc10c784",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "softdevcan <akyildirimcan@gmail.com>"
+    }
+  }
+}
