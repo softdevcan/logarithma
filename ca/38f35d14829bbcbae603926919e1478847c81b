@@ -1,0 +1,30 @@
+CHANGELOG.md
+  s_09b81f2c9048f1::t_bbd219817d43eb 10-11
+CLAUDE.md
+  s_09b81f2c9048f1::t_e409302f3d3a86 68-70
+  s_09b81f2c9048f1::t_bbd219817d43eb 7
+src/logarithma/__init__.py
+  s_09b81f2c9048f1::t_bbd219817d43eb 35
+pyproject.toml
+  s_09b81f2c9048f1::t_bbd219817d43eb 7,16
+index.html
+  s_09b81f2c9048f1::t_bbd219817d43eb 300,386,389,1476-1478,1803-1821,2036-2060
+rust/Cargo.toml
+  s_09b81f2c9048f1::t_bbd219817d43eb 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.8",
+  "base_commit_sha": "ca38f35d14829bbcbae603926919e1478847c81b",
+  "prompts": {},
+  "sessions": {
+    "s_09b81f2c9048f1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "190564be-cba3-456f-827e-1f25fc10c784",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "softdevcan <akyildirimcan@gmail.com>"
+    }
+  }
+}
