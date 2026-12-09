@@ -1,0 +1,39 @@
+src/logarithma/nx_backend.py
+  s_09b81f2c9048f1::t_91c1b8e5a3ee29 294,299
+  s_09b81f2c9048f1::t_47156412888a7f 132-139,141-143
+  s_09b81f2c9048f1::t_dd77cb023641a8 57,59,140,144-147,289-290,295-296,298,300-311
+  s_09b81f2c9048f1::t_0754a46312e2ff 34-39,297
+llms.txt
+  s_09b81f2c9048f1::t_c0b65ed5024846 14
+tests/unit/test_nx_backend.py
+  s_09b81f2c9048f1::t_91c1b8e5a3ee29 316-369,371,374-391
+README.md
+  s_09b81f2c9048f1::t_d1dda1483cd803 114-126,128-132,135,137-139,146-150
+  s_09b81f2c9048f1::t_d3faf50e3f4519 127,133-134,136,140-141
+scripts/dev/first_call.py
+  s_09b81f2c9048f1::t_17da63884e6bd0 25-31,160-206,217-219,228-229
+  s_09b81f2c9048f1::t_420c9a6fefef84 32
+  s_09b81f2c9048f1::t_dd32607b66cd54 12-15,99-110,115,117,119,121,123,151-152,154-155
+  s_09b81f2c9048f1::t_1969618fc1efcc 1-11,16-21,33-98,111-114,116,118,120,122,124-150,153,156-159,207-216,220-227,230-263
+  s_09b81f2c9048f1::t_3a4a4a05a4e5a7 22-24
+CHANGELOG.md
+  s_09b81f2c9048f1::t_658a11c2dad80c 10-39
+index.html
+  s_09b81f2c9048f1::t_c0b65ed5024846 631-637
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.8",
+  "base_commit_sha": "7d480e1ba5dc927ca9d929f70a51e81e4235169d",
+  "prompts": {},
+  "sessions": {
+    "s_09b81f2c9048f1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "190564be-cba3-456f-827e-1f25fc10c784",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "softdevcan <akyildirimcan@gmail.com>"
+    }
+  }
+}
