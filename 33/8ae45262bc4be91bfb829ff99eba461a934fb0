@@ -1,0 +1,46 @@
+tests/oracle.py
+  s_09b81f2c9048f1::t_c3cd86f80db7d1 149-151
+src/logarithma/algorithms/mst/prim.py
+  s_09b81f2c9048f1::t_813ce1be760e41 17,68-74,77,84,86-87
+src/logarithma/algorithms/shortest_path/breaking_barrier.py
+  s_09b81f2c9048f1::t_147e36bb42321c 60,415-418,437
+tests/unit/test_breaking_barrier.py
+  s_09b81f2c9048f1::t_80df1750153ce0 279-288
+src/logarithma/algorithms/exceptions.py
+  s_09b81f2c9048f1::t_3a4f10794b27f1 170-187,264-275
+src/logarithma/algorithms/traversal/bfs.py
+  s_09b81f2c9048f1::t_b18616759194e7 131,154
+src/logarithma/algorithms/__init__.py
+  s_09b81f2c9048f1::t_3a4f10794b27f1 51,98
+src/logarithma/algorithms/_weights.py
+  s_09b81f2c9048f1::t_a3f168d74e6058 1-29
+tests/unit/test_graph.py
+  s_09b81f2c9048f1::t_aebd2b6118111f 184-193
+src/logarithma/algorithms/shortest_path/johnson.py
+  s_09b81f2c9048f1::t_813ce1be760e41 41,106-109,268-271,274-276,279,290-291
+src/logarithma/algorithms/shortest_path/graph_transform.py
+  s_09b81f2c9048f1::t_ebdfa922ab6345 91-92,95-97
+src/logarithma/algorithms/shortest_path/astar.py
+  s_09b81f2c9048f1::t_813ce1be760e41 35,228,319
+src/logarithma/algorithms/graph_properties/topological_sort.py
+  s_09b81f2c9048f1::t_147e36bb42321c 23,48,54
+  s_09b81f2c9048f1::t_ed86ecac635782 38
+src/logarithma/__init__.py
+  s_09b81f2c9048f1::t_3a4f10794b27f1 79,129
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.8",
+  "base_commit_sha": "338ae45262bc4be91bfb829ff99eba461a934fb0",
+  "prompts": {},
+  "sessions": {
+    "s_09b81f2c9048f1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "190564be-cba3-456f-827e-1f25fc10c784",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "softdevcan <akyildirimcan@gmail.com>"
+    }
+  }
+}
