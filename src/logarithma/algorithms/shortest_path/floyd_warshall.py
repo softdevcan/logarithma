@@ -86,6 +86,7 @@ def floyd_warshall(
             path reconstruction. ``None`` means no path or u == v.
 
     Raises:
+        UnsupportedInputError: If graph is not a NetworkX graph.
         EmptyGraphError:    If the graph has no nodes.
         NegativeCycleError: If a negative-weight cycle is detected
                             (dist[v][v] < 0 for some vertex v).
@@ -202,6 +203,7 @@ def floyd_warshall_path(
         or an empty list if target is unreachable from source.
 
     Raises:
+        UnsupportedInputError: If graph is not a NetworkX graph.
         EmptyGraphError:    If the graph has no nodes.
         NegativeCycleError: If a negative-weight cycle is detected.
 

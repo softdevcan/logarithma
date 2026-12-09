@@ -9,9 +9,9 @@ import math
 from typing import Any, Optional
 
 from logarithma.algorithms.exceptions import (
+    EmptyGraphError,
     NegativeWeightError,
     UnsupportedInputError,
-    validate_graph,
 )
 from logarithma.graph import Graph
 
@@ -57,7 +57,8 @@ def prepare(
         g = graph
     else:
         g = Graph._compile(graph, weight, with_pred)
-    validate_graph(g, algorithm)
+    if len(g) == 0:
+        raise EmptyGraphError(algorithm)
     if nonnegative:
         neg = g.negative_arc()
         if neg is not None:

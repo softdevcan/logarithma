@@ -72,6 +72,7 @@ def johnson(
             predecessor of v on the shortest path from u to v.
 
     Raises:
+        UnsupportedInputError: If graph is not a NetworkX graph.
         EmptyGraphError:    If the graph has no nodes.
         NegativeCycleError: If a negative-weight cycle is detected during
                             the Bellman-Ford potential computation.
@@ -148,6 +149,7 @@ def johnson_path(
         List of nodes forming the shortest path, or ``[]`` if unreachable.
 
     Raises:
+        UnsupportedInputError: If graph is not a NetworkX graph.
         EmptyGraphError:    If the graph has no nodes.
         NegativeCycleError: If a negative-weight cycle is detected.
 

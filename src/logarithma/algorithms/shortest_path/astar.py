@@ -153,6 +153,7 @@ def astar(
                         or [] if target is unreachable.
 
     Raises:
+        UnsupportedInputError: If graph is not a NetworkX graph.
         EmptyGraphError:     If the graph has no nodes.
         NodeNotFoundError:   If source or target is not in the graph.
         NegativeWeightError: If any edge weight is negative.
@@ -268,6 +269,7 @@ def astar_with_stats(
         Dict with keys: 'distance', 'path', 'nodes_expanded', 'nodes_generated'.
 
     Raises:
+        UnsupportedInputError: If graph is not a NetworkX graph.
         EmptyGraphError:     If the graph has no nodes.
         NodeNotFoundError:   If source or target is not in the graph.
         NegativeWeightError: If any edge weight is negative.

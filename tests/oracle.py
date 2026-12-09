@@ -24,6 +24,13 @@ Families (edge cases are the point — add one when a new bug class appears):
     strnodes    directed, string node labels, positive weights
     sparse      directed, very sparse (many unreachable nodes), source 0
     shuffled    directed, nodes and edges inserted in random order (G.pred order != node order)
+    multi / multiundirected   MultiDiGraph / MultiGraph, 1-3 parallel edges per pair
+    mixednodes  directed, int and str node labels mixed, tied weights
+
+Deep families (not in FAMILIES: 1500-3000 nodes, run only by the checks that name
+them).  A long path forces a recursion depth past Python's default limit of 1000:
+    deep            directed path + a few random extra edges (some close cycles)
+    deepundirected  the same, undirected
 """
 
 from __future__ import annotations
@@ -108,6 +115,16 @@ def make_graph(family: str, seed: int) -> Tuple[nx.Graph, object]:
         for u, v in g.edges():  # equal weights: heaps meet ties between int and str nodes
             g[u][v]["weight"] = rnd.randint(1, 2)
         g = nx.relabel_nodes(g, {v: (v if v % 2 else f"v{v}") for v in g})
+    elif family in ("deep", "deepundirected"):
+        n = rnd.randint(1500, 3000)
+        g = nx.DiGraph() if family == "deep" else nx.Graph()
+        order = rnd.sample(range(n), n)  # path in random label order
+        nx.add_path(g, order)
+        for _ in range(rnd.randint(0, 5)):
+            g.add_edge(rnd.randrange(n), rnd.randrange(n))
+        for u, v in g.edges():
+            g[u][v]["weight"] = rnd.uniform(0.01, 10)
+        return g, order[0]
     elif family == "sparse":
         n = rnd.randint(1, 40)
         g = nx.gnm_random_graph(n, rnd.randint(0, n), seed=seed, directed=True)
@@ -123,6 +140,7 @@ FAMILIES = ["pos", "zero", "ties", "neg", "undirected", "selfloop", "strnodes", 
             "multi", "multiundirected", "mixednodes"]
 NONNEG = [f for f in FAMILIES if f != "neg"]
 DIRECTED_NONNEG = [f for f in NONNEG if f not in ("undirected", "multiundirected")]
+DEEP = ["deep", "deepundirected"]
 
 # ---------------------------------------------------------------------------
 # Comparison helpers
@@ -236,6 +254,65 @@ def _bfs(g, s, seed):
     return _cmp_dist(dict(nx.single_source_shortest_path_length(g, s)), lg.bfs(g, s))
 
 
+def _dfs(mode):
+    def run(g, s, seed):
+        ref = list(nx.dfs_preorder_nodes(g, s))
+        got = lg.dfs(g, s, mode=mode)
+        if got == ref:
+            return None
+        i = next((i for i, (a, b) in enumerate(zip(got, ref)) if a != b), min(len(got), len(ref)))
+        return f"visit order differs at {i} ({len(got)} vs ref {len(ref)} nodes)"
+
+    return run
+
+
+def _dfs_path(g, s, seed):
+    reach = nx.descendants(g, s) | {s}
+    for t in _targets(g, s, seed):
+        path = lg.dfs_path(g, s, t)
+        if t not in reach:
+            if path is not None:
+                return f"path to unreachable {t!r}: {path[:10]}"
+            continue
+        if not path or path[0] != s or path[-1] != t:
+            return f"bad path endpoints {s!r}->{t!r}: {(path or [])[:10]}"
+        if len(set(path)) != len(path):
+            return "path repeats a node"
+        if any(not g.has_edge(u, v) for u, v in zip(path, path[1:])):
+            return "path uses a missing edge"
+    return None
+
+
+def _has_cycle_ref(g) -> bool:
+    if g.is_directed():
+        return not nx.is_directed_acyclic_graph(g)
+    try:
+        nx.find_cycle(g)  # undirected: parallel edges and self-loops are cycles
+        return True
+    except nx.NetworkXNoCycle:
+        return False
+
+
+def _detect_cycle(g, s, seed):
+    ref = _has_cycle_ref(g)
+    has, cyc = lg.detect_cycle(g)
+    if has != ref:
+        return f"has_cycle {has} != ref {ref}"
+    if not has:
+        return None if cyc is None else f"cycle without has_cycle: {cyc}"
+    if not cyc or len(cyc) < 2 or cyc[0] != cyc[-1]:
+        return f"not a closed walk: {cyc[:10]}"
+    body = cyc[:-1]
+    if len(set(body)) != len(body):
+        return "cycle repeats a node"
+    if any(not g.has_edge(u, v) for u, v in zip(cyc, cyc[1:])):
+        return "cycle uses a missing edge"
+    if not g.is_directed() and len(body) == 2:  # u-v-u needs two distinct edges
+        if not (g.is_multigraph() and g.number_of_edges(*body) > 1):
+            return f"u-v-u over a single undirected edge: {cyc}"
+    return None
+
+
 def _mst(fn):
     def run(g, s, seed):
         ref = nx.minimum_spanning_tree(g).size(weight="weight")
@@ -332,13 +409,17 @@ CHECKS: Dict[str, Check] = {
               [f for f in FAMILIES if f != "undirected"]),
         Check("floyd_warshall_path", _p2p(lambda g, s, t: (lg.floyd_warshall_path(g, s, t), None)),
               [f for f in FAMILIES if f != "undirected"]),
-        Check("bfs", _bfs, FAMILIES),
+        Check("bfs", _bfs, FAMILIES + DEEP),
+        Check("dfs[recursive]", _dfs("recursive"), FAMILIES + DEEP),
+        Check("dfs[iterative]", _dfs("iterative"), FAMILIES + DEEP),
+        Check("dfs_path", _dfs_path, FAMILIES + DEEP),
+        Check("detect_cycle", _detect_cycle, FAMILIES + DEEP),
         Check("kruskal_mst", _mst(lg.kruskal_mst), ["undirected", "multiundirected"]),
         Check("prim_mst", _mst(lg.prim_mst), ["undirected", "multiundirected"]),
         Check("max_flow", _flow, ["pos", "sparse", "strnodes", "mixednodes"]),
-        Check("tarjan_scc", _scc, ["pos", "sparse", "selfloop", "strnodes", "multi", "mixednodes"]),
-        Check("topological_sort[dfs]", _topo("dfs"), ["pos", "sparse", "strnodes", "multi", "mixednodes"]),
-        Check("topological_sort[kahn]", _topo("kahn"), ["pos", "sparse", "strnodes", "multi", "mixednodes"]),
+        Check("tarjan_scc", _scc, ["pos", "sparse", "selfloop", "strnodes", "multi", "mixednodes", "deep"]),
+        Check("topological_sort[dfs]", _topo("dfs"), ["pos", "sparse", "strnodes", "multi", "mixednodes", "deep"]),
+        Check("topological_sort[kahn]", _topo("kahn"), ["pos", "sparse", "strnodes", "multi", "mixednodes", "deep"]),
         # NetworkX backend (exact: repr equality with NetworkX's own result)
         Check("nx:betweenness_centrality", _backend("betweenness_centrality", lambda g, s, seed: {})),
         Check("nx:betweenness_centrality[weight]",

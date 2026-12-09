@@ -39,6 +39,7 @@ def bfs(
         Unreachable vertices are not included in the result.
 
     Raises:
+        UnsupportedInputError: If graph is not a NetworkX graph.
         EmptyGraphError:    If the graph has no nodes.
         NodeNotFoundError:  If source is not in the graph.
 
@@ -101,6 +102,7 @@ def bfs_path(
                       Empty list for unreachable vertices
 
     Raises:
+        UnsupportedInputError: If graph is not a NetworkX graph.
         EmptyGraphError:    If the graph has no nodes.
         NodeNotFoundError:  If source or target is not in the graph.
 

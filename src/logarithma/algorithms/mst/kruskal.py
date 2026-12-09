@@ -75,6 +75,7 @@ def kruskal_mst(
           'num_components' : int   — 1 for a spanning tree, >1 for a forest
 
     Raises:
+        UnsupportedInputError: If graph is not a NetworkX graph.
         EmptyGraphError:              Graph has no nodes.
         UndirectedGraphRequiredError: A DiGraph was supplied.
 
