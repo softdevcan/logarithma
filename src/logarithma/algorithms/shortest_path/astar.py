@@ -32,6 +32,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 import networkx as nx
 
+from logarithma.algorithms._weights import edge_weight
 from logarithma.algorithms.exceptions import (
     validate_graph,
     validate_source,
@@ -224,7 +225,7 @@ def astar(
             if neighbor in closed_set:
                 continue
 
-            weight = graph[current][neighbor].get('weight', 1)
+            weight = edge_weight(graph, current, neighbor)
             validate_weight(current, neighbor, weight, "astar")
 
             tentative_g = g_score[current] + weight
@@ -315,7 +316,7 @@ def astar_with_stats(
             if neighbor in closed_set:
                 continue
 
-            weight = graph[current][neighbor].get('weight', 1)
+            weight = edge_weight(graph, current, neighbor)
             validate_weight(current, neighbor, weight, "astar_with_stats")
 
             tentative_g = g_score[current] + weight

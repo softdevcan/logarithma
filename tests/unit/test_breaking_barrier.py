@@ -269,3 +269,67 @@ def test_dag_with_multiple_paths():
     result = breaking_barrier_sssp(G, 's')
     expected = {'s': 0, 'a': 1, 'b': 3, 'c': 4}
     _assert_distances_equal(result, expected)
+
+
+def test_undirected_raises_directed_graph_required():  # fixed 2026-12-09
+    import logarithma as lg
+
+    with pytest.raises(lg.DirectedGraphRequiredError):
+        lg.breaking_barrier_sssp(nx.Graph([(0, 1)]), 0)
+
+
+def test_multidigraph_uses_lightest_parallel_edge():  # fixed 2026-12-09 (was: last added)
+    import logarithma as lg
+
+    M = nx.MultiDiGraph()
+    M.add_edge(0, 1, weight=5)
+    M.add_edge(0, 1, weight=7)
+    M.add_edge(1, 2, weight=3)
+    assert lg.breaking_barrier_sssp(M, 0) == {0: 0, 1: 5, 2: 8}
+
+
+def test_positive_weights_counterexample():  # fixed 2026-12-09: Alg. 3 line 21 guard removed
+    # shrunk by tests/oracle.py (family pos, seed 76): 9 nodes, 14 edges
+    G = nx.DiGraph()
+    G.add_nodes_from([1, 2, 4, 7, 8, 9, 10, 11, 12])
+    for u, v, w in [
+        (1, 2, 2.500685768701642), (2, 7, 4.507162838499108),
+        (4, 7, 5.541724948673183), (4, 8, 2.477257955513503),
+        (4, 11, 9.971695851378966), (8, 1, 7.524029622751797),
+        (8, 10, 2.3471466296828845), (10, 11, 2.826371264284627),
+        (11, 7, 0.41085156232295755), (11, 12, 1.974919493149629),
+        (12, 7, 7.781509206719309), (12, 8, 7.616067696999433),
+        (12, 9, 0.08035145423413573), (12, 10, 7.909099302559202),
+    ]:
+        G.add_edge(u, v, weight=w)
+    from tests.oracle import run_oracle_graph
+
+    assert run_oracle_graph("breaking_barrier_sssp", G, 4) is None
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_medium_graphs_take_the_k2_path_and_match_dijkstra(seed):
+    # oracle graphs (<= 40 nodes) only reach k = 1; these transformed graphs have
+    # n' > e^8, so _compute_params gives k >= 2 (asserted below)
+    import random
+
+    from logarithma.algorithms.shortest_path import breaking_barrier as bb
+
+    rnd = random.Random(seed)
+    n = (500, 700, 1000)[seed % 3]
+    G = nx.gnm_random_graph(n, rnd.choice([3, 4]) * n, seed=seed, directed=True)
+    kind = seed % 4
+    for u, v, d in G.edges(data=True):
+        d["weight"] = [rnd.random(), rnd.randint(1, 3), rnd.choice([0, 1, 2]), rnd.choice([0.5, 1.0])][kind]
+    source = rnd.randrange(n)
+    params = []
+    real = bb._compute_params
+    bb._compute_params = lambda m: params.append(real(m)) or real(m)
+    try:
+        got = bb.breaking_barrier_sssp(G, source)
+    finally:
+        bb._compute_params = real
+    assert params and params[0][0] >= 2
+    ref = nx.single_source_dijkstra_path_length(G, source)
+    assert set(got) == set(ref)
+    assert all(abs(got[v] - ref[v]) <= 1e-9 * max(1.0, ref[v]) for v in ref)

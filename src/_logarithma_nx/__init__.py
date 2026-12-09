@@ -26,12 +26,26 @@ _FUNCTIONS = (
     "all_pairs_shortest_path",
     "bidirectional_shortest_path",
     "predecessor",
+    "bellman_ford_predecessor_and_distance",
+    "bellman_ford_path",
+    "bellman_ford_path_length",
+    "single_source_bellman_ford",
+    "single_source_bellman_ford_path",
+    "single_source_bellman_ford_path_length",
+    "all_pairs_bellman_ford_path",
+    "all_pairs_bellman_ford_path_length",
+    "negative_edge_cycle",
+    "find_negative_cycle",
+    "johnson",
+    "betweenness_centrality",
+    "closeness_centrality",
 )
 
 _NOTE = (
     "Runs on logarithma's Rust core with identical results (values, chosen path among "
-    "equal-length paths, exceptions). Weight functions and negative weights fall back "
-    "to NetworkX; unweighted functions ignore weights."
+    "equal-length paths, exceptions). Weight functions fall back to NetworkX, and so do "
+    "negative weights in the Dijkstra family and weighted centrality (the Bellman-Ford "
+    "family runs them natively); unweighted functions ignore weights."
 )
 
 
@@ -41,6 +55,6 @@ def get_info():
         "project": "logarithma",
         "package": "logarithma",
         "url": "https://github.com/softdevcan/logarithma",
-        "short_summary": "Rust-accelerated shortest paths for NetworkX graphs.",
+        "short_summary": "Rust-accelerated shortest paths and centrality for NetworkX graphs.",
         "functions": {name: {"additional_docs": _NOTE} for name in _FUNCTIONS},
     }

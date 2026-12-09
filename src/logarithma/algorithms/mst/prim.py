@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 
 import networkx as nx
 
+from logarithma.algorithms._weights import weighted_neighbors
 from logarithma.algorithms.exceptions import (
     validate_graph,
     validate_source,
@@ -64,22 +65,26 @@ def prim_mst(
     def _run_from(source: Any) -> None:
         """Grow the MST from a single source node."""
         visited.add(source)
-        # heap entries: (weight, u, v)
-        heap: List[Tuple[float, Any, Any]] = []
-        for nb, data in graph[source].items():
-            heapq.heappush(heap, (data.get(weight, 1), source, nb))
+        # heap entries: (weight, counter, u, v); the counter breaks ties so
+        # nodes of different types are never compared
+        heap: List[Tuple[float, int, Any, Any]] = []
+        counter = 0
+        for nb, w in weighted_neighbors(graph, source, weight):
+            heapq.heappush(heap, (w, counter, source, nb))
+            counter += 1
 
         while heap:
-            w, u, v = heapq.heappop(heap)
+            w, _, u, v = heapq.heappop(heap)
             if v in visited:
                 continue
             visited.add(v)
             mst_edges.append((u, v, w))
             nonlocal total_weight
             total_weight += w
-            for nb, data in graph[v].items():
+            for nb, w_nb in weighted_neighbors(graph, v, weight):
                 if nb not in visited:
-                    heapq.heappush(heap, (data.get(weight, 1), v, nb))
+                    heapq.heappush(heap, (w_nb, counter, v, nb))
+                    counter += 1
 
     # Start from the requested node
     _run_from(start)

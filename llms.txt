@@ -1,20 +1,20 @@
 # logarithma
 
-> Faster shortest paths for NetworkX, with identical results. logarithma is a NetworkX backend with a Rust core for the Dijkstra family of shortest-path functions: existing NetworkX code gets faster without changes and returns the same distances, the same path among equal-length paths, and the same exceptions.
+> Faster shortest paths and centrality for NetworkX, with identical results. logarithma is a NetworkX backend with a Rust core for NetworkX's shortest-path functions (Dijkstra, BFS and Bellman-Ford families, Johnson) and betweenness/closeness centrality: existing NetworkX code gets faster without changes and returns the same distances, the same path among equal-length paths, the same floats, and the same exceptions.
 
 Install: `pip install logarithma` (Python 3.12+, prebuilt wheels for Linux, Windows, macOS).
 
-Use it when NetworkX shortest-path calls are a bottleneck:
+Use it when NetworkX shortest-path or centrality calls are a bottleneck:
 
 - Enable for every call: environment variable `NETWORKX_BACKEND_PRIORITY=logarithma`, or `nx.config.backend_priority.algos = ["logarithma"]`.
 - Enable for one call: `nx.dijkstra_path(G, s, t, backend="logarithma")`.
 - Repeated queries on the same graph: `g = logarithma.Graph(G)` (compile once), then `logarithma.dijkstra(g, s)`, `logarithma.dijkstra_with_path(g, s, t)`, `logarithma.bidirectional_dijkstra(g, s, t)`, or `logarithma.dijkstra_batch(g, sources)` (parallel, many sources).
-- Backend functions: `single_source_dijkstra`, `single_source_dijkstra_path`, `single_source_dijkstra_path_length`, `multi_source_dijkstra*`, `dijkstra_path`, `dijkstra_path_length`, `bidirectional_dijkstra`, `all_pairs_dijkstra*`.
-- Results match NetworkX exactly, including types (ints for integer weights).
-- Not accelerated (run by NetworkX automatically): negative weights, graphs mixing int and float weights, other numeric weight types (Fraction, Decimal, numpy), graphs under 64 nodes; weight functions (with the priority setting).
+- Backend functions: Dijkstra (`single_source_dijkstra*`, `multi_source_dijkstra*`, `dijkstra_path[_length]`, `bidirectional_dijkstra`, `all_pairs_dijkstra*`); unweighted (`single_source_shortest_path*`, `single_target_shortest_path*`, `all_pairs_shortest_path*`, `bidirectional_shortest_path`, `predecessor`); Bellman-Ford (`bellman_ford_*`, `single_source_bellman_ford*`, `all_pairs_bellman_ford_path*`, `negative_edge_cycle`, `find_negative_cycle`, `johnson`); centrality (`betweenness_centrality`, `closeness_centrality`, bit-identical floats, parallel; limit threads with `RAYON_NUM_THREADS`).
+- Results match NetworkX exactly, including types (ints for integer weights) and dict order; tested on NetworkX 3.4, 3.5, 3.6 and 3.7.
+- Not accelerated (run by NetworkX automatically): negative weights in the Dijkstra family and weighted centrality (Bellman-Ford runs them natively), graphs mixing int and float weights, other numeric weight types (Fraction, Decimal, numpy), graphs under 64 nodes (96 for unweighted functions, 16 for centrality; above these the first call measured faster than NetworkX); weight functions (with the priority setting).
 - NetworkX caches the converted graph; change graphs through their methods (`G.add_edge`) or call `G.__networkx_cache__.clear()` after in-place edits. Silence cache notices with `nx.config.warnings_to_ignore.add("cache")`.
 - Requires NetworkX >= 3.4.
-- Measured speedups vs NetworkX (100k nodes / 400k edges): 3.6x for the first backend call (conversion included), 12.7x for later calls on the same graph, 32x for 64 sources with `logarithma.dijkstra_batch`.
+- Measured speedups vs NetworkX (100k nodes / 400k edges): 3.6x for the first backend call (conversion included), 12.7x for later calls on the same graph, 32x for 64 sources with `logarithma.dijkstra_batch`. Centrality (4,000 nodes, first call, 20 cores): betweenness 106x, closeness 48x.
 
 ## Docs
 
@@ -25,4 +25,4 @@ Use it when NetworkX shortest-path calls are a bottleneck:
 ## Optional
 
 - Other algorithms (pure Python): A*, Bellman-Ford, Floyd-Warshall, Johnson, BFS/DFS, Kruskal/Prim MST, Edmonds-Karp max-flow, Tarjan SCC, topological sort; visualization helpers in `logarithma.visualization`.
-- `logarithma.breaking_barrier_sssp`: experimental implementation of Duan et al. (2025), for study only (slower than Dijkstra, known correctness issue).
+- `logarithma.breaking_barrier_sssp`: experimental implementation of Duan et al. (2025), for study only: same distances as Dijkstra since 0.9.0 in the oracle sweep (graphs up to 40 nodes) and unit tests (graphs of 500-1,000 nodes), but much slower (not yet in the paper's time bound).

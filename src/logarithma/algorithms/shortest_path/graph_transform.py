@@ -88,9 +88,13 @@ def to_constant_degree(
             if u_node != v_node:
                 all_edges.append((u_node, v_node, 0.0))
 
-    # --- Step 2: Add original edges ---
+    # --- Step 2: Add original edges (parallel edges: the lightest one) ---
+    lightest: Dict = {}
     for u, v, data in G.edges(data=True):
         w = float(data.get('weight', 1))
+        if (u, v) not in lightest or w < lightest[(u, v)]:
+            lightest[(u, v)] = w
+    for (u, v), w in lightest.items():
         x_uv = (u, v)
         x_vu = (v, u)
         all_edges.append((x_uv, x_vu, w))

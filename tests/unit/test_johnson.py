@@ -359,3 +359,33 @@ class TestJohnsonVsOtherAlgorithms:
                     assert math.isinf(fw_d)
                 else:
                     assert j_d == pytest.approx(fw_d, rel=1e-9)
+
+
+def _parallel_edge_multigraph():
+    import networkx as nx
+
+    M = nx.MultiGraph()
+    M.add_edge(0, 1, weight=5)
+    M.add_edge(0, 1, weight=7)
+    M.add_edge(1, 2, weight=3)
+    return M  # parallel edges count with their minimum weight: 0 -> 2 = 8
+
+
+def test_multigraph_uses_minimum_parallel_weight():  # fixed 2026-12-09
+    import networkx as nx
+    import logarithma as lg
+
+    assert lg.johnson(_parallel_edge_multigraph())["distances"][0][1] == 5
+    D = nx.MultiDiGraph()
+    D.add_edge(0, 1, weight=-1)
+    D.add_edge(0, 1, weight=4)  # added last: must not overwrite the minimum
+    D.add_edge(1, 2, weight=2)
+    assert lg.johnson(D)["distances"][0][2] == 1
+
+
+def test_mixed_node_types_on_equal_distances():
+    import networkx as nx
+    import logarithma as lg
+
+    G = nx.DiGraph([(0, "a", {"weight": 1}), (0, 2, {"weight": 1})])
+    assert lg.johnson(G)["distances"][0] == {0: 0, "a": 1, 2: 1}

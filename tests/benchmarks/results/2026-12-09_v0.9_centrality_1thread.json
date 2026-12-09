@@ -1,0 +1,105 @@
+{
+  "date": "2026-12-09",
+  "python": "3.12.7",
+  "rust_core": "0.8.0",
+  "cpu_count": 20,
+  "platform": "Windows-11-10.0.26200-SP0",
+  "rayon_threads": "1",
+  "degree": 4,
+  "sizes": [
+    2000
+  ],
+  "nx_dijkstra_s": {
+    "2000": 0.0036481999995885417
+  },
+  "algos": {
+    "nx.betweenness": {
+      "seconds": [
+        5.780899100005627
+      ],
+      "ratio_vs_nx": [
+        1584.5894141378267
+      ],
+      "slope": null
+    },
+    "betweenness backend (first call)": {
+      "seconds": [
+        0.17620950000127777
+      ],
+      "ratio_vs_nx": [
+        48.300394720999776
+      ],
+      "slope": null,
+      "ref": "nx.betweenness",
+      "ratio_vs_ref": [
+        0.030481331182740462
+      ]
+    },
+    "nx.betweenness_w": {
+      "seconds": [
+        13.064077499999257
+      ],
+      "ratio_vs_nx": [
+        3580.9652709480497
+      ],
+      "slope": null
+    },
+    "betweenness_w backend (first call)": {
+      "seconds": [
+        0.44803959999990184
+      ],
+      "ratio_vs_nx": [
+        122.81113975397004
+      ],
+      "slope": null,
+      "ref": "nx.betweenness_w",
+      "ratio_vs_ref": [
+        0.03429554057681664
+      ]
+    },
+    "nx.closeness": {
+      "seconds": [
+        1.4923987000001944
+      ],
+      "ratio_vs_nx": [
+        409.07809335247873
+      ],
+      "slope": null
+    },
+    "closeness backend (first call)": {
+      "seconds": [
+        0.14464079999743262
+      ],
+      "ratio_vs_nx": [
+        39.64716847040891
+      ],
+      "slope": null,
+      "ref": "nx.closeness",
+      "ratio_vs_ref": [
+        0.09691833690113358
+      ]
+    },
+    "nx.closeness_w": {
+      "seconds": [
+        6.69397570000001
+      ],
+      "ratio_vs_nx": [
+        1834.8708132106196
+      ],
+      "slope": null
+    },
+    "closeness_w backend (first call)": {
+      "seconds": [
+        0.4062398999958532
+      ],
+      "ratio_vs_nx": [
+        111.35351681422908
+      ],
+      "slope": null,
+      "ref": "nx.closeness_w",
+      "ratio_vs_ref": [
+        0.06068738791445756
+      ]
+    }
+  }
+}

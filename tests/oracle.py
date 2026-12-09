@@ -96,6 +96,18 @@ def make_graph(family: str, seed: int) -> Tuple[nx.Graph, object]:
         g.add_nodes_from(rnd.sample(list(base), len(base)))
         for u, v in edges:
             g.add_edge(u, v, weight=rnd.choice([1, 1, 2, rnd.uniform(0.5, 3)]))
+    elif family in ("multi", "multiundirected"):
+        base = _gnp(rnd, seed, family == "multi")
+        g = nx.MultiDiGraph() if family == "multi" else nx.MultiGraph()
+        g.add_nodes_from(base)
+        for u, v in base.edges():  # one to three parallel edges, minimum counts
+            for _ in range(rnd.randint(1, 3)):
+                g.add_edge(u, v, weight=rnd.choice([1, 2, 3, rnd.uniform(0.01, 10)]))
+    elif family == "mixednodes":
+        g = _gnp(rnd, seed, True)
+        for u, v in g.edges():  # equal weights: heaps meet ties between int and str nodes
+            g[u][v]["weight"] = rnd.randint(1, 2)
+        g = nx.relabel_nodes(g, {v: (v if v % 2 else f"v{v}") for v in g})
     elif family == "sparse":
         n = rnd.randint(1, 40)
         g = nx.gnm_random_graph(n, rnd.randint(0, n), seed=seed, directed=True)
@@ -107,9 +119,10 @@ def make_graph(family: str, seed: int) -> Tuple[nx.Graph, object]:
     return g, rnd.choice(list(g))
 
 
-FAMILIES = ["pos", "zero", "ties", "neg", "undirected", "selfloop", "strnodes", "sparse", "shuffled"]
+FAMILIES = ["pos", "zero", "ties", "neg", "undirected", "selfloop", "strnodes", "sparse", "shuffled",
+            "multi", "multiundirected", "mixednodes"]
 NONNEG = [f for f in FAMILIES if f != "neg"]
-DIRECTED_NONNEG = [f for f in NONNEG if f != "undirected"]
+DIRECTED_NONNEG = [f for f in NONNEG if f not in ("undirected", "multiundirected")]
 
 # ---------------------------------------------------------------------------
 # Comparison helpers
@@ -133,7 +146,9 @@ def _cmp_dist(ref: Dict, got: Dict) -> Optional[str]:
 
 
 def _path_cost(g: nx.Graph, path: List) -> float:
-    return sum(g[u][v].get("weight", 1) for u, v in zip(path, path[1:]))
+    from logarithma.algorithms._weights import edge_weight  # minimum over parallel edges
+
+    return sum(edge_weight(g, u, v) for u, v in zip(path, path[1:]))
 
 
 def _check_path(g, s, t, ref_dist: Dict, path: List, dist: Optional[float]) -> Optional[str]:
@@ -264,6 +279,21 @@ def _topo(method):
     return run
 
 
+def _backend(name, kwargs_of):
+    """NetworkX backend vs NetworkX itself: same repr (values, types, order) or same error."""
+    def run(g, s, seed):
+        kwargs = kwargs_of(g, s, seed)
+        out = []
+        for backend in ("networkx", "logarithma"):
+            try:
+                r = getattr(nx, name)(g, backend=backend, **kwargs)
+                out.append(repr(list(r) if hasattr(r, "__next__") else r))
+            except Exception as e:  # noqa: BLE001 - compare the error itself
+                out.append(f"{type(e).__name__}: {e}")
+        return None if out[0] == out[1] else f"backend {out[1][:200]} != networkx {out[0][:200]}"
+    return run
+
+
 CHECKS: Dict[str, Check] = {
     c.name: c
     for c in [
@@ -289,12 +319,27 @@ CHECKS: Dict[str, Check] = {
         Check("floyd_warshall_path", _p2p(lambda g, s, t: (lg.floyd_warshall_path(g, s, t), None)),
               [f for f in FAMILIES if f != "undirected"]),
         Check("bfs", _bfs, FAMILIES),
-        Check("kruskal_mst", _mst(lg.kruskal_mst), ["undirected"]),
-        Check("prim_mst", _mst(lg.prim_mst), ["undirected"]),
-        Check("max_flow", _flow, ["pos", "sparse", "strnodes"]),
-        Check("tarjan_scc", _scc, ["pos", "sparse", "selfloop", "strnodes"]),
-        Check("topological_sort[dfs]", _topo("dfs"), ["pos", "sparse", "strnodes"]),
-        Check("topological_sort[kahn]", _topo("kahn"), ["pos", "sparse", "strnodes"]),
+        Check("kruskal_mst", _mst(lg.kruskal_mst), ["undirected", "multiundirected"]),
+        Check("prim_mst", _mst(lg.prim_mst), ["undirected", "multiundirected"]),
+        Check("max_flow", _flow, ["pos", "sparse", "strnodes", "mixednodes"]),
+        Check("tarjan_scc", _scc, ["pos", "sparse", "selfloop", "strnodes", "multi", "mixednodes"]),
+        Check("topological_sort[dfs]", _topo("dfs"), ["pos", "sparse", "strnodes", "multi", "mixednodes"]),
+        Check("topological_sort[kahn]", _topo("kahn"), ["pos", "sparse", "strnodes", "multi", "mixednodes"]),
+        # NetworkX backend (exact: repr equality with NetworkX's own result)
+        Check("nx:betweenness_centrality", _backend("betweenness_centrality", lambda g, s, seed: {})),
+        Check("nx:betweenness_centrality[weight]",
+              _backend("betweenness_centrality", lambda g, s, seed: {"weight": "weight", "endpoints": seed % 2 == 1})),
+        Check("nx:betweenness_centrality[k]",
+              _backend("betweenness_centrality", lambda g, s, seed: {"k": max(1, len(g) // 2), "seed": seed,
+                                                                      "weight": "weight"})),
+        Check("nx:closeness_centrality", _backend("closeness_centrality", lambda g, s, seed: {})),
+        Check("nx:closeness_centrality[distance]",
+              _backend("closeness_centrality", lambda g, s, seed: {"distance": "weight"})),
+        Check("nx:single_source_shortest_path", _backend("single_source_shortest_path", lambda g, s, seed: {"source": s})),
+        Check("nx:predecessor", _backend("predecessor", lambda g, s, seed: {"source": s, "return_seen": True})),
+        Check("nx:single_source_bellman_ford", _backend("single_source_bellman_ford", lambda g, s, seed: {"source": s})),
+        Check("nx:johnson", _backend("johnson", lambda g, s, seed: {})),
+        Check("nx:negative_edge_cycle", _backend("negative_edge_cycle", lambda g, s, seed: {})),
     ]
 }
 
@@ -302,11 +347,7 @@ CHECKS: Dict[str, Check] = {
 # sweeps xfail(strict=False) (a sweep may pass by luck); the deterministic,
 # strict repro lives in tests/unit/test_known_bugs.py.  When the bug is fixed,
 # delete the entry here AND the xfail marker there.
-KNOWN_BUGS: Dict[str, str] = {
-    "breaking_barrier_sssp":
-        "~0.1-0.3% of random graphs in every family: wrong distances / missing "
-        "reachable nodes. Repro: test_known_bugs.py",
-}
+KNOWN_BUGS: Dict[str, str] = {}
 
 
 def run_check(name: str, family: str, seed: int) -> Optional[str]:

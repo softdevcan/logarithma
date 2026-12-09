@@ -76,6 +76,7 @@ from .algorithms import (
     InvalidModeError,
     NotDAGError,
     UndirectedGraphRequiredError,
+    DirectedGraphRequiredError,
     InvalidWeightError,
     UnsupportedInputError,
 )
@@ -125,6 +126,7 @@ __all__ = [
     'InvalidModeError',
     'NotDAGError',
     'UndirectedGraphRequiredError',
+    'DirectedGraphRequiredError',
     'InvalidWeightError',
     'UnsupportedInputError',
     # lg.Graph is public but kept out of __all__: `from logarithma import *` would

@@ -1,15 +1,16 @@
 # Logarithma
 
-> Faster shortest paths for NetworkX, with identical results.
+> Faster shortest paths and centrality for NetworkX, with identical results.
 
 [![PyPI version](https://img.shields.io/pypi/v/logarithma.svg)](https://pypi.org/project/logarithma/)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-**Use logarithma when your NetworkX code spends time in Dijkstra.** Install it and set
-`NETWORKX_BACKEND_PRIORITY=logarithma`: the same NetworkX calls run on a Rust core and return the
-same distances, the same path among equal-length paths and the same exceptions — NetworkX's own
-shortest-path test suite passes on it.
+**Use logarithma when your NetworkX code spends time in shortest paths or centrality.** Install
+it and set `NETWORKX_BACKEND_PRIORITY=logarithma`: the same NetworkX calls (Dijkstra, BFS and
+Bellman-Ford families, Johnson, betweenness and closeness centrality) run on a Rust core and
+return the same distances, the same path among equal-length paths, the same floats and the same
+exceptions — NetworkX's own shortest-path, betweenness and closeness test suites pass on it.
 
 | 100k nodes, 400k edges | vs `nx.single_source_dijkstra_path_length` |
 |---|---|
@@ -20,7 +21,12 @@ shortest-path test suite passes on it.
 <sub>Windows, CPython 3.12, one 20-core machine (the batch row uses all cores); raw data in
 `tests/benchmarks/results/`. Reproduce with `python scripts/dev/bench.py`.</sub>
 
-logarithma also ships pure-Python implementations of other classic algorithms (A*, Bellman-Ford,
+Centrality, random directed graph with 4,000 nodes, first call (conversion included):
+`betweenness_centrality` **106× faster** than NetworkX (weighted 179×), `closeness_centrality`
+**48×** (with `distance` 123×), on 20 cores; on one thread at 2,000 nodes 33× / 29× and
+10× / 16× (`2026-12-09_v0.9_centrality*.json`).
+
+logarithma also ships its own implementations of other classic algorithms (A*, Bellman-Ford,
 Floyd-Warshall, Johnson, BFS/DFS, MST, max-flow, SCC, topological sort), visualization helpers,
 and an experimental implementation of Duan et al.'s (2025) "Breaking the Sorting Barrier" SSSP.
 
@@ -67,9 +73,9 @@ print(result['distances']['D'])  # 10
 ## Faster NetworkX shortest paths
 
 logarithma registers itself as a [NetworkX backend](https://networkx.org/documentation/stable/reference/backends.html).
-Keep your NetworkX code; the Dijkstra family runs on logarithma's Rust core and returns the
-same results — same distances with the same types (ints for integer weights), same path among
-equal-length paths, same exceptions:
+Keep your NetworkX code; shortest-path and centrality functions run on logarithma's Rust core
+and return the same results — same distances with the same types (ints for integer weights),
+same path among equal-length paths, same dict order, same exceptions:
 
 ```python
 import networkx as nx
@@ -88,12 +94,19 @@ nx.single_source_dijkstra_path_length(roads, 's')          # {'s': 0, 'a': 1, 't
 nx.config.backend_priority.algos = []
 ```
 
-Supported (NetworkX ≥ 3.4):
+Supported (NetworkX ≥ 3.4; tested on 3.4, 3.5, 3.6 and 3.7):
 - Dijkstra: `single_source_dijkstra[_path][_length]`, `multi_source_dijkstra[_path][_length]`,
   `dijkstra_path[_length]`, `bidirectional_dijkstra`, `all_pairs_dijkstra[_path][_length]`.
 - Unweighted (weights ignored): `single_source_shortest_path[_length]`,
   `single_target_shortest_path[_length]`, `all_pairs_shortest_path[_length]`,
   `bidirectional_shortest_path`, `predecessor`.
+- Bellman-Ford (negative weights run natively): `bellman_ford_predecessor_and_distance`,
+  `bellman_ford_path[_length]`, `single_source_bellman_ford[_path][_length]`,
+  `all_pairs_bellman_ford_path[_length]`, `negative_edge_cycle`, `find_negative_cycle`,
+  `johnson`.
+- Centrality: `betweenness_centrality` (all options: `k`/`seed` sampling, `endpoints`,
+  `normalized`, `weight`) and `closeness_centrality` (`u`, `distance`, `wf_improved`) — the same
+  floats bit for bit, computed in parallel on all cores (limit with `RAYON_NUM_THREADS=<n>`).
 
 Generic entry points such as `nx.shortest_path` / `nx.shortest_path_length` reach the backend
 only through the priority setting, not with `backend="logarithma"`.
@@ -105,9 +118,14 @@ by any other backend call on it, or by passing an `lg.Graph` — because Network
 faster than a conversion costs. For the same reason a query that touches little of a large
 graph (a small `cutoff`, a nearby target) is faster in NetworkX on a graph not yet converted.
 
-- Run by NetworkX itself, transparently: negative weights, graphs mixing int and float weights
-  (a missing weight counts as the int `1`), weights of other numeric types (Fraction, Decimal,
-  numpy scalars), and graphs under 64 nodes (NetworkX is faster there). Weight *functions* are
+- Run by NetworkX itself, transparently: negative weights in the Dijkstra family and weighted
+  centrality, graphs mixing int and float weights (a missing weight counts as the int `1`),
+  weights of other numeric types (Fraction, Decimal, numpy scalars), and small graphs: under 64
+  nodes (96 for the unweighted functions, 16 for centrality). Above these sizes the backend's first
+  call, conversion included, measured faster than NetworkX
+  (`tests/benchmarks/results/2026-12-09_v0.9_small_graph_threshold.json`,
+  `2026-12-09_v0.9_centrality_small_graphs.json`; the Bellman-Ford family shares the 64-node
+  threshold without its own measurement). Weight *functions* are
   run by NetworkX when you use the priority setting; with an explicit `backend="logarithma"`
   NetworkX raises `NotImplementedError`, as for any backend.
 - NetworkX caches the converted graph in `G.__networkx_cache__`, so repeated calls skip the
@@ -204,12 +222,14 @@ print(path)   # ['A', 'C', 'D']
 
 > **When to use:** All-pairs distances on sparse graphs (E ≪ V²), especially with negative weights. Faster than Floyd-Warshall when the graph is sparse.
 
-**Breaking the Sorting Barrier SSSP** — `O(m log²/³ n)`, directed graphs, non-negative weights
+**Breaking the Sorting Barrier SSSP** — directed graphs, non-negative weights (paper's bound:
+`O(m log²/³ n)`)
 
 **Experimental.** A Python implementation of Duan, Mao, Mao, Shu, Yin (2025) — arXiv:2504.17033v2,
-whose algorithm breaks Dijkstra's Ω(n log n) sorting barrier asymptotically. This implementation is
-for study, not speed: it is much slower than Dijkstra in practice and returns wrong results on a
-small fraction of graphs (known issue, see CHANGELOG). Use `lg.dijkstra` for real work.
+whose algorithm breaks Dijkstra's sorting barrier asymptotically. Since 0.9.0 it returns the same
+distances as Dijkstra on every graph of the oracle sweep (2,000 random graphs in each of 9
+families, up to 40 nodes) and of the unit tests (12 graphs of 500–1,000 nodes); it does not yet run in the paper's time bound (measured about `n^1.6`, hundreds of times
+slower than Dijkstra). For study, not speed: use `lg.dijkstra` for real work.
 
 ```python
 import networkx as nx
@@ -225,15 +245,11 @@ distances = lg.breaking_barrier_sssp(G, 's')
 # {'s': 0, 'A': 2, 'B': 5, 'C': 3}
 ```
 
-**Performance (v0.6.0, sparse graphs m ≈ 2n)** — historical: measured in v0.6.0 with the optional Cython extension, which was removed in v0.7.0; the current pure-Python implementation is slower (the Dijkstra family moved to the Rust core in v0.8.0; this algorithm did not).
-
-| n | Dijkstra | Breaking Barrier | Ratio |
-|---|---|---|---|
-| 500 | 0.8ms | 61ms | 75× |
-| 1000 | 1.7ms | 47ms | 26× |
-| 2000 | 3.4ms | 74ms | 21× |
-
-> The algorithm is asymptotically optimal (O(m log²/³ n) vs Dijkstra's O(m + n log n)) — the practical crossover point requires very large n.
+**Performance** (`tests/benchmarks/results/2026-12-09_v0.9_breaking_barrier_after_fix.json`, random directed graphs with 4 edges per
+node): 335× slower than NetworkX's Dijkstra at n = 1,000 and 767× at n = 8,000, growing with n
+(time ≈ n^1.63). The implementation still deviates from the paper (an extra propagation sweep,
+ties not broken in the heap's bounds, a simplified block heap). Independent implementations also
+measure it slower than Dijkstra in practice (Castro et al., arXiv:2511.03007).
 
 ### Graph Traversal
 
@@ -386,6 +402,7 @@ from logarithma.algorithms.exceptions import (
     InvalidModeError,              # invalid mode string (.mode, .valid_modes)
     NotDAGError,                   # topological_sort called on cyclic graph (.cycle)
     UndirectedGraphRequiredError,  # DiGraph passed to MST algorithm
+    DirectedGraphRequiredError,    # Graph passed to topological_sort / breaking_barrier_sssp
     InvalidWeightError,            # NaN / non-numeric / inexact edge weight (.u, .v, .reason)
     UnsupportedInputError,         # input of an unsupported kind (.parameter)
 )
@@ -398,8 +415,9 @@ except NodeNotFoundError as e:
     print(e.node, e.role) # 'Z', 'source'
 ```
 
-All exceptions subclass `GraphError`. Most also subclass `ValueError`; `UndirectedGraphRequiredError`
-and `UnsupportedInputError` subclass `TypeError` instead (wrong kind of input).
+All exceptions subclass `GraphError`. Most also subclass `ValueError`; `UndirectedGraphRequiredError`,
+`DirectedGraphRequiredError` and `UnsupportedInputError` subclass `TypeError` instead (wrong kind
+of input).
 
 ## Complexity Reference
 
@@ -430,11 +448,14 @@ Shortest Paths** (Duan, Mao, Mao, Shu, Yin — arXiv:2504.17033v2, STOC 2025 Bes
 beats the classical `O(m + n log n)` bound for directed SSSP asymptotically. The implementation
 (`lg.breaking_barrier_sssp`) is experimental: see the Shortest Path section for its status.
 
-Key components:
+Key components (as implemented; the deviations from the paper are what keeps it from the paper's
+bound):
 - **BMSSP** (Bounded Multi-Source Shortest Path) — recursive divide-and-conquer framework
-- **BlockHeap** (Lemma 3.3) — block-based linked list data structure with Insert / BatchPrepend / Pull
+- **BlockHeap** — simplified version of the Lemma 3.3 block-linked-list structure (Insert /
+  BatchPrepend / Pull without the lemma's time bounds)
 - **Constant-degree transform** (Frederickson 1983) — graph preprocessing for theoretical guarantees
-- **Assumption 2.1** — lexicographic tiebreaking for deterministic predecessor forest
+- **Assumption 2.1** — lexicographic tiebreaking, applied in edge relaxation (not yet in the
+  heap's values and bounds)
 
 ## License
 

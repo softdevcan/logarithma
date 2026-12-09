@@ -5,7 +5,7 @@ Ana hedef: Duan et al. (2025, arXiv:2504.17033) "Breaking the Sorting Barrier" S
 implementasyonu; yanında klasik shortest-path, traversal, MST, max-flow, SCC/topo ve görselleştirme.
 
 **Durum (2026-12-08): v0.8.0** — NetworkX backend + Dijkstra ailesi Rust çekirdeğinde (NetworkX ile birebir aynı sonuç); diğer algoritmalar hâlâ Python. Klasik algoritmalar NetworkX oracle'ıyla tutarlı.
-`breaking_barrier_sssp` **doğrulukta hatalı ve makale karmaşıklığında değil** — ayrıntı
+`breaking_barrier_sssp` **oracle'da doğru (2026-12-09), makale karmaşıklığında değil** — ayrıntı
 `src/logarithma/algorithms/shortest_path/CLAUDE.md`. Bilinen hatalar `tests/unit/test_known_bugs.py`'de
 strict-xfail olarak izlenir; liste oradadır.
 
@@ -41,6 +41,11 @@ Kullanıcı hangi dilde yazarsa o dilde yanıt ver.
 - Hakem paneli (salt okunur ajanlar): `hakem-dogruluk` + `hakem-api` (+ `rust/` değiştiyse `hakem-rust`) (sonnet, dar kapsam, paralel)
   → breaking-barrier ya da karmaşıklık iddiası varsa son kapı `hakem-makale` (opus). İstemde dosya
   listesi/diff aralığı ver; düzeltme sonrası aynı hakemi SendMessage ile sürdür.
+- Danışman `danisman-fable` (fable, salt okunur, kullanıcı kararı 2026-12-09): zor kararlarda ikinci akıl —
+  iki denemede çözülmeyen kök neden, birden çok makul tasarım, uygulanmadan önce büyük plan, çelişen hakemler.
+  Pahalı: rutin işte kullanma. İstemde soru + kanıt + elenen seçenekler; önerisi uygulanmadan önce kanıtla doğrulanır.
+- Kanıt kuralı (kullanıcı, 2026-12-09): dışa dönük hiçbir iddia kanıtsız olmaz — `results/*.json`, depoda
+  tekrarlanabilir test/oracle komutu, kod ya da kaynak gösterilen yayın. Scratch ölçümü kanıt değildir: arşivle ya da yazma.
 - Hook'lar (`.claude/settings.json` → `.claude/hooks/guard.py`): algoritma dosyası kaydedilince ilgili
   unit + oracle + known-bug testleri koşar; `rust/` kaydedilince `cargo check`; derli `_core`, `rust/target`,
   build/venv düzenlemesi ve yeni çıplak `raise ValueError/TypeError` reddedilir; sürüm yüzeyleri değişince check.py.
@@ -55,7 +60,7 @@ Kullanıcı hangi dilde yazarsa o dilde yanıt ver.
 | Faz | Sürüm | Durum |
 |---|---|---|
 | 1–3 | v0.2–0.4 | ✅ BFS/DFS, utils, viz, A*, BF, BiDijkstra, MST, flow, SCC, topo |
-| 4–5 | v0.5–0.6 | ⚠️ Breaking barrier (hatalı, yavaş), Cython, Floyd-Warshall, Johnson |
+| 4–5 | v0.5–0.6 | ⚠️ Breaking barrier (v0.9'da doğru; yavaş, makaleden sapmalar), Cython, Floyd-Warshall, Johnson |
 | 6 | v0.7 | ✅ Hijyen + CI + maturin/Rust iskeleti (Cython kalkar) |
 | 7 | v0.8 | ✅ `lg.Graph` (CSR), Dijkstra ailesi Rust'ta, NetworkX backend, konumlandırma |
 | 8 | v1.0 | 📋 Kalan algoritmalar Rust'ta, API dondurma — tarih yeniden planlanacak |

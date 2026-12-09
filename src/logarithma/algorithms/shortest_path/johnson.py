@@ -38,6 +38,7 @@ from typing import Any, Dict, List, Optional, Union
 
 import networkx as nx
 
+from logarithma.algorithms._weights import weighted_neighbors
 from logarithma.algorithms.exceptions import (
     NegativeCycleError,
     validate_graph,
@@ -102,15 +103,10 @@ def johnson(
     augmented.add_nodes_from(nodes)
     augmented.add_node(q)
 
-    # Copy existing edges (directed; undirected → both directions)
-    if isinstance(graph, nx.DiGraph):
-        for u, v, data in graph.edges(data=True):
-            augmented.add_edge(u, v, weight=float(data.get('weight', 1)))
-    else:
-        for u, v, data in graph.edges(data=True):
-            w = float(data.get('weight', 1))
-            augmented.add_edge(u, v, weight=w)
-            augmented.add_edge(v, u, weight=w)
+    # Copy existing edges (undirected -> both directions; parallel edges -> minimum)
+    for u in nodes:
+        for v, w in weighted_neighbors(graph, u):
+            augmented.add_edge(u, v, weight=float(w))
 
     # Virtual source → every original node, weight 0
     for v in nodes:
@@ -269,21 +265,18 @@ def _dijkstra_reweighted(
     d_prime[source] = 0.0
     pred: Dict[Any, Optional[Any]] = {v: None for v in nodes}
 
-    pq = [(0.0, source)]
+    # (distance, counter, node): the counter keeps nodes of different types
+    # from being compared on equal distances
+    counter = 0
+    pq = [(0.0, counter, source)]
     visited: set = set()
 
-    # Build adjacency for efficiency
-    if isinstance(graph, nx.DiGraph):
-        def neighbors(u):
-            for v, data in graph[u].items():
-                yield v, float(data.get('weight', 1))
-    else:
-        def neighbors(u):
-            for v, data in graph[u].items():
-                yield v, float(data.get('weight', 1))
+    def neighbors(u):
+        for v, w in weighted_neighbors(graph, u):
+            yield v, float(w)
 
     while pq:
-        cur_d, u = heapq.heappop(pq)
+        cur_d, _, u = heapq.heappop(pq)
         if u in visited:
             continue
         visited.add(u)
@@ -294,7 +287,8 @@ def _dijkstra_reweighted(
             if new_d < d_prime[v]:
                 d_prime[v] = new_d
                 pred[v] = u
-                heapq.heappush(pq, (new_d, v))
+                counter += 1
+                heapq.heappush(pq, (new_d, counter, v))
 
     # Convert back to true distances
     h_src = h[source]

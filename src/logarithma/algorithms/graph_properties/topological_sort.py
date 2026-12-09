@@ -20,7 +20,7 @@ from logarithma.algorithms.exceptions import (
     EmptyGraphError,
     InvalidModeError,
     NotDAGError,
-    UndirectedGraphRequiredError,
+    validate_directed,
     validate_graph,
 )
 
@@ -35,7 +35,7 @@ def topological_sort(
 
     Args:
         graph:  Directed graph (nx.DiGraph).  Passing an undirected graph
-                raises UndirectedGraphRequiredError.
+                raises DirectedGraphRequiredError.
         method: 'dfs' (default) or 'kahn'.  Raises InvalidModeError for any
                 other value.
 
@@ -45,14 +45,14 @@ def topological_sort(
 
     Raises:
         EmptyGraphError:               Graph has no nodes.
-        UndirectedGraphRequiredError:  An nx.Graph was supplied.
+        UnsupportedInputError:         graph is not a NetworkX graph.
+        DirectedGraphRequiredError:    An nx.Graph was supplied.
         InvalidModeError:              Unknown method string.
         NotDAGError:                   Graph contains a cycle.
 
     Time Complexity: O(V + E) for both methods.
     """
-    if not isinstance(graph, nx.DiGraph):
-        raise UndirectedGraphRequiredError('topological_sort')
+    validate_directed(graph, 'topological_sort')
     validate_graph(graph, 'topological_sort')
     if method not in _VALID_METHODS:
         raise InvalidModeError(method, _VALID_METHODS, 'method')

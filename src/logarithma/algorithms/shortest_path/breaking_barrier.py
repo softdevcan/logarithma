@@ -2,8 +2,10 @@
 Breaking the Sorting Barrier SSSP
 ==================================
 
-Deterministic O(m log^{2/3} n) single-source shortest path algorithm for
-directed graphs with real non-negative edge weights.
+Implementation of the deterministic O(m log^{2/3} n) single-source shortest path
+algorithm for directed graphs with real non-negative edge weights.  Experimental:
+same distances as Dijkstra in the oracle sweep, but not yet in the paper's time
+bound (measured ~n^1.63 (tests/benchmarks/results/2026-12-09_v0.9_breaking_barrier_after_fix.json); deviations from the paper: src/logarithma/algorithms/shortest_path/CLAUDE.md).
 
 Based on:
     Duan, Mao, Mao, Shu, Yin (2025)
@@ -29,14 +31,14 @@ Algorithm Overview:
         t = floor(log^{2/3}(n))
         l = ceil(log(n) / t)    at top level, B = inf
 
-Time Complexity: O(m log^{2/3} n)
+Time Complexity: paper O(m log^{2/3} n); this implementation measures ~n^1.63 (tests/benchmarks/results/2026-12-09_v0.9_breaking_barrier_after_fix.json)
 Space Complexity: O(n + m)
 
 Data structure D (Lemma 3.3):
-    Implemented by BlockHeap in block_heap.py — a two-sequence block
-    linked list (D0 for BatchPrepend, D1 for Insert) with a SortedList-based
-    BST tracking per-block upper bounds in D1.  Supports Insert, BatchPrepend,
-    and Pull in amortized O(max{1, log(N/M)}) time.
+    Implemented by BlockHeap in block_heap.py — a simplified two-sequence block
+    list (D0 for BatchPrepend, D1 for Insert; per-block upper bounds kept in a
+    sorted list searched with bisect).  Supports Insert, BatchPrepend and Pull;
+    the paper's amortized O(max{1, log(N/M)}) bounds are not met (Pull scans D).
 
 v0.6.0 optimizations (pure-Python tier):
     - Node ID mapping: all original nodes mapped to contiguous integers 0..n-1.
@@ -57,6 +59,7 @@ from typing import Any, Dict, List, Tuple
 import networkx as nx
 
 from logarithma.algorithms.exceptions import (
+    validate_directed,
     validate_graph,
     validate_source,
 )
@@ -342,10 +345,13 @@ def _bmssp_int(
                     else:
                         D.insert(v, candidate)
 
-        if B_i < B:
-            for node, d in S_i.items():
-                if node not in U and d >= B_i_prime and d < B_i:
-                    K.append((node, d))
+        # Algorithm 3 line 21: every x in S_i with d[x] in [B'_i, B_i) goes back,
+        # also when Pull emptied D (B_i == B). A former `if B_i < B:` guard dropped
+        # them then, losing nodes a partial sub-call had not completed (root cause
+        # of the wrong results, found 2026-12-09 by hakem-makale).
+        for node, d in S_i.items():
+            if node not in U and d >= B_i_prime and d < B_i:
+                K.append((node, d))
 
         D.batch_prepend(K)
 
@@ -395,11 +401,12 @@ def breaking_barrier_sssp(
     graph: nx.DiGraph,
     source: Node,
 ) -> Dict[Node, float]:
-    """Find shortest paths from source using the O(m log^{2/3} n) algorithm.
+    """Shortest paths from source with Duan et al.'s (2025) algorithm (experimental).
 
-    Deterministic SSSP on directed graphs with real non-negative edge weights.
-    Asymptotically faster than Dijkstra for sparse graphs (m = O(n)) as
-    n → ∞, breaking the classical Ω(n log n) sorting barrier.
+    SSSP on directed graphs with real non-negative edge weights.  The paper's
+    bound, O(m log^{2/3} n), beats Dijkstra's sorting barrier asymptotically;
+    this implementation is not yet in that bound and is much slower than
+    Dijkstra in practice: use ``dijkstra`` for real work.
 
     Args:
         graph:  Directed graph (nx.DiGraph) with non-negative edge weights.
@@ -411,12 +418,15 @@ def breaking_barrier_sssp(
         source.  Unreachable vertices are not included.
 
     Raises:
-        EmptyGraphError:     If the graph has no nodes.
-        NodeNotFoundError:   If source is not in the graph.
-        NegativeWeightError: If any edge weight is negative.
+        EmptyGraphError:            If the graph has no nodes.
+        UnsupportedInputError:      If graph is not a NetworkX graph.
+        DirectedGraphRequiredError: If the graph is undirected.
+        NodeNotFoundError:          If source is not in the graph.
+        NegativeWeightError:        If any edge weight is negative.
 
     Time Complexity:
-        O(m log^{2/3} n) where m = |E|, n = |V|
+        paper: O(m log^{2/3} n) where m = |E|, n = |V|; this implementation:
+        measured ~n^1.63 (tests/benchmarks/results/2026-12-09_v0.9_breaking_barrier_after_fix.json)
 
     Example:
         >>> import networkx as nx
@@ -432,6 +442,7 @@ def breaking_barrier_sssp(
         {'s': 0, 'A': 2, 'B': 5, 'C': 3}
     """
     validate_graph(graph, "breaking_barrier_sssp")
+    validate_directed(graph, "breaking_barrier_sssp")
     validate_source(graph, source)
 
     from logarithma.algorithms.exceptions import NegativeWeightError

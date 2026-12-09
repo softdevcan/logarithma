@@ -167,6 +167,24 @@ class UndirectedGraphRequiredError(GraphError, TypeError):
         )
 
 
+class DirectedGraphRequiredError(GraphError, TypeError):
+    """Raised when an algorithm requires a directed graph but an undirected
+    graph is given.
+
+    Attributes:
+        algorithm: Name of the algorithm that requires a directed graph.
+    """
+
+    def __init__(self, algorithm: str):
+        self._init_args = (algorithm,)
+        self.algorithm = algorithm
+        super().__init__(
+            f"'{algorithm}' requires a directed graph (nx.DiGraph). "
+            f"An undirected graph (nx.Graph) was provided. "
+            f"Convert with G.to_directed() if appropriate."
+        )
+
+
 
 class UnsupportedInputError(GraphError, TypeError):
     """Raised when an input is not of a supported kind (e.g. not a NetworkX
@@ -243,3 +261,19 @@ def validate_undirected(
     """
     if isinstance(graph, nx.DiGraph):
         raise UndirectedGraphRequiredError(algorithm)
+
+
+def validate_directed(
+    graph: Union[nx.Graph, nx.DiGraph], algorithm: str
+) -> None:
+    """Validate that the graph is directed.
+
+    Raises:
+        UnsupportedInputError:      If ``graph`` is not a NetworkX graph.
+        DirectedGraphRequiredError: If an undirected graph is given.
+    """
+    if not isinstance(graph, nx.Graph):
+        raise UnsupportedInputError(
+            "graph", f"{algorithm} expects a NetworkX graph, got {type(graph).__name__}")
+    if not isinstance(graph, nx.DiGraph):
+        raise DirectedGraphRequiredError(algorithm)

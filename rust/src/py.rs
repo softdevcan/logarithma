@@ -11,7 +11,9 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use pyo3::{PyTraverseError, PyVisit};
 
+use crate::bf;
 use crate::bfs;
+use crate::centrality;
 use crate::graph::{CsrBuilder, CsrGraph};
 use crate::sssp::{self, Reached, Run, Scratch};
 
@@ -27,6 +29,14 @@ fn lg_error(py: Python<'_>, class: &str, args: Vec<Bound<'_, PyAny>>) -> PyErr {
 }
 
 type Items<'py> = Vec<(Bound<'py, PyAny>, Bound<'py, PyAny>)>;
+
+/// `(cycle node, dist, pred, paths)` of a Bellman-Ford run.
+type BfResult<'py> = (
+    Option<Bound<'py, PyAny>>,
+    Option<Bound<'py, PyDict>>,
+    Bound<'py, PyDict>,
+    Option<Bound<'py, PyDict>>,
+);
 
 /// `(levels, paths)` of a BFS, each present only when requested.
 type MaybeDicts<'py> = (Option<Bound<'py, PyDict>>, Option<Bound<'py, PyDict>>);
@@ -361,12 +371,23 @@ impl PyCsrGraph {
         run: &Run,
         sc: &Scratch,
     ) -> PyResult<Bound<'py, PyDict>> {
+        self.paths_of(py, &run.order, &run.discovered, |v| sc.parent(v))
+    }
+
+    /// `path_dict` for any run: settle `order`, `discovered` keys, `parent` of a node.
+    fn paths_of<'py>(
+        &self,
+        py: Python<'py>,
+        order: &[u32],
+        discovered: &[u32],
+        parent: impl Fn(usize) -> u32,
+    ) -> PyResult<Bound<'py, PyDict>> {
         let nodes = self.nodes.bind(py);
         let mut built: std::collections::HashMap<u32, Bound<'py, PyList>> =
-            std::collections::HashMap::with_capacity(run.order.len());
-        for &v in &run.order {
+            std::collections::HashMap::with_capacity(order.len());
+        for &v in order {
             let node = nodes.get_item(v as usize)?;
-            let parent = sc.parent(v as usize);
+            let parent = parent(v as usize);
             let path = match built.get(&parent) {
                 Some(pp) if parent != sssp::NONE => {
                     // `pp + [node]`: one exact-size allocation, like NetworkX's `p1 + [w]`
@@ -379,7 +400,7 @@ impl PyCsrGraph {
             built.insert(v, path);
         }
         let out = PyDict::new(py);
-        for v in &run.discovered {
+        for v in discovered {
             if let Some(path) = built.get(v) {
                 out.set_item(nodes.get_item(*v as usize)?, path)?;
             }
@@ -643,7 +664,9 @@ impl PyCsrGraph {
     /// Multi-source Dijkstra (NetworkX `_dijkstra_multisource` semantics).
     /// Returns `(dist, paths)`; `paths` is None unless requested. Weights must be
     /// non-negative (checked by the Python layer). Missing nodes raise KeyError.
-    #[pyo3(signature = (sources, target = None, cutoff = None, paths = false))]
+    /// `settle_keys`: key `paths` in settle order (NetworkX >= 3.6) instead of
+    /// discovery order (<= 3.5).
+    #[pyo3(signature = (sources, target = None, cutoff = None, paths = false, settle_keys = false))]
     fn dijkstra<'py>(
         &self,
         py: Python<'py>,
@@ -651,6 +674,7 @@ impl PyCsrGraph {
         target: Option<Bound<'py, PyAny>>,
         cutoff: Option<f64>,
         paths: bool,
+        settle_keys: bool,
     ) -> PyResult<(Bound<'py, PyDict>, Option<Bound<'py, PyDict>>)> {
         let src = self.ids(py, &sources)?;
         let tgt = target.map(|t| self.index_of(py, &t)).transpose()?;
@@ -669,6 +693,9 @@ impl PyCsrGraph {
                     }
                     Some(out)
                 }
+                (true, None) if settle_keys => {
+                    Some(self.paths_of(py, &run.order, &run.order, |v| sc.parent(v))?)
+                }
                 (true, None) => Some(self.path_dict(py, &run, &sc)?),
             };
             let d = self.dist_dict(py, &run.order, &src, |_, v| sc.dist(v))?;
@@ -678,18 +705,21 @@ impl PyCsrGraph {
         result
     }
 
-    /// Bidirectional Dijkstra (NetworkX `_bidirectional_dijkstra` semantics):
-    /// `(distance, path)`, or None if `target` is unreachable.
+    /// Bidirectional Dijkstra (NetworkX `bidirectional_dijkstra` semantics):
+    /// `(distance, path)`, or None if `target` is unreachable. `live`: NetworkX
+    /// >= 3.6 path construction (see `sssp::bidirectional_in`).
+    #[pyo3(signature = (source, target, live = false))]
     fn bidirectional<'py>(
         &self,
         py: Python<'py>,
         source: Bound<'py, PyAny>,
         target: Bound<'py, PyAny>,
+        live: bool,
     ) -> PyResult<Option<(Bound<'py, PyAny>, Bound<'py, PyList>)>> {
         let (s, t) = (self.index_of(py, &source)?, self.index_of(py, &target)?);
         let (fwd, bwd) = (&self.csr, self.reverse());
         let mut sc = [self.take_scratch(), self.take_scratch()];
-        let found = py.detach(|| sssp::bidirectional_in(fwd, bwd, &mut sc, s, t));
+        let found = py.detach(|| sssp::bidirectional_in(fwd, bwd, &mut sc, s, t, live));
         let [a, b] = sc;
         self.give_scratch(a);
         self.give_scratch(b);
@@ -818,6 +848,183 @@ impl PyCsrGraph {
             seen.set_item(&node, p.level[i])?;
         }
         Ok((pred, seen))
+    }
+
+    /// Betweenness of every node before NetworkX's `_rescale` (node order), from
+    /// `sources` in the order given. BFS when `weighted` is false (weights ignored),
+    /// else Dijkstra (non-negative weights; the Python layer checks). Sources run in
+    /// parallel, `chunk` at a time; their contributions are added in source order.
+    #[pyo3(signature = (sources, weighted, endpoints, chunk))]
+    fn betweenness(
+        &self,
+        py: Python<'_>,
+        sources: Vec<Bound<'_, PyAny>>,
+        weighted: bool,
+        endpoints: bool,
+        chunk: usize,
+    ) -> PyResult<Vec<f64>> {
+        let src = self.ids(py, &sources)?;
+        let csr = &self.csr;
+        let mut bc = vec![0.0; csr.n()];
+        for part in src.chunks(chunk.max(1)) {
+            let parts = py.detach(|| centrality::contributions(csr, part, weighted));
+            centrality::accumulate(&mut bc, part, &parts, endpoints);
+            py.check_signals()?; // Ctrl+C between batches (the whole job may take long)
+        }
+        Ok(bc)
+    }
+
+    /// NetworkX `closeness_centrality` of each of `nodes` (in that order). Searches
+    /// the reverse graph of a directed graph, as NetworkX does with `G.reverse()`.
+    #[pyo3(signature = (nodes, weighted, wf_improved))]
+    fn closeness(
+        &self,
+        py: Python<'_>,
+        nodes: Vec<Bound<'_, PyAny>>,
+        weighted: bool,
+        wf_improved: bool,
+    ) -> PyResult<Vec<f64>> {
+        let ids = self.ids(py, &nodes)?;
+        let g = self.reverse();
+        let exact_int = !weighted || self.int_dist;
+        let mut out = Vec::with_capacity(ids.len());
+        // nodes are independent: batches keep Ctrl+C responsive on long runs. A batch
+        // does ~n work per node, so it shrinks as n grows (never below one node per thread).
+        let batch = ((1usize << 22) / self.csr.n().max(1))
+            .min(256)
+            .max(rayon::current_num_threads());
+        for part in ids.chunks(batch) {
+            out.extend(
+                py.detach(|| centrality::closeness(g, part, weighted, exact_int, wf_improved)),
+            );
+            py.check_signals()?;
+        }
+        Ok(out)
+    }
+
+    /// NetworkX `_inner_bellman_ford` from `sources` (each starting at distance 0
+    /// with no predecessors). Returns `(cycle, dist, pred, paths)`: `cycle` is the
+    /// node where a negative cycle was detected (then `dist` and `paths` are None).
+    /// `paths` (if `want_paths`) maps `target`, or else every reached node, to the
+    /// first path `_build_paths_from_predecessors` yields (None if it yields none);
+    /// an unreached `target` is left out.
+    #[pyo3(signature = (sources, heuristic = true, want_paths = false, target = None))]
+    fn bellman_ford<'py>(
+        &self,
+        py: Python<'py>,
+        sources: Vec<Bound<'py, PyAny>>,
+        heuristic: bool,
+        want_paths: bool,
+        target: Option<Bound<'py, PyAny>>,
+    ) -> PyResult<BfResult<'py>> {
+        let src = self.ids(py, &sources)?;
+        let tgt = target.map(|t| self.index_of(py, &t)).transpose()?;
+        let csr = &self.csr;
+        let st = py.detach(|| bf::inner_bellman_ford(csr, &src, heuristic));
+        let nodes = self.nodes.bind(py);
+        let pred = PyDict::new(py);
+        for &v in &st.order {
+            let preds = st.preds[v as usize]
+                .iter()
+                .map(|&p| nodes.get_item(p as usize))
+                .collect::<PyResult<Vec<_>>>()?;
+            pred.set_item(nodes.get_item(v as usize)?, PyList::new(py, preds)?)?;
+        }
+        if let Some(c) = st.cycle {
+            // NetworkX appends to pred[c] even if c had no dist entry yet
+            let node = nodes.get_item(c as usize)?;
+            if !pred.contains(&node)? {
+                let preds = st.preds[c as usize]
+                    .iter()
+                    .map(|&p| nodes.get_item(p as usize))
+                    .collect::<PyResult<Vec<_>>>()?;
+                pred.set_item(&node, PyList::new(py, preds)?)?;
+            }
+            return Ok((Some(node), None, pred, None));
+        }
+        let dist = self.dist_dict(py, &st.order, &src, |_, v| st.dist[v])?;
+        let paths = if want_paths {
+            let mut is_source = vec![false; csr.n()];
+            for &s in &src {
+                is_source[s] = true;
+            }
+            let reached: Vec<usize> = match tgt {
+                Some(t) if st.order.contains(&(t as u32)) => vec![t],
+                Some(_) => Vec::new(),
+                None => st.order.iter().map(|&v| v as usize).collect(),
+            };
+            let out = PyDict::new(py);
+            let mut seen = vec![false; csr.n()];
+            for v in reached {
+                let path = match bf::first_path(&st, &is_source, v, &mut seen) {
+                    Some(ids) => self.node_path(py, &ids)?.into_any(),
+                    None => py.None().into_bound(py),
+                };
+                out.set_item(nodes.get_item(v)?, path)?;
+            }
+            Some(out)
+        } else {
+            None
+        };
+        Ok((None, Some(dist), pred, paths))
+    }
+
+    /// Whether some self-loop has a negative weight (anywhere in the graph).
+    fn negative_selfloop(&self) -> bool {
+        (0..self.csr.n()).any(|u| self.csr.neighbors(u).any(|(v, w)| v == u && w < 0.0))
+    }
+
+    /// NetworkX `negative_edge_cycle`: Bellman-Ford from an added node with an
+    /// arc of weight 1 to every node (the caller handles graphs without edges).
+    #[pyo3(signature = (heuristic = true))]
+    fn has_negative_cycle(&self, py: Python<'_>, heuristic: bool) -> bool {
+        let csr = &self.csr;
+        py.detach(|| {
+            let aug = bf::with_super_source(csr, !self.directed);
+            bf::inner_bellman_ford(&aug, &[csr.n()], heuristic)
+                .cycle
+                .is_some()
+        })
+    }
+
+    /// NetworkX `johnson`: `("cycle", None)` on a negative cycle,
+    /// `("negative", None)` if a reweighted arc is negative (NetworkX's Dijkstra
+    /// could raise: let NetworkX run it), else `("ok", {node: paths})`.
+    /// `settle_keys`: paths keyed like NetworkX >= 3.6 (see `dijkstra`).
+    #[pyo3(signature = (settle_keys = false))]
+    fn johnson<'py>(
+        &self,
+        py: Python<'py>,
+        settle_keys: bool,
+    ) -> PyResult<(&'static str, Option<Bound<'py, PyDict>>)> {
+        let csr = &self.csr;
+        let n = csr.n();
+        let all: Vec<usize> = (0..n).collect();
+        let st = py.detach(|| bf::inner_bellman_ford(csr, &all, true));
+        if st.cycle.is_some() {
+            return Ok(("cycle", None));
+        }
+        let Some(rw) = py.detach(|| bf::johnson_weights(csr, &st.dist)) else {
+            return Ok(("negative", None));
+        };
+        let nodes = self.nodes.bind(py);
+        let out = PyDict::new(py);
+        for chunk in all.chunks(64) {
+            let runs: Vec<sssp::Sssp> = py.detach(|| {
+                use rayon::prelude::*;
+                chunk
+                    .par_iter()
+                    .map(|&s| sssp::dijkstra(&rw, &[s], None, None))
+                    .collect()
+            });
+            for (&s, r) in chunk.iter().zip(&runs) {
+                let keys = if settle_keys { &r.order } else { &r.discovered };
+                let paths = self.paths_of(py, &r.order, keys, |v| r.parent[v])?;
+                out.set_item(nodes.get_item(s)?, paths)?;
+            }
+            py.check_signals()?; // Ctrl+C between chunks (the output is n^2)
+        }
+        Ok(("ok", Some(out)))
     }
 
     /// Bidirectional BFS (NetworkX `bidirectional_shortest_path`): the path, or

@@ -48,6 +48,7 @@ from .exceptions import (
     InvalidWeightError,
     NotDAGError,
     UndirectedGraphRequiredError,
+    DirectedGraphRequiredError,
     UnsupportedInputError,
 )
 
@@ -94,6 +95,7 @@ __all__ = [
     'InvalidModeError',
     'NotDAGError',
     'UndirectedGraphRequiredError',
+    'DirectedGraphRequiredError',
     'InvalidWeightError',
     'UnsupportedInputError',
 ]

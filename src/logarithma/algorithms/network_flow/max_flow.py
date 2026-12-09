@@ -20,6 +20,7 @@ import networkx as nx
 
 from logarithma.algorithms.exceptions import (
     InvalidModeError,
+    UnsupportedInputError,
     validate_graph,
     validate_source,
     validate_target,
@@ -57,13 +58,18 @@ def max_flow(
           'residual_graph': nx.DiGraph — residual network after max flow
 
     Raises:
-        EmptyGraphError:   Graph has no nodes.
-        NodeNotFoundError: source or sink not in graph.
-        InvalidModeError:  Unknown method string.
+        EmptyGraphError:       Graph has no nodes.
+        UnsupportedInputError: A MultiGraph / MultiDiGraph was given (as in NetworkX).
+        NodeNotFoundError:     source or sink not in graph.
+        InvalidModeError:      Unknown method string.
 
     Time Complexity: O(V * E^2)
     """
     validate_graph(graph, 'max_flow')
+    if graph.is_multigraph():
+        raise UnsupportedInputError(
+            "graph", "max_flow does not support MultiGraph / MultiDiGraph; "
+            "merge parallel edges first (their capacities add up)")
     validate_source(graph, source)
     validate_target(graph, sink)
     if method not in _VALID_METHODS:

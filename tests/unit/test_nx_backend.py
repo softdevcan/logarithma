@@ -30,6 +30,11 @@ def _graphs():
     return {"directed": D, "undirected": U, "multi": M}
 
 
+def _r(result):
+    """repr of a result; iterators (NetworkX 3.4) are drained first."""
+    return repr(list(result) if hasattr(result, "__next__") else result)
+
+
 def _both(name, *args, **kwargs):
     """(networkx result or exception, logarithma-backend result or exception)."""
     out = []
@@ -309,7 +314,7 @@ def test_unweighted_reuses_a_weighted_conversion():
 
 
 def test_cheap_functions_wait_for_a_converted_graph():
-    G = nx.path_graph(nx_backend.SMALL_GRAPH, create_using=nx.DiGraph)
+    G = nx.path_graph(nx_backend.SMALL_UNWEIGHTED_GRAPH, create_using=nx.DiGraph)
     assert nx_backend.should_run("bidirectional_shortest_path", (G, 0, 5), {}) is not True
     assert nx_backend.should_run("single_source_shortest_path", (G, 0), {}) is True
     assert nx_backend.should_run("predecessor", (G, 0), {}) is True  # measured faster even with conversion
@@ -323,7 +328,7 @@ def test_unweighted_on_lg_graph_ignores_its_weight():
     g = lg.Graph(G, weight="cost")
     assert nx_backend.can_run("single_source_shortest_path", (g, 0), {}) is True
     assert nx.single_source_shortest_path(g, 0) == {0: [0], 1: [0, 1], 2: [0, 2]}
-    assert repr(nx.single_target_shortest_path_length(g, 2)) == repr(
+    assert _r(nx.single_target_shortest_path_length(g, 2)) == _r(
         nx.single_target_shortest_path_length(G, 2, backend="networkx"))
 
 
@@ -350,7 +355,7 @@ def _out_of_order_digraph():
 def test_user_built_directed_lg_graph_matches_networkx(name, args):
     G = _out_of_order_digraph()
     g = lg.Graph(G)
-    assert repr(getattr(nx, name)(g, *args)) == repr(getattr(nx, name)(G, *args, backend="networkx"))
+    assert _r(getattr(nx, name)(g, *args)) == _r(getattr(nx, name)(G, *args, backend="networkx"))
 
 
 @pytest.mark.parametrize("directed", [False, True])
@@ -380,3 +385,254 @@ def test_emptied_multigraph_key_dict_goes_to_networkx():
         assert ref == got
     with pytest.raises(lg.InvalidWeightError):
         lg.Graph(M)
+
+
+# -- centrality (NetworkX centrality/betweenness.py, closeness.py) ------------
+
+
+def _centrality_graph(seed, n, kind, cls):
+    import random
+
+    rnd = random.Random(seed)
+    G = cls()
+    labels = list(range(n)) if seed % 2 else [f"c{i}" for i in rnd.sample(range(500), n)]
+    rnd.shuffle(labels)
+    G.add_nodes_from(labels)
+    for _ in range(rnd.randint(0, 4 * n)):
+        w = {"int": rnd.randint(1, 5), "float": rnd.random(), "zero": rnd.choice([0, 1, 1]),
+             "ties": rnd.choice([1, 2])}[kind]
+        G.add_edge(rnd.choice(labels), rnd.choice(labels), weight=w, dist=w)
+    return G, labels
+
+
+CENTRALITY_CALLS = [
+    ("betweenness_centrality", {}),
+    ("betweenness_centrality", {"normalized": False}),
+    ("betweenness_centrality", {"endpoints": True}),
+    ("betweenness_centrality", {"weight": "weight"}),
+    ("betweenness_centrality", {"weight": "weight", "endpoints": True, "normalized": False}),
+    ("betweenness_centrality", {"k": 3, "seed": 7}),
+    ("betweenness_centrality", {"k": 3, "seed": 7, "weight": "weight", "endpoints": True}),
+    ("closeness_centrality", {}),
+    ("closeness_centrality", {"distance": "dist"}),
+    ("closeness_centrality", {"distance": "dist", "wf_improved": False}),
+]
+
+
+@pytest.mark.parametrize("seed", range(24))
+def test_centrality_random_graphs_bit_identical(seed):
+    kind = ["int", "float", "zero", "ties"][seed % 4]
+    cls = [nx.Graph, nx.DiGraph, nx.MultiGraph, nx.MultiDiGraph][(seed // 4) % 4]
+    G, labels = _centrality_graph(seed, 12 + seed, kind, cls)
+    for name, kwargs in CENTRALITY_CALLS + [("closeness_centrality", {"u": labels[0]}),
+                                            ("closeness_centrality", {"u": labels[-1], "distance": "dist"})]:
+        ref, got = _both(name, G, **kwargs)
+        assert ref == got, (name, kwargs)
+
+
+def test_betweenness_zero_weight_cycle_credits_pop_time_dependency():
+    # minimal repro: NetworkX adds delta[w] when w is popped; a later pop through the
+    # zero-weight cycle raises it, but the total keeps the earlier value
+    G = nx.DiGraph([(0, 5, {"weight": 0}), (5, 0, {"weight": 0})])
+    ref, got = _both("betweenness_centrality", G, weight="weight", normalized=False)
+    assert ref == got == ("ok", "{0: 0.0, 5: 0.0}")
+
+
+@pytest.mark.parametrize("weights", [
+    [(0, 1, -1), (1, 2, 3), (0, 2, 1)],        # negative
+    [(0, 1, 0.5), (1, 2, 1), (0, 2, 2)],       # mixed int / float
+    [(0, 1, float("nan")), (1, 2, 1)],         # NaN
+])
+def test_weighted_centrality_delegated_inputs(weights):
+    G = nx.DiGraph()
+    G.add_weighted_edges_from(weights)
+    for name, kwargs in [("betweenness_centrality", {"weight": "weight"}),
+                         ("closeness_centrality", {"distance": "weight"}),
+                         ("betweenness_centrality", {}), ("closeness_centrality", {})]:
+        ref, got = _both(name, G, **kwargs)
+        assert ref == got, (name, kwargs)
+
+
+def test_centrality_errors_and_odd_arguments():
+    G = nx.path_graph(5)
+    for name, kwargs in [("closeness_centrality", {"u": "missing"}), ("closeness_centrality", {"u": [1]}),
+                         ("betweenness_centrality", {"k": 99, "seed": 1}),
+                         ("betweenness_centrality", {"k": 5, "seed": 1})]:  # k == n: no sampling
+        ref, got = _both(name, G, **kwargs)
+        assert ref == got, (name, kwargs)
+
+
+def test_centrality_on_lg_graph():
+    G = nx.DiGraph()
+    G.add_edge("s", "a", weight=1, cost=10)
+    G.add_edge("a", "t", weight=1, cost=10)
+    G.add_edge("s", "t", weight=5, cost=1)
+    g = lg.Graph(G, weight="cost")
+    assert nx_backend.can_run("betweenness_centrality", (g,), {}) is True  # BFS: weights unused
+    assert nx_backend.can_run("betweenness_centrality", (g,), {"weight": "cost"}) is True
+    assert nx_backend.can_run("betweenness_centrality", (g,), {"weight": "weight"}) is not True
+    assert nx_backend.can_run("closeness_centrality", (g,), {"distance": "weight"}) is not True
+    assert repr(nx.betweenness_centrality(g, weight="cost")) == repr(
+        nx.betweenness_centrality(G, weight="cost", backend="networkx"))
+    assert repr(nx.closeness_centrality(g, distance="cost")) == repr(
+        nx.closeness_centrality(G, distance="cost", backend="networkx"))
+
+
+# -- Bellman-Ford family and johnson (NetworkX shortest_paths/weighted.py) ----
+
+
+def _negative_graph(seed):
+    import random
+
+    rnd = random.Random(seed)
+    n = rnd.randint(1, 16)
+    G = rnd.choice([nx.Graph, nx.DiGraph, nx.MultiGraph, nx.MultiDiGraph, nx.DiGraph, nx.DiGraph])()
+    labels = list(range(n)) if seed % 2 else [f"b{i}" for i in rnd.sample(range(500), n)]
+    rnd.shuffle(labels)
+    G.add_nodes_from(labels)
+    kind = rnd.choice(["pos", "neg", "negf", "ties", "zero", "selfneg"])
+    for _ in range(rnd.randint(0, 3 * n)):
+        u, v = rnd.choice(labels), rnd.choice(labels)
+        if kind == "selfneg" and rnd.random() < 0.1:
+            v = u
+        w = {"pos": rnd.randint(1, 9), "neg": rnd.randint(-3, 9), "negf": rnd.choice([-0.5, 0.25, 1.5]),
+             "ties": rnd.choice([1, 2, -1]), "zero": rnd.choice([0, 1, -1, 0]),
+             "selfneg": rnd.randint(-2, 5)}[kind]
+        G.add_edge(u, v, weight=w)
+    return G, rnd.choice(labels), rnd.choice(labels)
+
+
+@pytest.mark.parametrize("seed", range(60))
+def test_bellman_ford_family_random_graphs(seed):
+    G, s, t = _negative_graph(seed)
+    for name, args, kwargs in [
+        ("bellman_ford_predecessor_and_distance", (s,), {}),
+        ("bellman_ford_predecessor_and_distance", (s,), {"heuristic": False}),
+        ("bellman_ford_path", (s, t), {}),
+        ("bellman_ford_path_length", (s, t), {}),
+        ("single_source_bellman_ford", (s,), {}),
+        ("single_source_bellman_ford", (s,), {"target": t}),
+        ("single_source_bellman_ford_path", (s,), {}),
+        ("single_source_bellman_ford_path_length", (s,), {}),
+        ("all_pairs_bellman_ford_path_length", (), {}),
+        ("all_pairs_bellman_ford_path", (), {}),
+        ("negative_edge_cycle", (), {}),
+        ("negative_edge_cycle", (), {"heuristic": False}),
+        ("find_negative_cycle", (s,), {}),
+        ("johnson", (), {}),
+    ]:
+        ref, got = _both(name, G, *args, **kwargs)
+        assert ref == got, (name, args, kwargs)
+
+
+def test_bellman_ford_errors_match_networkx():
+    cyc = nx.DiGraph([(0, 1, {"weight": 1}), (1, 2, {"weight": -3}), (2, 0, {"weight": 1}), (3, 0, {"weight": 1})])
+    dag = nx.DiGraph([(0, 1, {"weight": -1}), (1, 2, {"weight": 2})])
+    undirected_neg = nx.Graph([(0, 1, {"weight": -1})])  # every negative undirected edge is a cycle
+    for G in (cyc, dag, undirected_neg):
+        for name, args in [("bellman_ford_path_length", (0, 2)), ("single_source_bellman_ford", (0,)),
+                           ("bellman_ford_path_length", ("missing", 0)), ("bellman_ford_path", (0, "missing")),
+                           ("find_negative_cycle", (0,)), ("find_negative_cycle", (3,)),
+                           ("find_negative_cycle", ("missing",)), ("negative_edge_cycle", ()), ("johnson", ())]:
+            ref, got = _both(name, G, *args)
+            assert ref == got, (G, name, args)
+
+
+# -- a cached weighted conversion must not answer a weight=None call ----------
+
+WEIGHT_ORDER_CALLS = [
+    ("single_source_dijkstra_path_length", (0,)), ("single_source_dijkstra_path", (0,)),
+    ("single_source_dijkstra", (0,)), ("multi_source_dijkstra_path_length", ({0},)),
+    ("multi_source_dijkstra_path", ({0},)), ("multi_source_dijkstra", ({0},)),
+    ("dijkstra_path_length", (0, 3)), ("dijkstra_path", (0, 3)), ("bidirectional_dijkstra", (0, 3)),
+    ("all_pairs_dijkstra_path_length", ()), ("all_pairs_dijkstra_path", ()), ("all_pairs_dijkstra", ()),
+    ("bellman_ford_predecessor_and_distance", (0,)), ("bellman_ford_path", (0, 3)),
+    ("bellman_ford_path_length", (0, 3)), ("single_source_bellman_ford", (0,)),
+    ("single_source_bellman_ford_path", (0,)), ("single_source_bellman_ford_path_length", (0,)),
+    ("all_pairs_bellman_ford_path_length", ()), ("all_pairs_bellman_ford_path", ()),
+    ("negative_edge_cycle", ()), ("find_negative_cycle", (0,)), ("johnson", ()),
+    ("betweenness_centrality", ()), ("closeness_centrality", ()),
+]
+
+
+@pytest.mark.parametrize("name,args", WEIGHT_ORDER_CALLS, ids=[c[0] for c in WEIGHT_ORDER_CALLS])
+def test_weighted_conversion_is_not_reused_for_another_weight(name, args):
+    # found by hakem-api 2026-12-09; in v0.8.0 dijkstra_path_length(weight=None) answered 12, not 2
+    param = "distance" if name == "closeness_centrality" else "weight"
+    G = nx.DiGraph()
+    G.add_edges_from([(0, 1, {"weight": 5, "cost": 2}), (1, 2, {"weight": 7, "cost": 1}),
+                      (2, 3, {"weight": -1, "cost": 4}), (0, 3, {"weight": 20, "cost": 9}),
+                      (3, 0, {"weight": -3, "cost": 1})])
+    if name in ("negative_edge_cycle", "find_negative_cycle"):
+        G[2][3]["weight"] = -30  # a negative cycle under "weight" only
+    elif name not in ("bellman_ford_predecessor_and_distance", "bellman_ford_path", "bellman_ford_path_length",
+                      "single_source_bellman_ford", "single_source_bellman_ford_path",
+                      "single_source_bellman_ford_path_length", "all_pairs_bellman_ford_path_length",
+                      "all_pairs_bellman_ford_path", "johnson"):
+        G[2][3]["weight"], G[3][0]["weight"] = 1, 3  # Dijkstra family: non-negative
+    for w in ("weight", None, "cost", None):
+        ref, got = _both(name, G, *args, **{param: w})
+        assert ref == got, (name, w)
+
+
+def _negative_cycle_edge_cases():
+    loop = nx.DiGraph([(0, 0, {"weight": -1e-20}), (0, 1, {"weight": 0.5})])  # 1 + w == 1.0
+    multi = nx.MultiDiGraph()
+    multi.add_edge(0, 0, weight=-1e-20)
+    multi.add_edge(0, 0, weight=3.0)
+    inf_loop = nx.DiGraph([(0, 0, {"weight": float("-inf")}), (0, 1, {"weight": 1.0})])
+    undirected_inf = nx.Graph([(0, 1, {"weight": float("-inf")}), (2, 3, {"weight": -1.0})])
+    return [loop, multi, inf_loop, undirected_inf]
+
+
+@pytest.mark.parametrize("heuristic", [True, False])
+@pytest.mark.parametrize("case", range(4))
+def test_negative_edge_cycle_edge_cases(case, heuristic):  # found by hakem-dogruluk 2026-12-09
+    G = _negative_cycle_edge_cases()[case]
+    ref, got = _both("negative_edge_cycle", G, heuristic=heuristic)
+    assert ref == got
+
+
+def test_bellman_ford_predecessor_and_distance_default_heuristic_is_networkx():
+    import inspect
+
+    ours = inspect.signature(nx_backend.bellman_ford_predecessor_and_distance).parameters["heuristic"]
+    theirs = inspect.signature(nx.bellman_ford_predecessor_and_distance.orig_func).parameters["heuristic"]
+    assert ours.default == theirs.default
+
+
+def test_other_weight_conversion_is_reused_and_dropped_with_the_cache():
+    G = nx.gnm_random_graph(120, 500, seed=4, directed=True)
+    for u, v, d in G.edges(data=True):
+        d["weight"] = (u + v) % 5 + 1
+    nx.single_source_dijkstra_path_length(G, 0, backend="logarithma")  # caches weight="weight"
+    for _ in range(2):
+        assert nx.single_source_dijkstra_path_length(G, 0, weight=None, backend="logarithma") == \
+            nx.single_source_dijkstra_path_length(G, 0, weight=None, backend="networkx")
+    assert len(nx_backend._OTHER_WEIGHTS) >= 1
+    G.add_edge(0, 119, weight=1)  # NetworkX clears its cache; the stale unit graph must not answer
+    gc.collect()
+    assert nx.single_source_dijkstra_path_length(G, 0, weight=None, backend="logarithma") == \
+        nx.single_source_dijkstra_path_length(G, 0, weight=None, backend="networkx")
+
+
+def test_unknown_rescale_signature_runs_networkx(monkeypatch):  # future NetworkX versions
+    import inspect
+
+    fake = inspect.Signature([inspect.Parameter(p, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+                              for p in ("betweenness", "n", "brand_new_param")]).parameters
+    monkeypatch.setattr(nx_backend, "_rescale_params", lambda: fake)
+    assert nx_backend._rescale_known() is False
+    G = nx.gnm_random_graph(40, 120, seed=2, directed=True)
+    ref, got = _both("betweenness_centrality", G)
+    assert ref == got
+
+
+def test_small_graph_thresholds_per_family():  # values measured: see their comments in nx_backend
+    for name, small in [("dijkstra_path_length", nx_backend.SMALL_GRAPH),
+                        ("bellman_ford_path_length", nx_backend.SMALL_GRAPH),
+                        ("single_source_shortest_path", nx_backend.SMALL_UNWEIGHTED_GRAPH),
+                        ("betweenness_centrality", nx_backend.SMALL_CENTRALITY_GRAPH)]:
+        args = (0, 1) if name.endswith("_length") else (0,) if name == "single_source_shortest_path" else ()
+        assert nx_backend.should_run(name, (nx.path_graph(small - 1), *args), {}) is not True, name
+        assert nx_backend.should_run(name, (nx.path_graph(small), *args), {}) is True, name

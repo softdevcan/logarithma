@@ -128,7 +128,7 @@ def bfs_path(
         current = queue.popleft()
         
         # Early termination if target found
-        if target and current == target:
+        if target is not None and current == target:
             break
         
         # Visit all neighbors
@@ -151,7 +151,7 @@ def bfs_path(
         return path[::-1]
     
     # Build paths dictionary
-    if target:
+    if target is not None:
         paths = {target: get_path(target)}
     else:
         paths = {node: get_path(node) for node in distances.keys()}
