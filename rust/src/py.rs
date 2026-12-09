@@ -888,8 +888,12 @@ impl PyCsrGraph {
         let g = self.reverse();
         let exact_int = !weighted || self.int_dist;
         let mut out = Vec::with_capacity(ids.len());
-        // nodes are independent: batches keep Ctrl+C responsive on long runs
-        for part in ids.chunks(256) {
+        // nodes are independent: batches keep Ctrl+C responsive on long runs. A batch
+        // does ~n work per node, so it shrinks as n grows (never below one node per thread).
+        let batch = ((1usize << 22) / self.csr.n().max(1))
+            .min(256)
+            .max(rayon::current_num_threads());
+        for part in ids.chunks(batch) {
             out.extend(
                 py.detach(|| centrality::closeness(g, part, weighted, exact_int, wf_improved)),
             );
