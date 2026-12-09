@@ -213,3 +213,6 @@ __marimo__/
 *.pdb
 src/logarithma/_core*.pyd
 src/logarithma/_core*.so
+
+# Images written to the repo root by the example scripts
+/*.png
