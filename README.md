@@ -250,10 +250,11 @@ distances = lg.breaking_barrier_sssp(G, 's')
 
 **Performance** (random directed graphs with 4 edges per node, `tests/benchmarks/results/2026-12-09_v0.9_breaking_barrier_faithful.json`):
 66–71× slower than NetworkX's Dijkstra from n = 1,000 to 8,000 (time ≈ n^1.10). Edge relaxations
-per node of the transformed graph stay between 8.0 and 9.0 from 4,000 to 512,000 nodes, and the
-paper's invariants (disjoint U_i, |P| ≤ |W|/k, Lemma 3.9) hold in every run (`2026-12-09_v0.9_breaking_barrier_ops_faithful.json`,
-`scripts/dev/bb_ops.py`); a near-linear count shows no superlinear term is left, not the paper's
-bound. Independent implementations also measure the algorithm slower than Dijkstra in practice
+per node of the transformed graph stay between 8.0 and 9.0 from 4,000 to 512,000 nodes (k = 2,
+l = 3 throughout), and the paper's invariants (disjoint U_i, |P| ≤ |W|/k, Lemma 3.9's
+|U| ≤ 4k·2^{lt}) hold in every run (`2026-12-09_v0.9_breaking_barrier_ops_faithful.json`,
+`scripts/dev/bb_ops.py`). The relaxation count shows no superlinear term; that is not the paper's
+bound, and the heap's operations are O(log n) each. Independent implementations also measure the algorithm slower than Dijkstra in practice
 (Castro et al., arXiv:2511.03007).
 
 ### Graph Traversal

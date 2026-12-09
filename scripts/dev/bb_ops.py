@@ -7,7 +7,8 @@ Same graphs as scripts/dev/bench.py (random directed G(n, m = degree*n), uniform
 weights, seed 1, source 0). Counts come from the core's debug hook
 (``breaking_barrier._STATS``): ``relax`` = edge relaxation tests, plus the
 faithfulness counters ``repull`` / ``overlap`` / ``pivots_over`` / ``lemma39`` /
-``prepend_violation`` (all 0 when the paper's invariants hold). Each row also gives
+``prepend_violation`` (all 0 when the paper's invariants hold), plus the informational
+``pseudocode_diverged`` (runs where line 22's min() would differ from B' = B). Each row also gives
 n' (nodes after the constant-degree transform, what the algorithm runs on), the
 (k, t, l) used and relax / n'. Wall time grows too slowly between log^{2/3} n and
 log n to tell the bounds apart at practical n; these counts do not depend on timing
@@ -36,7 +37,7 @@ from logarithma.algorithms.shortest_path import breaking_barrier as bb  # noqa: 
 from logarithma.algorithms.shortest_path.graph_transform import to_constant_degree  # noqa: E402
 
 
-COUNTERS = ("repull", "overlap", "pivots_over", "lemma39", "prepend_violation")
+COUNTERS = ("repull", "overlap", "pivots_over", "lemma39", "prepend_violation", "pseudocode_diverged")
 
 
 def main() -> int:

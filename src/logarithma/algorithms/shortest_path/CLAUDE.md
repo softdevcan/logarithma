@@ -7,15 +7,16 @@ Makale: Duan, Mao, Mao, Shu, Yin (2025), arXiv:2504.17033v2. PDF ve planlar yere
 ## Durum (2026-12-09, feat/bb-faithful)
 - **Makaleye sadık çekirdek** (`_run`): Alg. 1–3 satır satır; Assumption 2.1 her karşılaştırma, D değeri ve
   sınırda (key = (d, α, düğüm)), Remark 3.4 u == Pred[v] geçerli; Castro vd. (arXiv:2511.03007) düzeltmesi
-  (tamamlanan U_i D'den silinir); satır 22: D boşalınca B' = B (§3.1 adım 5, Lemma 3.9 ispatı — sözde koddaki
-  min() bunu kaçırıyordu, danisman-fable buldu); F ormanında sıkılık d ve α; log2 + `_icbrt` (tam küp güvenli).
+  (tamamlanan U_i D'den silinir); satır 22: D boşalınca B' = B (§3.1 adım 5, Lemma 3.9 ispatı s.13 — sözde koddaki
+  min() bunu kaçırıyordu, danisman-fable buldu; hakem-makale Lemma 3.7 (a),(b) ile ispatladı; `pseudocode_diverged`
+  sayacı farkın gerçek olduğunu gösteriyor: 900 oracle grafında 14, (4,3)'te 107 kez); F ormanında sıkılık d ve α; log2 + `_icbrt` (tam küp güvenli).
   W-sweep, #6 yaması, `del U` kaldırıldı.
 - **Kalan sapmalar:** D = `PullHeap` (Lemma 3.3 arayüzü, tembel ikili heap; blok yapısı/süre sınırı yok —
   kullanıcı kararıyla ertelendi, "A"); BaseCase'te DecreaseKey yerine tembel heap.
 - **Kanıt:** oracle `breaking_barrier_sssp` + `[k=..,t=..]` (5 zorlanmış) × 9 aile × 1000 seed temiz;
-  `test_paper_invariants_hold_on_oracle_graphs` (repull, overlap, pivots_over, lemma39, prepend_violation = 0);
+  `test_paper_invariants_hold_on_oracle_graphs` (repull, overlap, pivots_over, lemma39 = |U| > 4k2^{lt}, prepend_violation = 0);
   işlem sayıları `scripts/dev/bb_ops.py` → `results/2026-12-09_v0.9_breaking_barrier_ops_faithful{,_kt43}.json`
-  (relax/n' 8.0–9.0, n' 4k–512k; eğim 1.02); süre `results/2026-12-09_v0.9_breaking_barrier_faithful.json`
+  (relax/n' 8.0–9.0, n' 4k–512k, k=2 l=3 sabit; eğim 1.02; kt43'te 10.6–15.5); süre `results/2026-12-09_v0.9_breaking_barrier_faithful.json`
   (eğim 1.10, nx Dijkstra'dan 66–71x yavaş). Eğim ≈1 makale sınırını kanıtlamaz (log^{2/3} vs log ayrılmaz).
 - Undirected girdi → `DirectedGraphRequiredError`; MultiDiGraph: dönüşüm en hafif paralel kenarı alır.
 - Zorlanmış (k,t): `_sssp(graph, source, kt=(k, t))`; varsayılan parametrelerle k = 2, n' < 2^27'ye kadar.

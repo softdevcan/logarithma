@@ -88,9 +88,10 @@ def _build_int_graph(G_prime: nx.DiGraph):
 #: Debug counters, off unless a test or scripts/dev/bb_ops.py sets a dict:
 #: "relax" (edge relaxation tests), "repull" (a pulled node was already complete),
 #: "overlap" (U_i met U: Remark 3.8 disjointness broken), "pivots_over"
-#: (|P| > |W| / k, against Lemma 3.2), "lemma39" (B' < B with |U| < k 2^{lt}) and
-#: "prepend_violation" (BatchPrepend value not below min(D), Lemma 3.3's
-#: precondition). All but "relax" stay 0 when faithful.
+#: (|P| > |W| / k, against Lemma 3.2), "lemma39" (|U| > 4k 2^{lt}, against
+#: Lemma 3.9) and "prepend_violation" (BatchPrepend value not below min(D), Lemma
+#: 3.3's precondition): all 0 when faithful. Informational, not an invariant:
+#: "pseudocode_diverged" (D emptied with B'_i < B: line 22's min() would differ).
 _STATS: Optional[Dict[str, int]] = None
 
 #: B at the top level: above every (d, alpha, node) key.
@@ -256,11 +257,18 @@ def _run(adj: List[List[Tuple[int, float]]], s: int, k: int, t: int, l: int) -> 
                 stats["prepend_violation"] = stats.get("prepend_violation", 0) + 1
             D.batch_prepend(K)
         # line 22: B' = min(B'_i, B); when D emptied the execution is successful and
-        # B' = B (step 5 of §3.1 and Lemma 3.9's proof, p. 16), which min() can miss
-        Bp = B if D.is_empty() else min(Bp_i, B)
-        if stats is not None and Bp < B and len(U) < limit:
-            stats["lemma39"] = stats.get("lemma39", 0) + 1  # partial run with |U| < k 2^{lt}
+        # B' = B (§3.1 step 5; Lemma 3.9's proof, p. 13), which min() misses when the
+        # last sub-call was partial. Sound: with D empty, Lemma 3.7 (a), (b) at
+        # i = q + 1 leave no incomplete node of T(P) below B.
+        if D.is_empty():
+            if stats is not None and Bp_i < B:
+                stats["pseudocode_diverged"] = stats.get("pseudocode_diverged", 0) + 1
+            Bp = B
+        else:
+            Bp = min(Bp_i, B)
         U |= {x for x in W if key(x) < Bp}
+        if stats is not None and len(U) > 4 * k * 2 ** (level * t):
+            stats["lemma39"] = stats.get("lemma39", 0) + 1  # Lemma 3.9: |U| <= 4k 2^{lt}
         return Bp, U
 
     bmssp(l, _INF_KEY, [s])

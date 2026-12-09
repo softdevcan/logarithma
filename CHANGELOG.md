@@ -102,7 +102,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   B' = B when D empties, per §3.1 step 5 and Lemma 3.9; logarithms base 2). Removed: an extra
   propagation sweep not in the paper and two patches it needed. Evidence: oracle 1,000 seeds ×
   9 families with the paper's parameters and five forced (k, t) settings, no failure; the paper's
-  invariants hold in every run (`2026-12-09_v0.9_breaking_barrier_ops_faithful.json`); 66–71× slower than NetworkX's Dijkstra at 1,000–8,000 nodes,
+  invariants (disjoint U_i, |P| ≤ |W|/k, Lemma 3.9's |U| ≤ 4k·2^{lt}) hold in every run (`2026-12-09_v0.9_breaking_barrier_ops_faithful.json`); 66–71× slower than NetworkX's Dijkstra at 1,000–8,000 nodes,
   time ≈ n^1.10 (`2026-12-09_v0.9_breaking_barrier_faithful.json`; before: 335–767×, ≈ n^1.63). The heap D (`PullHeap`) has Lemma 3.3's
   interface, not its structure: the paper's time bound is not claimed. `BlockHeap` was removed.
 - On a directed `lg.Graph` built with `lg.Graph(G)`, `bidirectional_dijkstra` could choose a

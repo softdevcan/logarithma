@@ -338,7 +338,8 @@ def test_medium_graphs_take_the_k2_path_and_match_dijkstra(seed):
 @pytest.mark.parametrize("kt", [None, (1, 1), (2, 2), (4, 3)])
 def test_paper_invariants_hold_on_oracle_graphs(kt):
     # Remark 3.8 (U_i disjoint; no completed node pulled again, with Castro et al.'s
-    # deletion) and Lemma 3.2 (|P| <= |W| / k), counted by the core's debug hooks
+    # deletion), Lemma 3.2 (|P| <= |W| / k), Lemma 3.9 (|U| <= 4k 2^{lt}) and
+    # Lemma 3.3's BatchPrepend precondition, counted by the core's debug hooks
     from logarithma.algorithms.shortest_path import breaking_barrier as bb
     from tests.oracle import DIRECTED_NONNEG, make_graph
 

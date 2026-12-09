@@ -1506,7 +1506,8 @@ assert distances == dijkstra_dist</code></pre>
           <strong>Not the paper's bound:</strong> the paper's <code>O(m log²/³ n)</code> needs Lemma
           3.3's block structure; this implementation's heap D has its interface only. Its time
           measures about <code>n^1.10</code>; edge relaxations per node of the transformed graph stay
-          between 8.0 and 9.0 from 4,000 to 512,000 nodes, with the paper's invariants holding in
+          between 8.0 and 9.0 from 4,000 to 512,000 nodes (k = 2, l = 3 throughout), with the paper's
+          invariants (disjoint U<sub>i</sub>, |P| ≤ |W|/k, Lemma 3.9's |U| ≤ 4k·2<sup>lt</sup>) holding in
           every run (<code>2026-12-09_v0.9_breaking_barrier_ops_faithful.json</code>). Independent implementations also measure the algorithm
           slower than Dijkstra in practice (Castro et al., arXiv:2511.03007).
         </div>
