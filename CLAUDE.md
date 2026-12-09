@@ -41,6 +41,11 @@ Kullanıcı hangi dilde yazarsa o dilde yanıt ver.
 - Hakem paneli (salt okunur ajanlar): `hakem-dogruluk` + `hakem-api` (+ `rust/` değiştiyse `hakem-rust`) (sonnet, dar kapsam, paralel)
   → breaking-barrier ya da karmaşıklık iddiası varsa son kapı `hakem-makale` (opus). İstemde dosya
   listesi/diff aralığı ver; düzeltme sonrası aynı hakemi SendMessage ile sürdür.
+- Danışman `danisman-fable` (fable, salt okunur, kullanıcı kararı 2026-12-09): zor kararlarda ikinci akıl —
+  iki denemede çözülmeyen kök neden, birden çok makul tasarım, uygulanmadan önce büyük plan, çelişen hakemler.
+  Pahalı: rutin işte kullanma. İstemde soru + kanıt + elenen seçenekler; önerisi uygulanmadan önce kanıtla doğrulanır.
+- Kanıt kuralı (kullanıcı, 2026-12-09): dışa dönük hiçbir iddia kanıtsız olmaz — `results/*.json`, depoda
+  tekrarlanabilir test/oracle komutu, kod ya da kaynak gösterilen yayın. Scratch ölçümü kanıt değildir: arşivle ya da yazma.
 - Hook'lar (`.claude/settings.json` → `.claude/hooks/guard.py`): algoritma dosyası kaydedilince ilgili
   unit + oracle + known-bug testleri koşar; `rust/` kaydedilince `cargo check`; derli `_core`, `rust/target`,
   build/venv düzenlemesi ve yeni çıplak `raise ValueError/TypeError` reddedilir; sürüm yüzeyleri değişince check.py.
