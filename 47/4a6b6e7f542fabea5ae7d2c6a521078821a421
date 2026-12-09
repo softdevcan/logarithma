@@ -1,0 +1,33 @@
+llms.txt
+  s_09b81f2c9048f1::t_6993a44fc66f91 14
+.github/workflows/tests.yml
+  s_09b81f2c9048f1::t_6993a44fc66f91 39,42
+src/logarithma/__init__.py
+  s_09b81f2c9048f1::t_6993a44fc66f91 5-9
+src/logarithma/algorithms/shortest_path/breaking_barrier.py
+  s_09b81f2c9048f1::t_6993a44fc66f91 326
+CHANGELOG.md
+  s_09b81f2c9048f1::t_4a5656b842746a 45-52,58-60,74-78,106-108
+pyproject.toml
+  s_09b81f2c9048f1::t_6993a44fc66f91 8,14
+index.html
+  s_09b81f2c9048f1::t_6993a44fc66f91 382-383,390,631-633,852,1469,1512-1518,1636-1637,1639,1812
+README.md
+  s_09b81f2c9048f1::t_6993a44fc66f91 117-120,187,250,254-261,298
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.8",
+  "base_commit_sha": "474a6b6e7f542fabea5ae7d2c6a521078821a421",
+  "prompts": {},
+  "sessions": {
+    "s_09b81f2c9048f1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "190564be-cba3-456f-827e-1f25fc10c784",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "softdevcan <akyildirimcan@gmail.com>"
+    }
+  }
+}
