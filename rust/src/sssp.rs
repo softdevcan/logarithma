@@ -299,12 +299,15 @@ pub fn dijkstra_many(g: &CsrGraph, sources: &[usize], cutoff: Option<f64>) -> Ve
 /// Bidirectional Dijkstra from `s` to `t` using scratches `sc[0]` (forward) and
 /// `sc[1]` (backward). `bwd` is the reverse graph (the same graph for undirected
 /// input). Returns `(distance, path)` or `None` if `t` is unreachable.
+/// `live`: build the path from the meeting node's parents at return time
+/// (NetworkX >= 3.6) instead of those frozen when it was recorded (<= 3.5).
 pub fn bidirectional_in(
     fwd: &CsrGraph,
     bwd: &CsrGraph,
     sc: &mut [Scratch; 2],
     s: usize,
     t: usize,
+    live: bool,
 ) -> Option<(f64, Vec<u32>)> {
     let n = fwd.n();
     if s >= n || t >= n || bwd.n() != n {
@@ -336,7 +339,14 @@ pub fn bidirectional_in(
         }
         sc[dir].dist[v] = d;
         if sc[1 - dir].settled(v) {
-            return best.map(|(total, w, p0, p1)| (total, join_path(sc, w, p0, p1)));
+            return best.map(|(total, w, p0, p1)| {
+                let (p0, p1) = if live {
+                    (sc[0].parent(w), sc[1].parent(w))
+                } else {
+                    (p0, p1)
+                };
+                (total, join_path(sc, w, p0, p1))
+            });
         }
         let g = if dir == 0 { fwd } else { bwd };
         for (w, cost) in g.neighbors(v) {
@@ -374,7 +384,7 @@ pub fn bidirectional(
     t: usize,
 ) -> Option<(f64, Vec<u32>)> {
     let mut sc = [Scratch::new(fwd.n()), Scratch::new(fwd.n())];
-    bidirectional_in(fwd, bwd, &mut sc, s, t)
+    bidirectional_in(fwd, bwd, &mut sc, s, t, false)
 }
 
 /// Forward chain to `w` (via frozen parent `p0`) + backward chain from `w` (via `p1`).

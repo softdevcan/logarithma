@@ -82,16 +82,34 @@ UNWEIGHTED = (
     "bidirectional_shortest_path",
     "predecessor",
 )
+#: NetworkX weighted.py, Bellman-Ford family (negative weights allowed).
+BELLMAN_FORD = (
+    "bellman_ford_predecessor_and_distance",
+    "bellman_ford_path",
+    "bellman_ford_path_length",
+    "single_source_bellman_ford",
+    "single_source_bellman_ford_path",
+    "single_source_bellman_ford_path_length",
+    "all_pairs_bellman_ford_path",
+    "all_pairs_bellman_ford_path_length",
+    "negative_edge_cycle",
+    "find_negative_cycle",
+    "johnson",
+)
 #: Shortest-path centralities (weight=None / distance=None: BFS, weights ignored).
 CENTRALITY = (
     "betweenness_centrality",
     "closeness_centrality",
 )
-FUNCTIONS = DIJKSTRA + UNWEIGHTED + CENTRALITY
+FUNCTIONS = DIJKSTRA + UNWEIGHTED + BELLMAN_FORD + CENTRALITY
 #: Parameter that names the edge attribute, when it is not ``weight``.
 _ATTR_PARAM = {"closeness_centrality": "distance"}
-#: Memory for one parallel batch of betweenness sources (each holds O(nodes reached)).
+#: Memory for one parallel batch of betweenness sources (each holds O(nodes reached),
+#: ~20 bytes per node measured).
 _BATCH_BYTES = 256 << 20
+_BYTES_PER_NODE = 20
+#: Centrality is O(n * m): converting pays off from ~20 nodes (measured), so a lower bar.
+SMALL_CENTRALITY_GRAPH = 16
 #: Functions NetworkX answers faster than a graph conversion costs: run them only
 #: on a graph that is already converted (an lg.Graph or a cached conversion).
 #: Measured: tests/benchmarks/results/2026-12-08_v0.9_unweighted.json (first call
@@ -106,6 +124,21 @@ SMALL_GRAPH = 64
 _UNIT = "\x00logarithma-unit-weight"
 
 _NOT_SET = object()
+
+
+def _nx_version() -> Tuple[int, int]:
+    import re
+
+    m = re.match(r"(\d+)\.(\d+)", nx.__version__)
+    return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+
+
+#: NetworkX >= 3.6 builds Dijkstra paths after the search: ``paths`` is keyed in
+#: settle order, and bidirectional_dijkstra joins the meeting node's current
+#: parents. Earlier versions key by discovery and freeze the meeting path.
+_NX36 = _nx_version() >= (3, 6)
+#: NetworkX < 3.5: single_target_shortest_path_length returns an iterator of pairs.
+_NX35 = _nx_version() >= (3, 5)
 
 
 # ---------------------------------------------------------------------------
@@ -214,8 +247,9 @@ def can_run(name: str, args: tuple, kwargs: dict) -> Any:
 def should_run(name: str, args: tuple, kwargs: dict) -> Any:
     G = args[0] if args else kwargs.get("G")
     if isinstance(G, nx.Graph):
-        if len(G) < SMALL_GRAPH:
-            return f"graph has fewer than {SMALL_GRAPH} nodes: NetworkX is faster without conversion"
+        small = SMALL_CENTRALITY_GRAPH if name in CENTRALITY else SMALL_GRAPH
+        if len(G) < small:
+            return f"graph has fewer than {small} nodes: NetworkX is faster without conversion"
         if name in CHEAP and not _converted(G):
             return f"NetworkX's {name} is faster than converting the graph"
     return True
@@ -254,9 +288,23 @@ def _source_graph(G: Any) -> nx.Graph:
 
 
 def _networkx(name: str, G: Any, *args: Any, **kwargs: Any) -> Any:
-    if name in DIJKSTRA and isinstance(G, Graph) and G.weight == _UNIT:
+    if (name in DIJKSTRA or name in BELLMAN_FORD) and isinstance(G, Graph) and G.weight == _UNIT:
         kwargs["weight"] = None
     return getattr(nx, name)(_source_graph(G), *args, backend="networkx", **kwargs)
+
+
+def _unweighted(G: Any) -> Any:
+    """G for a call that ignores weights. A ``_Delegate`` exists only because some
+    weight is unusable (NetworkX's cache can hand one to a weightless call): compile
+    the structure alone instead of running NetworkX."""
+    if isinstance(G, _Delegate):
+        try:
+            g = Graph._compile(G.graph, _UNIT)
+        except InvalidWeightError:  # e.g. an emptied multigraph key dict: NetworkX decides
+            return G
+        g._source = weakref.ref(G.graph)
+        return g
+    return G
 
 
 def _plain(cutoff: Any) -> bool:
@@ -276,7 +324,7 @@ def _check_sources(G: Graph, sources: Any) -> list:
 def _run(G: Graph, sources: list, target: Any = None, cutoff: Any = None, paths: bool = False):
     if target is not None and target not in G:
         target = None  # never settled: NetworkX searches everything and reports no path
-    return G._core.dijkstra(sources, target, as_cutoff(cutoff), paths)
+    return G._core.dijkstra(sources, target, as_cutoff(cutoff), paths, _NX36)
 
 
 # ---------------------------------------------------------------------------
@@ -362,7 +410,7 @@ def bidirectional_dijkstra(G, source, target, weight="weight"):
     original = G._source() if G._source is not None else None
     if original is not None:  # backward search in NetworkX's G.pred order
         G._core.ensure_pred(original)
-    found = G._core.bidirectional(source, target)
+    found = G._core.bidirectional(source, target, _NX36)
     if found is None:
         raise nx.NetworkXNoPath(f"No path between {source} and {target}.")
     return found
@@ -413,6 +461,7 @@ def _bfs(G, source, cutoff, *, lengths=True, paths=False, reverse=False):
 
 
 def single_source_shortest_path_length(G, source, cutoff=None):
+    G = _unweighted(G)
     if isinstance(G, _Delegate) or not _plain(cutoff):
         return _networkx("single_source_shortest_path_length", G, source, cutoff=cutoff)
     if source not in G:
@@ -421,6 +470,7 @@ def single_source_shortest_path_length(G, source, cutoff=None):
 
 
 def single_source_shortest_path(G, source, cutoff=None):
+    G = _unweighted(G)
     if isinstance(G, _Delegate) or not _plain(cutoff):
         return _networkx("single_source_shortest_path", G, source, cutoff=cutoff)
     if source not in G:
@@ -429,14 +479,27 @@ def single_source_shortest_path(G, source, cutoff=None):
 
 
 def single_target_shortest_path_length(G, target, cutoff=None):
+    G = _unweighted(G)
     if isinstance(G, _Delegate) or not _plain(cutoff):
         return _networkx("single_target_shortest_path_length", G, target, cutoff=cutoff)
     if target not in G:
         raise nx.NodeNotFound(f"Target {target} is not in G")
-    return _bfs(G, target, cutoff, reverse=True)[0]
+    lengths = _bfs(G, target, cutoff, reverse=True)[0]
+    if not _NX35:  # NetworkX 3.4: an iterator of (node, length), with its FutureWarning
+        import warnings
+
+        warnings.warn(
+            "\n\nsingle_target_shortest_path_length will return a dict instead of"
+            "\nan iterator in version 3.5",
+            FutureWarning,
+            stacklevel=3,
+        )
+        return iter(lengths.items())
+    return lengths
 
 
 def single_target_shortest_path(G, target, cutoff=None):
+    G = _unweighted(G)
     if isinstance(G, _Delegate) or not _plain(cutoff):
         return _networkx("single_target_shortest_path", G, target, cutoff=cutoff)
     if target not in G:
@@ -445,6 +508,7 @@ def single_target_shortest_path(G, target, cutoff=None):
 
 
 def all_pairs_shortest_path_length(G, cutoff=None):
+    G = _unweighted(G)
     if isinstance(G, _Delegate) or not _plain(cutoff):
         yield from _networkx("all_pairs_shortest_path_length", G, cutoff=cutoff)
         return
@@ -455,6 +519,7 @@ def all_pairs_shortest_path_length(G, cutoff=None):
 
 
 def all_pairs_shortest_path(G, cutoff=None):
+    G = _unweighted(G)
     if isinstance(G, _Delegate) or not _plain(cutoff):
         yield from _networkx("all_pairs_shortest_path", G, cutoff=cutoff)
         return
@@ -463,6 +528,7 @@ def all_pairs_shortest_path(G, cutoff=None):
 
 
 def bidirectional_shortest_path(G, source, target):
+    G = _unweighted(G)
     if isinstance(G, _Delegate):
         return _networkx("bidirectional_shortest_path", G, source, target)
     if source not in G:
@@ -479,6 +545,7 @@ def bidirectional_shortest_path(G, source, target):
 
 
 def predecessor(G, source, target=None, cutoff=None, return_seen=None):
+    G = _unweighted(G)
     if isinstance(G, _Delegate) or not _plain(cutoff):
         return _networkx("predecessor", G, source, target=target, cutoff=cutoff, return_seen=return_seen)
     if source not in G:
@@ -499,54 +566,265 @@ def predecessor(G, source, target=None, cutoff=None, return_seen=None):
 
 
 # ---------------------------------------------------------------------------
+# Bellman-Ford family (NetworkX: weighted.py); negative weights are fine
+# ---------------------------------------------------------------------------
+
+
+def _inexact(G: Any) -> bool:
+    """Whether the core would not reproduce NetworkX's arithmetic (see ``_delegated``)."""
+    if isinstance(G, _Delegate):
+        return True
+    core = G._core
+    return not (core.int_distances or core.float_weights)
+
+
+_UNBOUNDED = "Negative cycle detected."
+
+
+def _bellman_ford(G, source, *, heuristic=True, paths=False, target=None):
+    """NetworkX ``_bellman_ford(G, [source], ...)``: ``(dist, pred, paths)``."""
+    if source not in G:
+        raise nx.NodeNotFound(f"Source {source} not in G")
+    cycle, dist, pred, found = G._core.bellman_ford(
+        [source], bool(heuristic), paths, target if target is not None and target in G else None)
+    if cycle is not None:
+        raise nx.NetworkXUnbounded(_UNBOUNDED)
+    if paths:
+        if target is not None and target not in found:
+            raise nx.NetworkXNoPath(f"Target {target} cannot be reached from given sources")
+        if any(p is None for p in found.values()):
+            raise StopIteration  # NetworkX's next() on an exhausted path generator
+    return dist, pred, found
+
+
+def bellman_ford_predecessor_and_distance(G, source, target=None, weight="weight", heuristic=True):
+    if _inexact(G):
+        return _networkx("bellman_ford_predecessor_and_distance", G, source, target=target, weight=weight,
+                         heuristic=heuristic)
+    if source not in G:
+        raise nx.NodeNotFound(f"Node {source} is not found in the graph")
+    if G._core.negative_selfloop():
+        raise nx.NetworkXUnbounded(_UNBOUNDED)
+    if len(G) == 1:
+        return ({source: []}, {source: 0})
+    dist, pred, _ = _bellman_ford(G, source, heuristic=heuristic)
+    return (pred, dist)
+
+
+def single_source_bellman_ford(G, source, target=None, weight="weight"):
+    if _inexact(G):
+        return _networkx("single_source_bellman_ford", G, source, target=target, weight=weight)
+    if source == target:
+        if source not in G:
+            raise nx.NodeNotFound(f"Node {source} is not found in the graph")
+        return (0, [source])
+    dist, _, found = _bellman_ford(G, source, paths=True, target=target)
+    paths = {source: [source]}
+    paths.update(found)
+    if target is None:
+        return (dist, paths)
+    return (dist[target], paths[target])
+
+
+def single_source_bellman_ford_path(G, source, weight="weight"):
+    if _inexact(G):
+        return _networkx("single_source_bellman_ford_path", G, source, weight=weight)
+    return single_source_bellman_ford(G, source, weight=weight)[1]
+
+
+def single_source_bellman_ford_path_length(G, source, weight="weight"):
+    if _inexact(G):
+        return _networkx("single_source_bellman_ford_path_length", G, source, weight=weight)
+    return _bellman_ford(G, source)[0]
+
+
+def bellman_ford_path(G, source, target, weight="weight"):
+    if _inexact(G):
+        return _networkx("bellman_ford_path", G, source, target, weight=weight)
+    return single_source_bellman_ford(G, source, target=target, weight=weight)[1]
+
+
+def bellman_ford_path_length(G, source, target, weight="weight"):
+    if _inexact(G):
+        return _networkx("bellman_ford_path_length", G, source, target, weight=weight)
+    if source == target:
+        if source not in G:
+            raise nx.NodeNotFound(f"Node {source} not found in graph")
+        return 0
+    dist = _bellman_ford(G, source)[0]
+    try:
+        return dist[target]
+    except KeyError as err:
+        raise nx.NetworkXNoPath(f"node {target} not reachable from {source}") from err
+
+
+def all_pairs_bellman_ford_path_length(G, weight="weight"):
+    if _inexact(G):
+        yield from _networkx("all_pairs_bellman_ford_path_length", G, weight=weight)
+        return
+    for n in G:
+        yield (n, dict(_bellman_ford(G, n)[0]))
+
+
+def all_pairs_bellman_ford_path(G, weight="weight"):
+    if _inexact(G):
+        yield from _networkx("all_pairs_bellman_ford_path", G, weight=weight)
+        return
+    for n in G:
+        yield (n, single_source_bellman_ford(G, n, weight=weight)[1])
+
+
+def negative_edge_cycle(G, weight="weight", heuristic=True):
+    if _inexact(G):
+        return _networkx("negative_edge_cycle", G, weight=weight, heuristic=heuristic)
+    if G.number_of_edges() == 0:
+        return False
+    return G._core.has_negative_cycle(bool(heuristic))
+
+
+def find_negative_cycle(G, source, weight="weight"):
+    if _inexact(G):
+        return _networkx("find_negative_cycle", G, source, weight=weight)
+    if source not in G:
+        raise nx.NodeNotFound(f"Source {source} not in G")
+    v, _, pred, _ = G._core.bellman_ford([source], True)
+    if v is None:
+        raise nx.NetworkXError("No negative cycles detected.")
+    # NetworkX's search for the cycle through v, on the same predecessor lists
+    neg_cycle = []
+    stack = [(v, list(pred[v]))]
+    seen = {v}
+    while stack:
+        node, preds = stack[-1]
+        if v in preds:
+            neg_cycle.extend([node, v])
+            return list(reversed(neg_cycle))
+        if preds:
+            nbr = preds.pop()
+            if nbr not in seen:
+                stack.append((nbr, list(pred[nbr])))
+                neg_cycle.append(node)
+                seen.add(nbr)
+        else:
+            stack.pop()
+            if neg_cycle:
+                neg_cycle.pop()
+            else:
+                # NetworkX's own last-resort branch: let it decide (and raise) itself
+                return _networkx("find_negative_cycle", G, source, weight=weight)
+    raise nx.NetworkXUnbounded("negative cycle detected but not identified")
+
+
+def johnson(G, weight="weight"):
+    if _inexact(G):
+        return _networkx("johnson", G, weight=weight)
+    status, paths = G._core.johnson(_NX36)
+    if status == "cycle":
+        raise nx.NetworkXUnbounded(_UNBOUNDED)
+    if status == "negative":  # a reweighted arc rounds below 0: NetworkX's Dijkstra decides
+        return _networkx("johnson", G, weight=weight)
+    return paths
+
+
+# ---------------------------------------------------------------------------
 # Centrality (NetworkX: centrality/betweenness.py, centrality/closeness.py)
 # ---------------------------------------------------------------------------
 
 
-def _rescale(betweenness, n, *, normalized, directed, k, endpoints, sampled_nodes):
-    """NetworkX's own ``_rescale`` (its signature changed in 3.5)."""
+def _rescale_params() -> Any:
     from networkx.algorithms.centrality import betweenness as nx_betweenness
 
-    rescale = nx_betweenness._rescale
-    extra = {"sampled_nodes": sampled_nodes} if "sampled_nodes" in inspect.signature(rescale).parameters else {}
-    return rescale(betweenness, n, normalized=normalized, directed=directed, k=k, endpoints=endpoints, **extra)
+    return inspect.signature(nx_betweenness._rescale).parameters
+
+
+def _nx35_betweenness() -> bool:
+    """NetworkX >= 3.5 betweenness: ``k == len(G)`` means no sampling and ``_rescale``
+    takes ``sampled_nodes`` (both arrived together in 3.5)."""
+    return "sampled_nodes" in _rescale_params()
+
+
+def _rescale(betweenness, n, *, normalized, directed, k, endpoints, sampled_nodes):
+    """NetworkX's own ``_rescale`` with the installed version's signature:
+    3.4 ``(.., k, endpoints)``, 3.5 ``(.., k, endpoints, sampled_nodes)``,
+    3.6+ ``(.., endpoints, sampled_nodes)`` (k = len(sampled_nodes), None = all)."""
+    from networkx.algorithms.centrality import betweenness as nx_betweenness
+
+    params = _rescale_params()
+    kwargs = {"normalized": normalized, "directed": directed, "endpoints": endpoints}
+    if "k" in params:
+        kwargs["k"] = k
+    if "sampled_nodes" in params:
+        kwargs["sampled_nodes"] = None if k is None else sampled_nodes
+    return nx_betweenness._rescale(betweenness, n, **kwargs)
+
+
+def _chunk(n: int) -> int:
+    """Sources per parallel batch: every core busy, memory near ``_BATCH_BYTES``."""
+    return max(os.cpu_count() or 1, min(1024, _BATCH_BYTES // (_BYTES_PER_NODE * max(n, 1))))
 
 
 def betweenness_centrality(G, k=None, normalized=True, weight=None, endpoints=False, seed=None):
     weighted = weight is not None
-    if isinstance(G, _Delegate) or (weighted and _delegated(G)):
+    if weighted and _delegated(G):
+        return _networkx("betweenness_centrality", G, k=k, normalized=normalized, weight=weight,
+                         endpoints=endpoints, seed=seed)
+    if not weighted:
+        G = _unweighted(G)
+    if isinstance(G, _Delegate):
         return _networkx("betweenness_centrality", G, k=k, normalized=normalized, weight=weight,
                          endpoints=endpoints, seed=seed)
     nodes = list(G)
-    if k == len(nodes):
-        k = None  # NetworkX: same result, no sampling
+    if k == len(nodes) and _nx35_betweenness():
+        k = None  # NetworkX >= 3.5: same result, no sampling (3.4 samples all n)
     if k is None:
         sources = nodes
     else:
         sources = nx.utils.create_py_random_state(seed).sample(nodes, k)
-    chunk = max(os.cpu_count() or 1, min(1024, _BATCH_BYTES // (12 * max(len(nodes), 1))))
-    raw = G._core.betweenness(sources, weighted, bool(endpoints), chunk)
+    raw = G._core.betweenness(sources, weighted, bool(endpoints), _chunk(len(nodes)))
     return _rescale(dict(zip(nodes, raw)), len(nodes), normalized=normalized, directed=G.is_directed(),
                     k=k, endpoints=endpoints, sampled_nodes=sources)
 
 
 def closeness_centrality(G, u=None, distance=None, wf_improved=True):
     weighted = distance is not None
+    if not weighted:
+        G = _unweighted(G)
     try:
         missing = u is not None and u not in G
     except TypeError:
         missing = True
     if isinstance(G, _Delegate) or (weighted and _delegated(G)) or missing:
         return _networkx("closeness_centrality", G, u=u, distance=distance, wf_improved=wf_improved)
-    if G.is_directed():
-        original = G._source() if G._source is not None else None
-        if original is not None:  # NetworkX searches G.reverse(): G._pred order
-            G._core.ensure_pred(original)
+    # directed: the core searches the reverse graph, like NetworkX's G.reverse();
+    # equal distances in another order leave every sum unchanged
     nodes = list(G) if u is None else [u]
     values = G._core.closeness(nodes, weighted, bool(wf_improved))
     if u is not None:
         return values[0]
     return dict(zip(nodes, values))
+
+
+def _tolerant(name: str, fn: Any) -> Any:
+    """``fn`` accepting parameters a newer NetworkX added to ``name`` (the dispatcher
+    passes them, e.g. ``closeness_centrality(..., sp=None)`` in 3.7): ignored at their
+    default, otherwise the call runs NetworkX's own code."""
+    ours = set(inspect.signature(fn).parameters)
+
+    def call(*args, **kwargs):
+        extra = [k for k in kwargs if k not in ours]
+        if extra:
+            theirs = inspect.signature(getattr(nx, name).orig_func).parameters
+            if any(k not in theirs or kwargs[k] is not theirs[k].default for k in extra):
+                G, rest = (args[0], args[1:]) if args else (kwargs.pop("G"), ())
+                return _networkx(name, G, *rest, **kwargs)
+            for k in extra:
+                del kwargs[k]
+        return fn(*args, **kwargs)
+
+    call.__name__ = call.__qualname__ = name
+    call.__doc__ = fn.__doc__
+    call.__wrapped__ = fn
+    return call
 
 
 class _Interface:
@@ -559,6 +837,6 @@ class _Interface:
 
 
 for _name in FUNCTIONS:
-    setattr(_Interface, _name, staticmethod(globals()[_name]))
+    setattr(_Interface, _name, staticmethod(_tolerant(_name, globals()[_name])))
 
 backend_interface = _Interface()

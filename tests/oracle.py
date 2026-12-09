@@ -264,6 +264,21 @@ def _topo(method):
     return run
 
 
+def _backend(name, kwargs_of):
+    """NetworkX backend vs NetworkX itself: same repr (values, types, order) or same error."""
+    def run(g, s, seed):
+        kwargs = kwargs_of(g, s, seed)
+        out = []
+        for backend in ("networkx", "logarithma"):
+            try:
+                r = getattr(nx, name)(g, backend=backend, **kwargs)
+                out.append(repr(list(r) if hasattr(r, "__next__") else r))
+            except Exception as e:  # noqa: BLE001 - compare the error itself
+                out.append(f"{type(e).__name__}: {e}")
+        return None if out[0] == out[1] else f"backend {out[1][:200]} != networkx {out[0][:200]}"
+    return run
+
+
 CHECKS: Dict[str, Check] = {
     c.name: c
     for c in [
@@ -295,6 +310,21 @@ CHECKS: Dict[str, Check] = {
         Check("tarjan_scc", _scc, ["pos", "sparse", "selfloop", "strnodes"]),
         Check("topological_sort[dfs]", _topo("dfs"), ["pos", "sparse", "strnodes"]),
         Check("topological_sort[kahn]", _topo("kahn"), ["pos", "sparse", "strnodes"]),
+        # NetworkX backend (exact: repr equality with NetworkX's own result)
+        Check("nx:betweenness_centrality", _backend("betweenness_centrality", lambda g, s, seed: {})),
+        Check("nx:betweenness_centrality[weight]",
+              _backend("betweenness_centrality", lambda g, s, seed: {"weight": "weight", "endpoints": seed % 2 == 1})),
+        Check("nx:betweenness_centrality[k]",
+              _backend("betweenness_centrality", lambda g, s, seed: {"k": max(1, len(g) // 2), "seed": seed,
+                                                                      "weight": "weight"})),
+        Check("nx:closeness_centrality", _backend("closeness_centrality", lambda g, s, seed: {})),
+        Check("nx:closeness_centrality[distance]",
+              _backend("closeness_centrality", lambda g, s, seed: {"distance": "weight"})),
+        Check("nx:single_source_shortest_path", _backend("single_source_shortest_path", lambda g, s, seed: {"source": s})),
+        Check("nx:predecessor", _backend("predecessor", lambda g, s, seed: {"source": s, "return_seen": True})),
+        Check("nx:single_source_bellman_ford", _backend("single_source_bellman_ford", lambda g, s, seed: {"source": s})),
+        Check("nx:johnson", _backend("johnson", lambda g, s, seed: {})),
+        Check("nx:negative_edge_cycle", _backend("negative_edge_cycle", lambda g, s, seed: {})),
     ]
 }
 

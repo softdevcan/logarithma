@@ -18,8 +18,13 @@ use std::collections::BinaryHeap;
 use rayon::prelude::*;
 
 use crate::graph::CsrGraph;
+use crate::sssp::{self, Scratch};
 
-/// Reusable per-source state (sized to the graph; reset only where touched).
+const NIL: u32 = u32::MAX;
+
+/// Reusable per-source state. All per-node buffers start zeroed (no O(n) write
+/// on creation) and an entry is reset by `touch` before its first use in a run,
+/// so a run costs O(nodes and arcs it reaches).
 pub struct Work {
     stamp: Vec<u32>,
     epoch: u32,
@@ -28,7 +33,12 @@ pub struct Work {
     settled: Vec<bool>,
     sigma: Vec<f64>,
     delta: Vec<f64>,
-    preds: Vec<Vec<u32>>,
+    /// Predecessor lists (NetworkX's `P`) as linked lists in one arena, in
+    /// append order: `pred_head[v]` / `pred_tail[v]` index `arena`.
+    pred_head: Vec<u32>,
+    pred_tail: Vec<u32>,
+    /// `(predecessor, next entry)`.
+    arena: Vec<(u32, u32)>,
     /// Settle order (NetworkX's `S`).
     order: Vec<u32>,
     /// What NetworkX adds to the total for `order[i]`: its dependency at the
@@ -50,7 +60,9 @@ impl Work {
             settled: vec![false; n],
             sigma: vec![0.0; n],
             delta: vec![0.0; n],
-            preds: vec![Vec::new(); n],
+            pred_head: vec![0; n],
+            pred_tail: vec![0; n],
+            arena: Vec::new(),
             order: Vec::new(),
             credit: Vec::new(),
             heap: BinaryHeap::new(),
@@ -67,6 +79,7 @@ impl Work {
         self.order.clear();
         self.heap.clear();
         self.push_pred.clear();
+        self.arena.clear();
     }
 
     #[inline]
@@ -81,8 +94,21 @@ impl Work {
             self.settled[v] = false;
             self.sigma[v] = 0.0;
             self.delta[v] = 0.0;
-            self.preds[v].clear();
+            self.pred_head[v] = NIL;
         }
+    }
+
+    /// `P[v].append(p)`.
+    #[inline]
+    fn add_pred(&mut self, v: usize, p: usize) {
+        let e = self.arena.len() as u32;
+        self.arena.push((p as u32, NIL));
+        if self.pred_head[v] == NIL {
+            self.pred_head[v] = e;
+        } else {
+            self.arena[self.pred_tail[v] as usize].1 = e;
+        }
+        self.pred_tail[v] = e;
     }
 
     /// Settle order of the last run.
@@ -136,7 +162,7 @@ fn bfs_basic(g: &CsrGraph, w: &mut Work, s: usize) {
             }
             if w.dist[x] == dv + 1.0 {
                 w.sigma[x] += sigmav;
-                w.preds[x].push(v as u32);
+                w.add_pred(x, v);
             }
         }
     }
@@ -173,12 +199,12 @@ fn dijkstra_basic(g: &CsrGraph, w: &mut Work, s: usize) {
                 w.seen[x] = vx;
                 push(w, vx, v, x);
                 w.sigma[x] = 0.0;
-                w.preds[x].clear();
-                w.preds[x].push(v as u32);
+                w.pred_head[x] = NIL; // `P[w] = [v]`
+                w.add_pred(x, v);
             } else if vx == w.seen[x] {
                 // equal path (also into a settled node through a zero-weight arc)
                 w.sigma[x] += w.sigma[v];
-                w.preds[x].push(v as u32);
+                w.add_pred(x, v);
             }
         }
     }
@@ -193,9 +219,12 @@ pub fn dependency(w: &mut Work) {
     for i in (0..w.order.len()).rev() {
         let x = w.order[i] as usize;
         let coeff = (1.0 + w.delta[x]) / w.sigma[x];
-        for j in 0..w.preds[x].len() {
-            let v = w.preds[x][j] as usize;
+        let mut e = w.pred_head[x];
+        while e != NIL {
+            let (v, next) = w.arena[e as usize];
+            let v = v as usize;
             w.delta[v] += w.sigma[v] * coeff;
+            e = next;
         }
         w.credit[i] = w.delta[x]; // `betweenness[w] += delta[w]` right after the loop
     }
@@ -225,7 +254,8 @@ pub fn contributions(g: &CsrGraph, sources: &[usize], weighted: bool) -> Vec<Con
 pub fn accumulate(bc: &mut [f64], sources: &[usize], parts: &[Contribution], endpoints: bool) {
     for (&s, (order, delta)) in sources.iter().zip(parts) {
         if endpoints {
-            bc[s] += (order.len() - 1) as f64;
+            // `order` holds at least the source for every valid source id
+            bc[s] += order.len().saturating_sub(1) as f64;
         }
         // each node is credited once per source, so the order inside one
         // source does not change any total (the credited values are pop-time ones)
@@ -256,7 +286,9 @@ pub fn betweenness(
 }
 
 /// CPython's `sum()` of floats (Python >= 3.12): Neumaier compensated summation,
-/// compensation added at the end only when non-zero and finite.
+/// compensation added at the end only when non-zero and finite. Only for runs of
+/// floats: CPython 3.12 adds an int met mid-stream without compensation (3.14
+/// with it), which is one reason graphs mixing int and float weights go to NetworkX.
 pub fn py_fsum_like(values: impl IntoIterator<Item = f64>) -> f64 {
     let (mut hi, mut lo) = (0.0f64, 0.0f64);
     for x in values {
@@ -276,7 +308,9 @@ pub fn py_fsum_like(values: impl IntoIterator<Item = f64>) -> f64 {
 }
 
 /// NetworkX `closeness_centrality` for each node in `nodes`, searching `g`
-/// (pass the reverse graph for directed input, as NetworkX uses `G.reverse()`).
+/// (pass the reverse graph for directed input, as NetworkX uses `G.reverse()`;
+/// the order of equal distances never changes a sum, so any reverse order works).
+/// Distances come from the plain BFS / Dijkstra kernels, in NetworkX's dict order.
 /// `exact_int`: distances are exact integers (unweighted, or int weights whose
 /// sums stay below 2^53), summed exactly like Python ints.
 pub fn closeness(
@@ -290,16 +324,20 @@ pub fn closeness(
     nodes
         .par_iter()
         .map_init(
-            || Work::new(g.n()),
-            |w, &s| {
-                single_source_basic(g, w, s, weighted);
-                let reached = w.order.len();
+            || Scratch::new(g.n()),
+            |sc, &s| {
+                let order = if weighted {
+                    sssp::dijkstra_in(g, sc, &[s], None, None).order
+                } else {
+                    crate::bfs::bfs_in(g, sc, &[s], None)
+                };
+                let reached = order.len();
                 let tot = if exact_int {
                     // Python int sum, then `float / int` (int rounded to nearest double)
-                    let sum: u128 = w.order.iter().map(|&v| w.dist[v as usize] as u128).sum();
+                    let sum: u128 = order.iter().map(|&v| sc.dist(v as usize) as u128).sum();
                     sum as f64
                 } else {
-                    py_fsum_like(w.order.iter().map(|&v| w.dist[v as usize]))
+                    py_fsum_like(order.iter().map(|&v| sc.dist(v as usize)))
                 };
                 let mut c = 0.0;
                 if tot > 0.0 && n_total > 1 {

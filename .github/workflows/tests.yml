@@ -36,6 +36,12 @@ jobs:
         run: python -m pip install -e ".[dev,viz]"
       - name: Gate (exports, raises, version, rust fmt/clippy/test, unit tests, NetworkX tests on backend)
         run: python -X utf8 scripts/dev/check.py
+      - name: Oldest supported NetworkX (3.4) - backend must match it too
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        run: |
+          python -m pip install "networkx==3.4.2"
+          python -m pytest tests/unit/test_nx_backend.py -q -p no:cacheprovider
+          python -m pip install -U networkx
       - name: Deep oracle sweep vs NetworkX
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
         env:

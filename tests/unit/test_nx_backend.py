@@ -30,6 +30,11 @@ def _graphs():
     return {"directed": D, "undirected": U, "multi": M}
 
 
+def _r(result):
+    """repr of a result; iterators (NetworkX 3.4) are drained first."""
+    return repr(list(result) if hasattr(result, "__next__") else result)
+
+
 def _both(name, *args, **kwargs):
     """(networkx result or exception, logarithma-backend result or exception)."""
     out = []
@@ -323,7 +328,7 @@ def test_unweighted_on_lg_graph_ignores_its_weight():
     g = lg.Graph(G, weight="cost")
     assert nx_backend.can_run("single_source_shortest_path", (g, 0), {}) is True
     assert nx.single_source_shortest_path(g, 0) == {0: [0], 1: [0, 1], 2: [0, 2]}
-    assert repr(nx.single_target_shortest_path_length(g, 2)) == repr(
+    assert _r(nx.single_target_shortest_path_length(g, 2)) == _r(
         nx.single_target_shortest_path_length(G, 2, backend="networkx"))
 
 
@@ -350,7 +355,7 @@ def _out_of_order_digraph():
 def test_user_built_directed_lg_graph_matches_networkx(name, args):
     G = _out_of_order_digraph()
     g = lg.Graph(G)
-    assert repr(getattr(nx, name)(g, *args)) == repr(getattr(nx, name)(G, *args, backend="networkx"))
+    assert _r(getattr(nx, name)(g, *args)) == _r(getattr(nx, name)(G, *args, backend="networkx"))
 
 
 @pytest.mark.parametrize("directed", [False, True])
@@ -471,3 +476,63 @@ def test_centrality_on_lg_graph():
         nx.betweenness_centrality(G, weight="cost", backend="networkx"))
     assert repr(nx.closeness_centrality(g, distance="cost")) == repr(
         nx.closeness_centrality(G, distance="cost", backend="networkx"))
+
+
+# -- Bellman-Ford family and johnson (NetworkX shortest_paths/weighted.py) ----
+
+
+def _negative_graph(seed):
+    import random
+
+    rnd = random.Random(seed)
+    n = rnd.randint(1, 16)
+    G = rnd.choice([nx.Graph, nx.DiGraph, nx.MultiGraph, nx.MultiDiGraph, nx.DiGraph, nx.DiGraph])()
+    labels = list(range(n)) if seed % 2 else [f"b{i}" for i in rnd.sample(range(500), n)]
+    rnd.shuffle(labels)
+    G.add_nodes_from(labels)
+    kind = rnd.choice(["pos", "neg", "negf", "ties", "zero", "selfneg"])
+    for _ in range(rnd.randint(0, 3 * n)):
+        u, v = rnd.choice(labels), rnd.choice(labels)
+        if kind == "selfneg" and rnd.random() < 0.1:
+            v = u
+        w = {"pos": rnd.randint(1, 9), "neg": rnd.randint(-3, 9), "negf": rnd.choice([-0.5, 0.25, 1.5]),
+             "ties": rnd.choice([1, 2, -1]), "zero": rnd.choice([0, 1, -1, 0]),
+             "selfneg": rnd.randint(-2, 5)}[kind]
+        G.add_edge(u, v, weight=w)
+    return G, rnd.choice(labels), rnd.choice(labels)
+
+
+@pytest.mark.parametrize("seed", range(60))
+def test_bellman_ford_family_random_graphs(seed):
+    G, s, t = _negative_graph(seed)
+    for name, args, kwargs in [
+        ("bellman_ford_predecessor_and_distance", (s,), {}),
+        ("bellman_ford_predecessor_and_distance", (s,), {"heuristic": False}),
+        ("bellman_ford_path", (s, t), {}),
+        ("bellman_ford_path_length", (s, t), {}),
+        ("single_source_bellman_ford", (s,), {}),
+        ("single_source_bellman_ford", (s,), {"target": t}),
+        ("single_source_bellman_ford_path", (s,), {}),
+        ("single_source_bellman_ford_path_length", (s,), {}),
+        ("all_pairs_bellman_ford_path_length", (), {}),
+        ("all_pairs_bellman_ford_path", (), {}),
+        ("negative_edge_cycle", (), {}),
+        ("negative_edge_cycle", (), {"heuristic": False}),
+        ("find_negative_cycle", (s,), {}),
+        ("johnson", (), {}),
+    ]:
+        ref, got = _both(name, G, *args, **kwargs)
+        assert ref == got, (name, args, kwargs)
+
+
+def test_bellman_ford_errors_match_networkx():
+    cyc = nx.DiGraph([(0, 1, {"weight": 1}), (1, 2, {"weight": -3}), (2, 0, {"weight": 1}), (3, 0, {"weight": 1})])
+    dag = nx.DiGraph([(0, 1, {"weight": -1}), (1, 2, {"weight": 2})])
+    undirected_neg = nx.Graph([(0, 1, {"weight": -1})])  # every negative undirected edge is a cycle
+    for G in (cyc, dag, undirected_neg):
+        for name, args in [("bellman_ford_path_length", (0, 2)), ("single_source_bellman_ford", (0,)),
+                           ("bellman_ford_path_length", ("missing", 0)), ("bellman_ford_path", (0, "missing")),
+                           ("find_negative_cycle", (0,)), ("find_negative_cycle", (3,)),
+                           ("find_negative_cycle", ("missing",)), ("negative_edge_cycle", ()), ("johnson", ())]:
+            ref, got = _both(name, G, *args)
+            assert ref == got, (G, name, args)
