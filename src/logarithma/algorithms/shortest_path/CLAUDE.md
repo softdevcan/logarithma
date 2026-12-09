@@ -13,7 +13,8 @@ Makale: Duan, Mao, Mao, Shu, Yin (2025), arXiv:2504.17033v2. PDF ve planlar yere
   n=8000'de NetworkX Dijkstra'dan ~690x (saf) / ~465x (Cython) yavaş. Profil: `_bmssp_int` içindeki
   W-sweep heap'i her özyineleme seviyesinde bölgeyi yeniden Dijkstra'lıyor (n'=40k'da 8.3M relax).
   Ölçüm: `tests/benchmarks/results/2026-12-08_dijkstra+breaking_barrier_sssp.json`.
-- Undirected girdi `AttributeError` fırlatır (known bug).
+- Undirected girdi `DirectedGraphRequiredError` (2026-12-09 düzeltildi). MultiDiGraph: dönüşüm en hafif paralel
+  kenarı alır. Makale sürümleri ve olası sapma listesi: `docs/breaking_barrier_research_2026-12.md` (§7).
 
 ## Makaleden sapmalar (bilinçli ya da değil)
 - BMSSP sonundaki **W-sweep propagation** makalede yok; doğruluğu yamamak için eklendi ve

@@ -1,15 +1,16 @@
 # Logarithma
 
-> Faster shortest paths for NetworkX, with identical results.
+> Faster shortest paths and centrality for NetworkX, with identical results.
 
 [![PyPI version](https://img.shields.io/pypi/v/logarithma.svg)](https://pypi.org/project/logarithma/)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-**Use logarithma when your NetworkX code spends time in Dijkstra.** Install it and set
-`NETWORKX_BACKEND_PRIORITY=logarithma`: the same NetworkX calls run on a Rust core and return the
-same distances, the same path among equal-length paths and the same exceptions — NetworkX's own
-shortest-path test suite passes on it.
+**Use logarithma when your NetworkX code spends time in shortest paths or centrality.** Install
+it and set `NETWORKX_BACKEND_PRIORITY=logarithma`: the same NetworkX calls (Dijkstra, BFS and
+Bellman-Ford families, Johnson, betweenness and closeness centrality) run on a Rust core and
+return the same distances, the same path among equal-length paths, the same floats and the same
+exceptions — NetworkX's own shortest-path and centrality test suites pass on it.
 
 | 100k nodes, 400k edges | vs `nx.single_source_dijkstra_path_length` |
 |---|---|
@@ -20,7 +21,12 @@ shortest-path test suite passes on it.
 <sub>Windows, CPython 3.12, one 20-core machine (the batch row uses all cores); raw data in
 `tests/benchmarks/results/`. Reproduce with `python scripts/dev/bench.py`.</sub>
 
-logarithma also ships pure-Python implementations of other classic algorithms (A*, Bellman-Ford,
+Centrality, random directed graph with 4,000 nodes, first call (conversion included):
+`betweenness_centrality` **106× faster** than NetworkX (weighted 179×), `closeness_centrality`
+**48×** (with `distance` 123×), on 20 cores; on one thread at 2,000 nodes 33× / 29× and
+10× / 16× (`2026-12-09_v0.9_centrality*.json`).
+
+logarithma also ships its own implementations of other classic algorithms (A*, Bellman-Ford,
 Floyd-Warshall, Johnson, BFS/DFS, MST, max-flow, SCC, topological sort), visualization helpers,
 and an experimental implementation of Duan et al.'s (2025) "Breaking the Sorting Barrier" SSSP.
 
@@ -67,9 +73,9 @@ print(result['distances']['D'])  # 10
 ## Faster NetworkX shortest paths
 
 logarithma registers itself as a [NetworkX backend](https://networkx.org/documentation/stable/reference/backends.html).
-Keep your NetworkX code; the Dijkstra family runs on logarithma's Rust core and returns the
-same results — same distances with the same types (ints for integer weights), same path among
-equal-length paths, same exceptions:
+Keep your NetworkX code; shortest-path and centrality functions run on logarithma's Rust core
+and return the same results — same distances with the same types (ints for integer weights),
+same path among equal-length paths, same dict order, same exceptions:
 
 ```python
 import networkx as nx
@@ -88,15 +94,19 @@ nx.single_source_dijkstra_path_length(roads, 's')          # {'s': 0, 'a': 1, 't
 nx.config.backend_priority.algos = []
 ```
 
-Supported (NetworkX ≥ 3.4):
+Supported (NetworkX ≥ 3.4; tested on 3.4, 3.5, 3.6 and 3.7):
 - Dijkstra: `single_source_dijkstra[_path][_length]`, `multi_source_dijkstra[_path][_length]`,
   `dijkstra_path[_length]`, `bidirectional_dijkstra`, `all_pairs_dijkstra[_path][_length]`.
 - Unweighted (weights ignored): `single_source_shortest_path[_length]`,
   `single_target_shortest_path[_length]`, `all_pairs_shortest_path[_length]`,
   `bidirectional_shortest_path`, `predecessor`.
+- Bellman-Ford (negative weights run natively): `bellman_ford_predecessor_and_distance`,
+  `bellman_ford_path[_length]`, `single_source_bellman_ford[_path][_length]`,
+  `all_pairs_bellman_ford_path[_length]`, `negative_edge_cycle`, `find_negative_cycle`,
+  `johnson`.
 - Centrality: `betweenness_centrality` (all options: `k`/`seed` sampling, `endpoints`,
   `normalized`, `weight`) and `closeness_centrality` (`u`, `distance`, `wf_improved`) — the same
-  floats bit for bit, computed in parallel.
+  floats bit for bit, computed in parallel on all cores (limit with `RAYON_NUM_THREADS=<n>`).
 
 Generic entry points such as `nx.shortest_path` / `nx.shortest_path_length` reach the backend
 only through the priority setting, not with `backend="logarithma"`.
@@ -108,9 +118,10 @@ by any other backend call on it, or by passing an `lg.Graph` — because Network
 faster than a conversion costs. For the same reason a query that touches little of a large
 graph (a small `cutoff`, a nearby target) is faster in NetworkX on a graph not yet converted.
 
-- Run by NetworkX itself, transparently: negative weights, graphs mixing int and float weights
-  (a missing weight counts as the int `1`), weights of other numeric types (Fraction, Decimal,
-  numpy scalars), and graphs under 64 nodes (NetworkX is faster there). Weight *functions* are
+- Run by NetworkX itself, transparently: negative weights in the Dijkstra family and weighted
+  centrality, graphs mixing int and float weights (a missing weight counts as the int `1`),
+  weights of other numeric types (Fraction, Decimal, numpy scalars), and small graphs (under 64
+  nodes; under 16 for centrality), where NetworkX is faster. Weight *functions* are
   run by NetworkX when you use the priority setting; with an explicit `backend="logarithma"`
   NetworkX raises `NotImplementedError`, as for any backend.
 - NetworkX caches the converted graph in `G.__networkx_cache__`, so repeated calls skip the

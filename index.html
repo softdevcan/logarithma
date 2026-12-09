@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Logarithma — Faster shortest paths for NetworkX, with identical results.</title>
-  <meta name="description" content="Faster shortest paths for NetworkX, with identical results. logarithma is a Rust-core NetworkX backend for the Dijkstra family: 3.6x-32x faster, same distances, paths and exceptions." />
+  <title>Logarithma — Faster shortest paths and centrality for NetworkX, with identical results.</title>
+  <meta name="description" content="Faster shortest paths and centrality for NetworkX, with identical results. logarithma is a Rust-core NetworkX backend for the Dijkstra, BFS and Bellman-Ford families and betweenness/closeness centrality: same distances, paths, floats and exceptions." />
 
   <!-- Prism.js syntax highlighting -->
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css" />
@@ -376,9 +376,10 @@
       <div class="hero-eyebrow">NetworkX backend · Rust core</div>
       <h1>Logarithma</h1>
       <p>
-        <strong>Faster shortest paths for NetworkX, with identical results.</strong> Set <code>NETWORKX_BACKEND_PRIORITY=logarithma</code> and your
-        NetworkX Dijkstra calls run on a Rust core: 3.6× faster on the first call, 12.7× on later
-        calls, 32× for many sources — same distances, same paths, same exceptions.
+        <strong>Faster shortest paths and centrality for NetworkX, with identical results.</strong> Set <code>NETWORKX_BACKEND_PRIORITY=logarithma</code> and your
+        NetworkX shortest-path and centrality calls run on a Rust core: Dijkstra 3.6× faster on the
+        first call, 12.7× on later calls, 32× for many sources; betweenness centrality 106× —
+        same distances, same paths, same floats, same exceptions.
       </p>
       <div class="hero-badges">
         <span class="badge badge-blue">v0.8.0</span>
@@ -580,9 +581,9 @@ print(result['distances']['A']['D'])   # same result, faster on sparse graphs</c
     <section id="networkx-backend">
       <h2>NetworkX backend</h2>
       <p>
-        logarithma registers itself as a NetworkX backend. Keep your NetworkX code; the Dijkstra
-        family runs on the Rust core and returns the same results — same distances and types,
-        same path among equal-length paths, same exceptions.
+        logarithma registers itself as a NetworkX backend. Keep your NetworkX code; shortest-path
+        and centrality functions run on the Rust core and return the same results — same
+        distances and types, same path among equal-length paths, same dict order, same exceptions.
       </p>
       <div class="code-block">
         <div class="code-header">
@@ -610,12 +611,21 @@ lg.dijkstra(g, 's')                      # {'s': 0, 'a': 1, 't': 3}
 lg.dijkstra_batch(g, ['s', 'a'])         # many sources in parallel</code></pre>
       </div>
       <p>
-        Accelerated: <code>single_source_dijkstra[_path][_length]</code>,
+        Accelerated (NetworkX ≥ 3.4; tested on 3.4–3.7): the Dijkstra family
+        (<code>single_source_dijkstra[_path][_length]</code>,
         <code>multi_source_dijkstra[_path][_length]</code>, <code>dijkstra_path[_length]</code>,
-        <code>bidirectional_dijkstra</code>, <code>all_pairs_dijkstra[_path][_length]</code>
-        (NetworkX ≥ 3.4). Generic entry points such as <code>nx.shortest_path</code> reach the
-        backend only through the priority setting. Run by NetworkX itself: negative weights,
-        mixed int/float or non-native numeric weights, graphs under 64 nodes, weight functions.
+        <code>bidirectional_dijkstra</code>, <code>all_pairs_dijkstra[_path][_length]</code>);
+        unweighted shortest paths (<code>single_source_shortest_path[_length]</code>,
+        <code>single_target_shortest_path[_length]</code>, <code>all_pairs_shortest_path[_length]</code>,
+        <code>bidirectional_shortest_path</code>, <code>predecessor</code>); the Bellman-Ford family
+        (<code>bellman_ford_*</code>, <code>single_source_bellman_ford*</code>,
+        <code>all_pairs_bellman_ford_path[_length]</code>, <code>negative_edge_cycle</code>,
+        <code>find_negative_cycle</code>, <code>johnson</code>); <code>betweenness_centrality</code>
+        and <code>closeness_centrality</code> (bit-identical floats, parallel; limit threads with
+        <code>RAYON_NUM_THREADS</code>). Generic entry points such as <code>nx.shortest_path</code>
+        reach the backend only through the priority setting. Run by NetworkX itself: negative
+        weights in the Dijkstra family and weighted centrality, mixed int/float or non-native
+        numeric weights, graphs under 64 nodes (16 for centrality), weight functions.
         Change graphs through their methods (<code>G.add_edge</code>) or call
         <code>G.__networkx_cache__.clear()</code> after in-place edits.
       </p>

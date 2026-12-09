@@ -28,6 +28,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `distance` 123x); on one thread at 2,000 nodes 33x / 29x and 10x / 16x
   (`2026-12-09_v0.9_centrality_1thread.json`).
 
+- NetworkX backend: the Bellman-Ford family on a new Rust kernel —
+  `bellman_ford_predecessor_and_distance`, `bellman_ford_path[_length]`,
+  `single_source_bellman_ford[_path[_length]]`, `all_pairs_bellman_ford_path[_length]`,
+  `negative_edge_cycle`, `find_negative_cycle` and `johnson`. Negative weights run natively;
+  results, predecessor order and negative-cycle exceptions match NetworkX. No speed claim yet
+  (not benchmarked).
+- Tested against NetworkX 3.4.2, 3.5, 3.6 and 3.7 (random sweeps of every backend function,
+  dict order included; CI runs the backend tests on each). On NetworkX 3.7,
+  `closeness_centrality(sp=...)` runs NetworkX's own code.
+- `lg.DirectedGraphRequiredError` (a `GraphError` and `TypeError`), raised by algorithms that
+  need a directed graph.
+
 ### Changed
 - With the priority setting (`NETWORKX_BACKEND_PRIORITY=logarithma`), the unweighted functions
   above now run on the backend too, and the conversion they make stays in
@@ -39,8 +51,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   0.11 s -> 0.17 s, `2026-12-08_v0.9_graph_conversion_with_pred.json`).
 - A multigraph edge whose key dict was emptied in place (`G._adj[u][v].clear()`) raises
   `InvalidWeightError` in `lg.Graph`; the backend hands such graphs to NetworkX.
+- `topological_sort` on an undirected graph raises `DirectedGraphRequiredError`; it raised
+  `UndirectedGraphRequiredError`, whose message said the opposite. Code that catches
+  `GraphError` or `TypeError` is unaffected.
+- `breaking_barrier_sssp` on an undirected graph raises `DirectedGraphRequiredError` (was an
+  `AttributeError`). The function itself still gives wrong results on some graphs (known bug,
+  `tests/unit/test_known_bugs.py`).
+- `max_flow` on a `MultiGraph` / `MultiDiGraph` raises `UnsupportedInputError` (as NetworkX
+  does; was a bare `TypeError`).
+- `closeness_centrality` and `johnson` on the backend respond to Ctrl+C between batches.
 
 ### Fixed
+- **Wrong results after a weighted call (since 0.8.0).** On the same NetworkX graph, a call
+  with `weight="weight"` (or another attribute) followed by a call with `weight=None` reused
+  the cached weighted conversion and answered the weighted question — e.g.
+  `dijkstra_path_length(G, 0, 2, weight=None)` returned 12 instead of 2, and
+  `negative_edge_cycle(G, weight=None)` could return `True`. Every weighted backend function now
+  runs on a conversion made for the weight it is asked for.
+- On NetworkX 3.6 and later, 0.8.0's Dijkstra `paths` dicts were keyed in a different order than
+  NetworkX's (3.6 keys them in settle order; values and paths were right), and
+  `bidirectional_dijkstra` could pick a different equal-length path on float-weight ties.
+  Both now follow the installed NetworkX version.
+- `negative_edge_cycle` on the backend: a negative self-loop lost in float arithmetic
+  (`-1e-20`) or of weight `-inf` now counts as a negative cycle, and undirected graphs with
+  `-inf` weights give NetworkX's answer.
+- `bellman_ford_predecessor_and_distance` on the backend defaulted to `heuristic=True`
+  (NetworkX: `False`); only direct calls to the backend module were affected.
+- Building all Bellman-Ford paths (`single_source_bellman_ford`, `all_pairs_bellman_ford_path`)
+  took time quadratic in the number of reached nodes; it is now linear in the paths' length.
+- `bfs_path(G, s, target=0)` ignored the target: node `0` was treated as "no target".
+- `astar`, `astar_with_stats`, `johnson` and `prim_mst` read a `MultiGraph`'s parallel edges as
+  weight 1; they now use the minimum parallel weight, as NetworkX does. `johnson` on a
+  `MultiDiGraph` also kept the last parallel edge instead of the lightest.
+- `prim_mst` and `johnson` raised `TypeError` on equal weights between nodes of different types
+  (e.g. `1` and `"a"`).
+- `breaking_barrier_sssp` on a `MultiDiGraph` used the last-added parallel edge instead of the
+  lightest.
 - On a directed `lg.Graph` built with `lg.Graph(G)`, `bidirectional_dijkstra` could choose a
   different equal-length path than NetworkX (0.8.0 known issue); now it matches.
 - Pickling an `lg.Graph` (and `lg.Graph.to_networkx()`) kept arc order only within each row of
