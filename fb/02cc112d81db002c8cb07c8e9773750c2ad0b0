@@ -1,0 +1,35 @@
+tests/unit/test_topological_sort.py
+  s_09b81f2c9048f1::t_57ef8ef5c00f7f 171-177
+index.html
+  s_09b81f2c9048f1::t_57ef8ef5c00f7f 381-382
+README.md
+  s_09b81f2c9048f1::t_57ef8ef5c00f7f 13,403,416-418
+src/logarithma/nx_backend.py
+  s_09b81f2c9048f1::t_57ef8ef5c00f7f 867-869
+src/logarithma/algorithms/exceptions.py
+  s_09b81f2c9048f1::t_57ef8ef5c00f7f 272,275-277
+CHANGELOG.md
+  s_09b81f2c9048f1::t_57ef8ef5c00f7f 56-57
+tests/unit/test_nx_backend.py
+  s_09b81f2c9048f1::t_57ef8ef5c00f7f 617-628
+src/logarithma/algorithms/shortest_path/breaking_barrier.py
+  s_09b81f2c9048f1::t_5a3e6fa1024947 416
+src/logarithma/algorithms/graph_properties/topological_sort.py
+  s_09b81f2c9048f1::t_5a3e6fa1024947 48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.8",
+  "base_commit_sha": "fb02cc112d81db002c8cb07c8e9773750c2ad0b0",
+  "prompts": {},
+  "sessions": {
+    "s_09b81f2c9048f1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "190564be-cba3-456f-827e-1f25fc10c784",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "softdevcan <akyildirimcan@gmail.com>"
+    }
+  }
+}
