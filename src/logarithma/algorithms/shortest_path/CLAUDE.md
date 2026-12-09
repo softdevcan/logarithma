@@ -20,11 +20,17 @@ float (tuple (d, α, id) olmalı) ve u==pred[v]'de relax False (True olmalı) �
 ve `del U[v]` yamaları bunları telafi ediyor; Castro vd. (arXiv:2511.03007) Remark 3.8 düzeltmesi yok
 (U_i D'den silinmeli); BlockHeap Lemma 3.3 değil (bayat D0 kopyaları, açgözlü Pull, O(|D|) min tarama);
 FindPivots W/P küçükleri; k,t için ln (log2 olmalı).
-Plan: (2) W-sweep'i Line 22 filtresiyle değiştir (3) tuple tie-break + yamaları sil (4) Castro
-(5) FindPivots sadık (6) BlockHeap yeniden yazım + SimpleD'ye karşı property testi (7) iddiaları sınırla.
-Her adım: oracle 1000 seed + bench eğimi + hakem-makale. Rust'a taşıma 6. adımdan sonra (bugünkü kodu
-taşımak hataları dondurur). Scratch'te sadık sürüm (tuple + Castro, W-sweep yok) 9000/9000 temiz,
-relax eğimi 1.02 — yine de Dijkstra'dan ~145x yavaş: hedef doğru ve sadık implementasyon, hız değil.
+Plan (danisman-fable eleştirisiyle revize, 2026-12-09): W-sweep tek başına kaldırılamaz — #3 ve BlockHeap
+kusurlarını maskeliyor: yalnız W-sweep'siz sürüm zorlanmış (k,t)=(2,2),(4,3)'te yanlış mesafe veriyor
+(selfloop/59, strnodes/49, multi/48; ana oturumda yeniden üretildi). Sıra: (1) çekirdeğe k,t geçersiz kılma +
+oracle'a zorlanmış (k,t) check'leri (oracle ≤40 düğümde yalnız k=1'i sınıyor) (2) sadık çekirdek TEK değişim
+(eski 2+3+4+5: tuple (d,α,id), u==Pred geçerli, L22 filtresi, min(B'_i,B), güncel d[x], Castro erase, sadık
+FindPivots, log2; D = basit yapı) — bitiş: oracle varsayılan + zorlanmış 0 hata, relax eğimi bench.py --save
+(3) iddiaları sınırla (4) Lemma 3.3 BlockHeap — kullanıcı kararı; ölçütü sayaç (blok sayısı, Pull işi),
+süre değil (n'=9k–72k arasında log^{2/3} ile log farkı ölçüm gürültüsünün altında).
+Rust: hakem-makale "6'dan sonra", danisman-fable "2'den sonra (D sözleşmesi sabit)" diyor — karar açık.
+Scratch'teki "sadık sürüm ~145x yavaş" rakamı SimpleD'nin (her Pull'da sıralama) maliyetidir, algoritmanın değil;
+arşivlenmedi, iddia olarak kullanma.
 
 ## Cython (kaldırıldı, v0.7)
 v0.6'daki Cython ikizleri (`*.pyx`) silindi; algoritma saf Python. Rust yeniden yazımı v0.8+ —
