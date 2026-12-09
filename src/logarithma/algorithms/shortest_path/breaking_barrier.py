@@ -54,7 +54,7 @@ planned (see CHANGELOG.md).
 
 import heapq
 import math
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import networkx as nx
 
@@ -451,6 +451,13 @@ def breaking_barrier_sssp(
         if w < 0:
             raise NegativeWeightError(u, v, w, "breaking_barrier_sssp")
 
+    return _sssp(graph, source)
+
+
+def _sssp(graph: nx.DiGraph, source: Node, kt: Optional[Tuple[int, int]] = None) -> Dict[Node, float]:
+    """The algorithm on a validated graph. ``kt`` forces (k, t) — l follows as
+    ceil(log2 n' / t) — so tests reach the k >= 2 / deep-recursion paths on small
+    graphs (with the paper's parameters, k >= 2 needs n' > e^8)."""
     # --- Constant-degree transform (§2, p.3) ---
     G_prime, source_prime, node_map = to_constant_degree(graph, source)
 
@@ -458,7 +465,11 @@ def breaking_barrier_sssp(
     n, adj, node_to_id, id_to_node = _build_int_graph(G_prime)
 
     source_id = node_to_id[source_prime]
-    k, t, l = _compute_params(n)
+    if kt is None:
+        k, t, l = _compute_params(n)
+    else:
+        k, t = kt
+        l = max(1, math.ceil(math.log2(n) / t)) if n > 1 else 1
 
     INF = float('inf')
 

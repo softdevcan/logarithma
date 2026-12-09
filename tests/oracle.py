@@ -294,6 +294,16 @@ def _backend(name, kwargs_of):
     return run
 
 
+#: (k, t) pairs the forced breaking_barrier_sssp checks run with.
+BB_FORCED_KT = [(1, 1), (2, 1), (2, 2), (3, 2), (4, 3)]
+
+
+def _bb_forced(k: int, t: int):
+    from logarithma.algorithms.shortest_path.breaking_barrier import _sssp as bb_core
+
+    return lambda g, s: bb_core(g, s, kt=(k, t))
+
+
 CHECKS: Dict[str, Check] = {
     c.name: c
     for c in [
@@ -302,6 +312,10 @@ CHECKS: Dict[str, Check] = {
         Check("bellman_ford", _sssp(lambda g, s: lg.bellman_ford(g, s)["distances"]),
               [f for f in FAMILIES if f != "undirected"]),
         Check("breaking_barrier_sssp", _sssp(lg.breaking_barrier_sssp), DIRECTED_NONNEG),
+        # forced (k, t): oracle graphs (<= 40 nodes) only reach k = 1 with the paper's
+        # parameters; these reach k >= 2 and deep recursion (l = ceil(log2 n' / t))
+        *[Check(f"breaking_barrier_sssp[k={k},t={t}]", _sssp(_bb_forced(k, t)), DIRECTED_NONNEG)
+          for k, t in BB_FORCED_KT],
         Check("floyd_warshall", _apsp(lambda g: lg.floyd_warshall(g)["distances"]),
               [f for f in FAMILIES if f != "undirected"]),
         Check("johnson", _apsp(lambda g: lg.johnson(g)["distances"]),
