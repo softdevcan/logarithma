@@ -138,9 +138,15 @@ CHEAP = frozenset({"bidirectional_shortest_path", "single_source_shortest_path_l
 #: first" (ski rental).  Measured: tests/benchmarks/results/2026-12-09_v0.9.1_first_call_after.json
 #: (raw = conversion included) and 2026-12-09_v0.9.1_query_loop.json.
 DEFERRED = CHEAP | {"bidirectional_dijkstra", "single_target_shortest_path"}
+#: Deferred functions that walk a directed graph backwards: they also need the reverse
+#: arcs in NetworkX's ``G._pred`` order, built on first use at about a conversion's cost,
+#: so a conversion made by another call does not make them cheap yet.
+_NEEDS_PRED = frozenset({"bidirectional_dijkstra", "bidirectional_shortest_path",
+                         "single_target_shortest_path", "single_target_shortest_path_length"})
 #: Estimated conversion seconds per node and per arc, the reverse CSR included.  For the
 #: deferred functions, first call minus a later call measured 0.06-0.45 us per
-#: (nodes + arcs) (first_call_after.json, raw and cached columns).
+#: (nodes + arcs) in the median, growing with n (first_call_after.json, raw and cached
+#: columns); 0.2 us is low by about 2x at 100k nodes, which defers a little longer.
 CONVERT_SECONDS_PER_ITEM = 0.2e-6
 #: ``G.__networkx_cache__`` key of the deferral clock; NetworkX clears the cache, and so
 #: the clock, whenever G changes through its methods.
@@ -286,27 +292,59 @@ def should_run(name: str, args: tuple, kwargs: dict) -> Any:
                  else SMALL_UNWEIGHTED_GRAPH if name in UNWEIGHTED else SMALL_GRAPH)
         if len(G) < small:
             return f"graph has fewer than {small} nodes: NetworkX is faster without conversion"
-        if name in DEFERRED and not _converted(G) and _defer(G):
+        if name in DEFERRED and not _ready(G, name, _weight_arg(name, args, kwargs)) and _defer(G):
             return f"NetworkX's {name} is faster than converting the graph (so far)"
     return True
 
 
+#: Clock of the deferral (a module name, so tests can replace it alone).
+_clock = time.perf_counter
+
+
+def _ready(G: nx.Graph, name: str, weight: Any) -> bool:
+    """Whether a conversion of G cached by NetworkX serves this call without building
+    more: compiled for the call's weight (unweighted calls take any), and with the
+    reverse arcs when the call walks backwards."""
+    cache = getattr(G, "__networkx_cache__", None) or {}
+    wanted = _UNIT if weight is None else weight
+    for g in cache.get("backends", {}).get(BACKEND, {}).values():
+        if isinstance(g, _Delegate):
+            if name not in UNWEIGHTED:
+                return True  # NetworkX's own code runs: nothing to build
+            continue  # an unweighted call compiles the structure of a _Delegate
+        if not isinstance(g, Graph):
+            continue
+        # a weighted call on g runs on g or on g's conversion for its own weight
+        for c in [g] if name in UNWEIGHTED else [g, *_OTHER_WEIGHTS.get(g, {}).values()]:
+            if ((name in UNWEIGHTED or c.weight == wanted)
+                    and (name not in _NEEDS_PRED or c._core.has_pred_order)):
+                return True
+    return False
+
+
 def _defer(G: nx.Graph) -> bool:
-    """Whether a deferred function should still run in NetworkX on this unconverted G."""
+    """Whether a deferred function should still run in NetworkX on this G."""
     cache = getattr(G, "__networkx_cache__", None)
     if cache is None or not getattr(nx.config, "cache_converted_graphs", True):
         return True  # a conversion would not be kept: every call would pay it again
-    now = time.perf_counter()
+    now = _clock()
     started = cache.get(_DEFER_KEY)
-    if started is None:
+    if started is None or now < started[0]:  # first call, or a clock from another process
         cache[_DEFER_KEY] = (now, _conversion_estimate(G))
         return True
     return now - started[0] < started[1]
 
 
 def _conversion_estimate(G: nx.Graph) -> float:
-    """Seconds a conversion of G is expected to take (degree sampled: O(1))."""
-    sample = [len(nbrs) for nbrs in islice(G._adj.values(), 32)]
+    """Seconds a conversion of G is expected to take (degree sampled: O(1) nodes).
+
+    The sample is the first 32 nodes in G's order: a graph whose first nodes are much
+    sparser or denser than the rest is estimated low or high, which only moves the
+    conversion earlier (towards converting at once) or later (towards NetworkX)."""
+    if G.is_multigraph():  # parallel edges are arcs of the conversion too
+        sample = [sum(map(len, nbrs.values())) for nbrs in islice(G._adj.values(), 32)]
+    else:
+        sample = [len(nbrs) for nbrs in islice(G._adj.values(), 32)]
     degree = sum(sample) / len(sample) if sample else 0.0
     return CONVERT_SECONDS_PER_ITEM * len(G) * (1.0 + degree)
 

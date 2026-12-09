@@ -12,7 +12,10 @@ the time ratio backend / NetworkX in three modes:
     raw     first call with backend="logarithma" (NetworkX then skips should_run):
             conversion + kernel
     policy  first call with nx.config.backend_priority.algos = ["logarithma"] and no
-            backend argument: should_run decides (thresholds, CHEAP)
+            backend argument: should_run decides (thresholds, DEFERRED)
+    prewarmed  as policy, after another backend call (single_source_dijkstra_path_length,
+            weight="weight") converted the graph: what a mixed workload's first call
+            of this function costs
     cached  the graph is already converted: the per-call cost after the first
 
 Functions taking a target run on --pairs random (source, target) pairs, each
@@ -35,6 +38,7 @@ dijkstra_path; an N whose NetworkX total passes --loop-cap seconds ends that row
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as dt
 import json
 import os
@@ -95,16 +99,21 @@ KIND = {
 QUADRATIC = {name for name, k in KIND.items() if k == "all"} - {"negative_edge_cycle"}
 
 
+@contextlib.contextmanager
+def priority():
+    """nx.config.backend_priority.algos = ["logarithma"], set outside any timer."""
+    algos = nx.config.backend_priority.algos
+    nx.config.backend_priority.algos = ["logarithma"]
+    try:
+        yield
+    finally:
+        nx.config.backend_priority.algos = algos
+
+
 def call(name, g, s, t, backend):
-    """backend: "networkx", "logarithma" (explicit) or "priority" (should_run decides)."""
-    if backend == "priority":
-        algos = nx.config.backend_priority.algos
-        nx.config.backend_priority.algos = ["logarithma"]
-        try:
-            return _call(name, g, s, t, {})
-        finally:
-            nx.config.backend_priority.algos = algos
-    return _call(name, g, s, t, {"backend": backend})
+    """backend: "networkx", "logarithma" (explicit) or "priority" (no backend argument:
+    should_run decides; run it inside ``with priority():``)."""
+    return _call(name, g, s, t, {} if backend == "priority" else {"backend": backend})
 
 
 def _call(name, g, s, t, backend):
@@ -128,6 +137,21 @@ def _call(name, g, s, t, backend):
         return None  # e.g. no path, no negative cycle: both sides raise the same
 
 
+def provenance() -> dict:
+    """What the numbers depend on: the policy constants and the code version."""
+    import subprocess
+
+    try:
+        sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True,
+                             text=True, check=True).stdout.strip()
+        dirty = bool(subprocess.run(["git", "status", "--porcelain", "src", "rust"], cwd=ROOT,
+                                    capture_output=True, text=True, check=True).stdout.strip())
+    except (OSError, subprocess.CalledProcessError):
+        sha, dirty = None, None
+    return {"git": sha, "git_dirty": dirty, "deferred": sorted(nx_backend.DEFERRED),
+            "convert_seconds_per_item": nx_backend.CONVERT_SECONDS_PER_ITEM}
+
+
 def clear(g):
     g.__networkx_cache__.clear()
 
@@ -149,12 +173,20 @@ def measure(name, g, s, t, repeat):
     ref = best(lambda: call(name, g, s, t, "networkx"), repeat)
 
     raw = best(lambda: call(name, g, s, t, "logarithma"), repeat, setup=lambda: clear(g))
-    policy = best(lambda: call(name, g, s, t, "priority"), repeat, setup=lambda: clear(g))
+
+    def warm():
+        clear(g)
+        nx.single_source_dijkstra_path_length(g, s, backend="logarithma")
+
+    with priority():
+        policy = best(lambda: call(name, g, s, t, "priority"), repeat, setup=lambda: clear(g))
+        prewarmed = best(lambda: call(name, g, s, t, "priority"), repeat, setup=warm)
     clear(g)
     call(name, g, s, t, "logarithma")  # converted and cached from here on
     cached = best(lambda: call(name, g, s, t, "logarithma"), repeat)
     clear(g)
-    return {"networkx_s": ref, "raw": raw / ref, "policy": policy / ref, "cached": cached / ref}
+    return {"networkx_s": ref, "raw": raw / ref, "policy": policy / ref, "prewarmed": prewarmed / ref,
+            "cached": cached / ref}
 
 
 def loop(name, g, pairs, repeat):
@@ -168,7 +200,8 @@ def loop(name, g, pairs, repeat):
     run("networkx")()  # warm-up: NetworkX's first pass over g is cold
     nx_t = best(run("networkx"), repeat)
     eager = best(run("logarithma"), repeat, setup=lambda: clear(g))
-    policy = best(run("priority"), repeat, setup=lambda: clear(g))
+    with priority():
+        policy = best(run("priority"), repeat, setup=lambda: clear(g))
     clear(g)
     return policy, nx_t, eager
 
@@ -178,8 +211,7 @@ def main_loop(a) -> int:
     report = {"date": dt.date.today().isoformat(), "python": platform.python_version(),
               "networkx": nx.__version__, "cpu_count": os.cpu_count(), "platform": platform.platform(),
               "mode": "loop", "degree": a.degree, "repeat": a.repeat, "sizes": a.sizes,
-              "loop_n": a.loop_n, "deferred": sorted(nx_backend.DEFERRED),
-              "convert_seconds_per_item": nx_backend.CONVERT_SECONDS_PER_ITEM, "functions": {}}
+              "loop_n": a.loop_n, **provenance(), "functions": {}}
     print(f"networkx {nx.__version__}  loop  degree={a.degree}  repeat={a.repeat}")
     for n in a.sizes:
         g = make(n, a.degree)
@@ -210,7 +242,7 @@ def main() -> int:
     ap.add_argument("--sizes", nargs="+", type=int, default=[1000, 10000, 100000])
     ap.add_argument("--degree", type=int, default=4)
     ap.add_argument("--pairs", type=int, default=5)
-    ap.add_argument("--repeat", type=int, default=3)
+    ap.add_argument("--repeat", type=int, default=5)
     ap.add_argument("--all-pairs-max", type=int, default=2000)
     ap.add_argument("--save", action="store_true")
     ap.add_argument("--name", default="first_call")
@@ -231,7 +263,8 @@ def main() -> int:
     report = {"date": dt.date.today().isoformat(), "python": platform.python_version(),
               "networkx": nx.__version__, "cpu_count": os.cpu_count(), "platform": platform.platform(),
               "rayon_threads": os.environ.get("RAYON_NUM_THREADS") or "all",
-              "degree": a.degree, "pairs": a.pairs, "repeat": a.repeat, "sizes": a.sizes, "functions": {}}
+              "degree": a.degree, "pairs": a.pairs, "repeat": a.repeat, "sizes": a.sizes,
+              "all_pairs_max": a.all_pairs_max, **provenance(), "functions": {}}
     print(f"networkx {nx.__version__}  degree={a.degree}  pairs={a.pairs}  repeat={a.repeat}")
     for n in a.sizes:
         g = make(n, a.degree)
@@ -243,13 +276,14 @@ def main() -> int:
             runs = pairs if KIND[name] in ("s", "st", "t", "ms") else pairs[:1]
             cells = [measure(name, g, s, t, a.repeat) for s, t in runs]
             row = {"pairs": [list(p) for p in runs], "runs": cells}
-            for mode in ("raw", "policy", "cached"):
+            for mode in ("raw", "policy", "prewarmed", "cached"):
                 vals = [c[mode] for c in cells]
                 row[f"{mode}_median"] = statistics.median(vals)
                 row[f"{mode}_max"] = max(vals)
             report["functions"].setdefault(name, {})[str(n)] = row
             print(f"n={n:<7} {name:40s} raw {row['raw_median']:6.2f}x (max {row['raw_max']:6.2f})  "
                   f"policy {row['policy_median']:6.2f}x (max {row['policy_max']:6.2f})  "
+                  f"prewarmed {row['prewarmed_median']:6.2f}x  "
                   f"cached {row['cached_median']:6.2f}x", flush=True)
     if a.save:
         out = ROOT / "tests" / "benchmarks" / "results"

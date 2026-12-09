@@ -324,7 +324,7 @@ class _Clock:
 @pytest.fixture
 def clock(monkeypatch):
     c = _Clock()
-    monkeypatch.setattr(nx_backend.time, "perf_counter", c)
+    monkeypatch.setattr(nx_backend, "_clock", c)
     return c
 
 
@@ -337,17 +337,54 @@ def test_deferred_set():
         assert name not in nx_backend.DEFERRED, name
 
 
-def test_deferred_functions_convert_after_about_one_conversion(clock):
+_DEFERRED_ARGS = {
+    "bidirectional_dijkstra": (0, 5),
+    "bidirectional_shortest_path": (0, 5),
+    "single_source_shortest_path_length": (0,),
+    "single_target_shortest_path": (5,),
+    "single_target_shortest_path_length": (5,),
+}
+
+
+def test_deferred_args_cover_the_set():
+    assert set(_DEFERRED_ARGS) == nx_backend.DEFERRED
+
+
+@pytest.mark.parametrize("name", sorted(_DEFERRED_ARGS))
+def test_deferred_functions_convert_after_about_one_conversion(clock, name):
     G = nx.path_graph(nx_backend.SMALL_UNWEIGHTED_GRAPH, create_using=nx.DiGraph)
+    args = (G, *_DEFERRED_ARGS[name])
     budget = nx_backend._conversion_estimate(G)
     assert budget > 0
-    for name in ("bidirectional_shortest_path", "bidirectional_dijkstra"):
-        assert nx_backend.should_run(name, (G, 0, 5), {}) is not True, name  # starts the clock
+    assert nx_backend.should_run(name, args, {}) is not True  # starts the clock
     clock.now += budget / 2
-    assert nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {}) is not True
+    assert nx_backend.should_run(name, args, {}) is not True
     clock.now += budget
-    assert nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {}) is True
+    assert nx_backend.should_run(name, args, {}) is True
+
+
+def test_one_clock_per_graph(clock):
+    G = nx.path_graph(nx_backend.SMALL_UNWEIGHTED_GRAPH, create_using=nx.DiGraph)
+    nx_backend.should_run("bidirectional_shortest_path", (G, 0, 5), {})
+    clock.now += 2 * nx_backend._conversion_estimate(G)
     assert nx_backend.should_run("single_target_shortest_path", (G, 5), {}) is True
+
+
+def test_clock_from_another_process_restarts(clock):
+    G = nx.path_graph(nx_backend.SMALL_UNWEIGHTED_GRAPH, create_using=nx.DiGraph)
+    nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {})
+    clock.now -= 500.0  # e.g. a pickled graph: perf_counter has another origin
+    assert nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {}) is not True
+    clock.now += 2 * nx_backend._conversion_estimate(G)
+    assert nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {}) is True
+
+
+def test_conversion_estimate_counts_parallel_edges():
+    c = nx_backend.CONVERT_SECONDS_PER_ITEM
+    simple = nx.DiGraph([(0, 1), (0, 2)])  # 3 nodes, 2 arcs: mean out-degree 2/3
+    multi = nx.MultiDiGraph([(0, 1)] * 5 + [(0, 2)] * 5)  # 3 nodes, 10 arcs
+    assert nx_backend._conversion_estimate(simple) == pytest.approx(c * 3 * (1 + 2 / 3))
+    assert nx_backend._conversion_estimate(multi) == pytest.approx(c * 3 * (1 + 10 / 3))
 
 
 def test_changing_the_graph_restarts_the_clock(clock):
@@ -366,12 +403,47 @@ def test_deferral_without_a_cache_stays_in_networkx(clock, monkeypatch):
     assert nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {}) is not True
 
 
+def test_deferral_with_cache_none_stays_in_networkx(clock):
+    G = nx.path_graph(nx_backend.SMALL_UNWEIGHTED_GRAPH, create_using=nx.DiGraph)
+    G.__networkx_cache__ = None
+    nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {})
+    clock.now += 10 * nx_backend._conversion_estimate(G)
+    assert nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {}) is not True
+
+
+def test_conversion_by_another_call_must_fit_the_deferred_one(clock):
+    """A cached conversion serves a deferred call only if nothing more must be built:
+    the reverse arcs (directed backward walks) and the call's weight."""
+    G = nx.gnm_random_graph(nx_backend.SMALL_UNWEIGHTED_GRAPH * 2, 600, seed=1, directed=True)
+    nx.single_source_dijkstra_path_length(G, 0, backend="logarithma")  # converts, no reverse arcs
+    assert nx_backend._converted(G)
+    assert nx_backend.should_run("single_source_shortest_path_length", (G, 0), {}) is True
+    for name in ("bidirectional_dijkstra", "bidirectional_shortest_path"):
+        assert nx_backend.should_run(name, (G, 0, 5), {}) is not True, name
+    assert nx_backend.should_run("single_target_shortest_path", (G, 5), {}) is not True
+    nx.single_target_shortest_path_length(G, 5, backend="logarithma")  # builds the reverse arcs
+    assert nx_backend.should_run("bidirectional_shortest_path", (G, 0, 5), {}) is True
+    assert nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {}) is True
+    # another weight needs another conversion
+    assert nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {"weight": "cost"}) is not True
+    assert nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {"weight": None}) is not True
+
+
+def test_undirected_conversion_needs_no_reverse_arcs():
+    G = nx.gnm_random_graph(nx_backend.SMALL_UNWEIGHTED_GRAPH * 2, 600, seed=1)
+    nx.single_source_dijkstra_path_length(G, 0, backend="logarithma")
+    assert nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {}) is True
+    assert nx_backend.should_run("single_target_shortest_path", (G, 5), {}) is True
+
+
 def test_converted_or_compiled_graphs_are_not_deferred():
     G = nx.path_graph(nx_backend.SMALL_UNWEIGHTED_GRAPH, create_using=nx.DiGraph)
     assert nx_backend.should_run("bidirectional_shortest_path", (lg.Graph(G), 0, 5), {}) is True
-    nx.single_source_shortest_path(G, 0, backend="logarithma")  # fills the cache
+    nx.single_source_shortest_path(G, 0, backend="logarithma")  # converts
+    assert nx_backend.should_run("single_source_shortest_path_length", (G, 0), {}) is True
+    nx.single_target_shortest_path(G, 5, backend="logarithma")  # and builds the reverse arcs
     assert nx_backend.should_run("bidirectional_shortest_path", (G, 0, 5), {}) is True
-    assert nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {}) is True
+    assert nx_backend.should_run("single_target_shortest_path_length", (G, 5), {}) is True
 
 
 def test_deferred_call_matches_networkx_in_both_phases(clock):
