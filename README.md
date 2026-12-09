@@ -226,10 +226,13 @@ print(path)   # ['A', 'C', 'D']
 `O(m log²/³ n)`)
 
 **Experimental.** A Python implementation of Duan, Mao, Mao, Shu, Yin (2025) — arXiv:2504.17033v2,
-whose algorithm breaks Dijkstra's sorting barrier asymptotically. Since 0.9.0 it returns the same
-distances as Dijkstra on every graph of the oracle sweep (2,000 random graphs in each of 9
-families, up to 40 nodes) and of the unit tests (12 graphs of 500–1,000 nodes); it does not yet run in the paper's time bound (measured about `n^1.6`, hundreds of times
-slower than Dijkstra). For study, not speed: use `lg.dijkstra` for real work.
+whose algorithm breaks Dijkstra's sorting barrier asymptotically. Since 0.9.0 it follows Algorithms
+1–3 and Assumption 2.1 of the paper, with Castro et al.'s correction (arXiv:2511.03007), and returns
+the same distances as Dijkstra on every graph of the oracle sweep (1,000 random graphs in each
+of 9 families, up to 40 nodes, with the paper's parameters and with (k, t) forced to five settings)
+and of the unit tests (12 graphs of 500–1,000 nodes). Its heap D has Lemma 3.3's interface but not its block
+structure, so it does not run in the paper's time bound. For study, not speed: use `lg.dijkstra` for
+real work.
 
 ```python
 import networkx as nx
@@ -245,11 +248,13 @@ distances = lg.breaking_barrier_sssp(G, 's')
 # {'s': 0, 'A': 2, 'B': 5, 'C': 3}
 ```
 
-**Performance** (`tests/benchmarks/results/2026-12-09_v0.9_breaking_barrier_after_fix.json`, random directed graphs with 4 edges per
-node): 335× slower than NetworkX's Dijkstra at n = 1,000 and 767× at n = 8,000, growing with n
-(time ≈ n^1.63). The implementation still deviates from the paper (an extra propagation sweep,
-ties not broken in the heap's bounds, a simplified block heap). Independent implementations also
-measure it slower than Dijkstra in practice (Castro et al., arXiv:2511.03007).
+**Performance** (random directed graphs with 4 edges per node, `tests/benchmarks/results/2026-12-09_v0.9_breaking_barrier_faithful.json`):
+66–71× slower than NetworkX's Dijkstra from n = 1,000 to 8,000 (time ≈ n^1.10). Edge relaxations
+per node of the transformed graph stay between 8.0 and 9.0 from 4,000 to 512,000 nodes, and the
+paper's invariants (disjoint U_i, |P| ≤ |W|/k, Lemma 3.9) hold in every run (`2026-12-09_v0.9_breaking_barrier_ops_faithful.json`,
+`scripts/dev/bb_ops.py`); a near-linear count shows no superlinear term is left, not the paper's
+bound. Independent implementations also measure the algorithm slower than Dijkstra in practice
+(Castro et al., arXiv:2511.03007).
 
 ### Graph Traversal
 
@@ -448,14 +453,13 @@ Shortest Paths** (Duan, Mao, Mao, Shu, Yin — arXiv:2504.17033v2, STOC 2025 Bes
 beats the classical `O(m + n log n)` bound for directed SSSP asymptotically. The implementation
 (`lg.breaking_barrier_sssp`) is experimental: see the Shortest Path section for its status.
 
-Key components (as implemented; the deviations from the paper are what keeps it from the paper's
-bound):
-- **BMSSP** (Bounded Multi-Source Shortest Path) — recursive divide-and-conquer framework
-- **BlockHeap** — simplified version of the Lemma 3.3 block-linked-list structure (Insert /
-  BatchPrepend / Pull without the lemma's time bounds)
+Key components (as implemented):
+- **FindPivots, BaseCase, BMSSP** (Algorithms 1–3) — line by line, logarithms base 2
+- **Assumption 2.1** — every comparison, heap value and bound is the key (length, hops, node)
+- **Castro et al.'s correction** to Remark 3.8 — nodes a sub-call completes leave the heap
+- **D** (`PullHeap`) — Lemma 3.3's interface (Insert / BatchPrepend / Pull) on a binary heap with
+  lazy deletion; not the lemma's block structure, so not its time bounds
 - **Constant-degree transform** (Frederickson 1983) — graph preprocessing for theoretical guarantees
-- **Assumption 2.1** — lexicographic tiebreaking, applied in edge relaxation (not yet in the
-  heap's values and bounds)
 
 ## License
 

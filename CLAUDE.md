@@ -5,7 +5,7 @@ Ana hedef: Duan et al. (2025, arXiv:2504.17033) "Breaking the Sorting Barrier" S
 implementasyonu; yanında klasik shortest-path, traversal, MST, max-flow, SCC/topo ve görselleştirme.
 
 **Durum (2026-12-08): v0.8.0** — NetworkX backend + Dijkstra ailesi Rust çekirdeğinde (NetworkX ile birebir aynı sonuç); diğer algoritmalar hâlâ Python. Klasik algoritmalar NetworkX oracle'ıyla tutarlı.
-`breaking_barrier_sssp` **oracle'da doğru (2026-12-09), makale karmaşıklığında değil** — ayrıntı
+`breaking_barrier_sssp` **makaleye sadık (Alg. 1–3 + Castro), oracle'da doğru; D Lemma 3.3 değil → makale süre sınırı yok** — ayrıntı
 `src/logarithma/algorithms/shortest_path/CLAUDE.md`. Bilinen hatalar `tests/unit/test_known_bugs.py`'de
 strict-xfail olarak izlenir; liste oradadır.
 
@@ -43,7 +43,9 @@ Kullanıcı hangi dilde yazarsa o dilde yanıt ver.
   listesi/diff aralığı ver; düzeltme sonrası aynı hakemi SendMessage ile sürdür.
 - Danışman `danisman-fable` (fable, salt okunur, kullanıcı kararı 2026-12-09): zor kararlarda ikinci akıl —
   iki denemede çözülmeyen kök neden, birden çok makul tasarım, uygulanmadan önce büyük plan, çelişen hakemler.
-  Pahalı: rutin işte kullanma. İstemde soru + kanıt + elenen seçenekler; önerisi uygulanmadan önce kanıtla doğrulanır.
+  Algoritma geliştirmede sık kullan (kullanıcı, 2026-12-09: kota bol) — yeni/yeniden yazılan çekirdeğin bağımsız incelemesi,
+  plan eleştirisi, kök neden; yalnız mekanik küçük düzenlemelerde atla. İstemde soru + kanıt + elenen seçenekler;
+  önerisi uygulanmadan önce kanıtla doğrulanır.
 - Kanıt kuralı (kullanıcı, 2026-12-09): dışa dönük hiçbir iddia kanıtsız olmaz — `results/*.json`, depoda
   tekrarlanabilir test/oracle komutu, kod ya da kaynak gösterilen yayın. Scratch ölçümü kanıt değildir: arşivle ya da yazma.
 - Hook'lar (`.claude/settings.json` → `.claude/hooks/guard.py`): algoritma dosyası kaydedilince ilgili

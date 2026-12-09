@@ -309,8 +309,8 @@ def test_positive_weights_counterexample():  # fixed 2026-12-09: Alg. 3 line 21 
 
 @pytest.mark.parametrize("seed", range(12))
 def test_medium_graphs_take_the_k2_path_and_match_dijkstra(seed):
-    # oracle graphs (<= 40 nodes) only reach k = 1; these transformed graphs have
-    # n' > e^8, so _compute_params gives k >= 2 (asserted below)
+    # real-size graphs: these transformed graphs have n' >= 256 (log2), so
+    # _compute_params gives k >= 2 (asserted below)
     import random
 
     from logarithma.algorithms.shortest_path import breaking_barrier as bb
@@ -333,3 +333,24 @@ def test_medium_graphs_take_the_k2_path_and_match_dijkstra(seed):
     ref = nx.single_source_dijkstra_path_length(G, source)
     assert set(got) == set(ref)
     assert all(abs(got[v] - ref[v]) <= 1e-9 * max(1.0, ref[v]) for v in ref)
+
+
+@pytest.mark.parametrize("kt", [None, (1, 1), (2, 2), (4, 3)])
+def test_paper_invariants_hold_on_oracle_graphs(kt):
+    # Remark 3.8 (U_i disjoint; no completed node pulled again, with Castro et al.'s
+    # deletion) and Lemma 3.2 (|P| <= |W| / k), counted by the core's debug hooks
+    from logarithma.algorithms.shortest_path import breaking_barrier as bb
+    from tests.oracle import DIRECTED_NONNEG, make_graph
+
+    bb._STATS = {}
+    try:
+        for family in DIRECTED_NONNEG:
+            for seed in range(15):
+                g, s = make_graph(family, seed)
+                bb._sssp(g, s, kt=kt)
+        stats = bb._STATS
+    finally:
+        bb._STATS = None
+    assert stats.get("relax", 0) > 0
+    names = ("repull", "overlap", "pivots_over", "lemma39", "prepend_violation")
+    assert {name: stats.get(name, 0) for name in names} == dict.fromkeys(names, 0)

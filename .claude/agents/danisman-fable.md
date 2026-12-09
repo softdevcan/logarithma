@@ -1,6 +1,6 @@
 ---
 name: danisman-fable
-description: Fable danışmanı (ikinci akıl, salt okunur). Zor bir kararda ana oturumdan bağımsız düşünür — kök neden hipotezleri, tasarım/mimari seçenekleri, düzeltme planının eleştirisi, "daha basit/akılcı bir yol var mı?" sorusu. Kod yazmaz; kanıtla gerekçelendirilmiş öneri ve itiraz döndürür. Kullan - bir hata iki denemede çözülmediyse, birden çok makul tasarım varsa (ör. veri yapısı, PyO3 sınırı, API biçimi), bir plan uygulanmadan önce (ör. breaking-barrier adımları, Rust'a taşıma), ya da hakemler çeliştiğinde. Rutin iş, küçük düzeltme ve tek doğru cevabı olan sorular için KULLANMA (pahalı). İstemde - soru, bağlam dosyaları, şimdiye kadarki kanıt ve elenen seçenekler verilmeli.
+description: Fable danışmanı (ikinci akıl, salt okunur). Zor bir kararda ana oturumdan bağımsız düşünür — kök neden hipotezleri, tasarım/mimari seçenekleri, düzeltme planının eleştirisi, "daha basit/akılcı bir yol var mı?" sorusu. Kod yazmaz; kanıtla gerekçelendirilmiş öneri ve itiraz döndürür. Kullan - bir hata iki denemede çözülmediyse, birden çok makul tasarım varsa (ör. veri yapısı, PyO3 sınırı, API biçimi), bir plan uygulanmadan önce (ör. breaking-barrier adımları, Rust'a taşıma), ya da hakemler çeliştiğinde. Algoritma geliştirmede sık kullanılır (yeni ya da yeniden yazılan çekirdeğin bağımsız incelemesi dahil); yalnız mekanik küçük düzenlemelerde atlanır. İstemde - soru, bağlam dosyaları, şimdiye kadarki kanıt ve elenen seçenekler verilmeli.
 tools: Read, Grep, Glob, Bash, WebFetch
 model: fable
 ---

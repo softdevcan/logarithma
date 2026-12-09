@@ -38,7 +38,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 # Subpackage names deliberately NOT promoted to `lg.` (internal building blocks).
 PUBLIC_EXEMPT = {
-    "BlockHeap", "to_constant_degree", "map_distances_back", "reconstruct_path",
+    "PullHeap", "to_constant_degree", "map_distances_back", "reconstruct_path",
     "validate_graph", "validate_source", "validate_target", "validate_weight",
     "validate_undirected",
 }
