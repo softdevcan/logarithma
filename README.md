@@ -10,7 +10,7 @@
 it and set `NETWORKX_BACKEND_PRIORITY=logarithma`: the same NetworkX calls (Dijkstra, BFS and
 Bellman-Ford families, Johnson, betweenness and closeness centrality) run on a Rust core and
 return the same distances, the same path among equal-length paths, the same floats and the same
-exceptions — NetworkX's own shortest-path and centrality test suites pass on it.
+exceptions — NetworkX's own shortest-path, betweenness and closeness test suites pass on it.
 
 | 100k nodes, 400k edges | vs `nx.single_source_dijkstra_path_length` |
 |---|---|
@@ -400,6 +400,7 @@ from logarithma.algorithms.exceptions import (
     InvalidModeError,              # invalid mode string (.mode, .valid_modes)
     NotDAGError,                   # topological_sort called on cyclic graph (.cycle)
     UndirectedGraphRequiredError,  # DiGraph passed to MST algorithm
+    DirectedGraphRequiredError,    # Graph passed to topological_sort / breaking_barrier_sssp
     InvalidWeightError,            # NaN / non-numeric / inexact edge weight (.u, .v, .reason)
     UnsupportedInputError,         # input of an unsupported kind (.parameter)
 )
@@ -412,8 +413,9 @@ except NodeNotFoundError as e:
     print(e.node, e.role) # 'Z', 'source'
 ```
 
-All exceptions subclass `GraphError`. Most also subclass `ValueError`; `UndirectedGraphRequiredError`
-and `UnsupportedInputError` subclass `TypeError` instead (wrong kind of input).
+All exceptions subclass `GraphError`. Most also subclass `ValueError`; `UndirectedGraphRequiredError`,
+`DirectedGraphRequiredError` and `UnsupportedInputError` subclass `TypeError` instead (wrong kind
+of input).
 
 ## Complexity Reference
 

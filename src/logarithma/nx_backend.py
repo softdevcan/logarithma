@@ -852,6 +852,24 @@ def _tolerant(name: str, fn: Any) -> Any:
     return call
 
 
+#: Conversions made for another weight, keyed by the cached conversion they
+#: replace: they live as long as NetworkX keeps that one (it drops it when the
+#: graph changes), so repeated ``weight=None`` calls compile once.
+_OTHER_WEIGHTS: "weakref.WeakKeyDictionary[Graph, Dict[str, Any]]" = weakref.WeakKeyDictionary()
+
+
+def _for_weight(G: Graph, w: Any) -> Any:
+    """G compiled for weight ``w`` (None = unit weights), reusing an earlier one."""
+    wanted = _UNIT if w is None else w
+    others = _OTHER_WEIGHTS.setdefault(G, {})
+    g = others.get(wanted)
+    if g is None:
+        g = convert_from_nx(_source_graph(G), edge_attrs=None if w is None else {w: 1})
+        if isinstance(g, Graph):  # a _Delegate holds the source graph strongly: not kept
+            others[wanted] = g
+    return g
+
+
 def _honour_weight(name: str, fn: Any) -> Any:
     """Make ``fn`` run on a graph compiled for the weight the call asks for.
 
@@ -873,8 +891,7 @@ def _honour_weight(name: str, fn: Any) -> Any:
             if isinstance(w, str) or (w is None and not unit_ok):
                 wanted = _UNIT if w is None else w
                 if wanted != G.weight:
-                    bound.arguments["G"] = convert_from_nx(
-                        _source_graph(G), edge_attrs=None if w is None else {w: 1})
+                    bound.arguments["G"] = _for_weight(G, w)
                     return fn(*bound.args, **bound.kwargs)
         return fn(*args, **kwargs)
 

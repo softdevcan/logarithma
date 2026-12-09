@@ -168,3 +168,10 @@ def test_invalid_method_raises():
     G.add_edge(1, 2)
     with pytest.raises(InvalidModeError):
         topological_sort(G, method='tarjan')
+
+
+def test_non_graph_input_raises_unsupported_input():
+    from logarithma.algorithms.exceptions import UnsupportedInputError
+
+    with pytest.raises(UnsupportedInputError):
+        topological_sort("nope")

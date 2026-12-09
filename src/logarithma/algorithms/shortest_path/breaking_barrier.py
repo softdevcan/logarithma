@@ -413,6 +413,7 @@ def breaking_barrier_sssp(
 
     Raises:
         EmptyGraphError:            If the graph has no nodes.
+        UnsupportedInputError:      If graph is not a NetworkX graph.
         DirectedGraphRequiredError: If the graph is undirected.
         NodeNotFoundError:          If source is not in the graph.
         NegativeWeightError:        If any edge weight is negative.

@@ -45,6 +45,7 @@ def topological_sort(
 
     Raises:
         EmptyGraphError:               Graph has no nodes.
+        UnsupportedInputError:         graph is not a NetworkX graph.
         DirectedGraphRequiredError:    An nx.Graph was supplied.
         InvalidModeError:              Unknown method string.
         NotDAGError:                   Graph contains a cycle.

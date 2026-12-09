@@ -53,7 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `InvalidWeightError` in `lg.Graph`; the backend hands such graphs to NetworkX.
 - `topological_sort` on an undirected graph raises `DirectedGraphRequiredError`; it raised
   `UndirectedGraphRequiredError`, whose message said the opposite. Code that catches
-  `GraphError` or `TypeError` is unaffected.
+  `GraphError` or `TypeError` is unaffected; code that catches `UndirectedGraphRequiredError`
+  around `topological_sort` must catch `DirectedGraphRequiredError` instead.
 - `breaking_barrier_sssp` on an undirected graph raises `DirectedGraphRequiredError` (was an
   `AttributeError`). The function itself still gives wrong results on some graphs (known bug,
   `tests/unit/test_known_bugs.py`).

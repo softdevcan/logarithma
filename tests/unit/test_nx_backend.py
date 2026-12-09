@@ -599,3 +599,30 @@ def test_bellman_ford_predecessor_and_distance_default_heuristic_is_networkx():
     ours = inspect.signature(nx_backend.bellman_ford_predecessor_and_distance).parameters["heuristic"]
     theirs = inspect.signature(nx.bellman_ford_predecessor_and_distance.orig_func).parameters["heuristic"]
     assert ours.default == theirs.default
+
+
+def test_other_weight_conversion_is_reused_and_dropped_with_the_cache():
+    G = nx.gnm_random_graph(120, 500, seed=4, directed=True)
+    for u, v, d in G.edges(data=True):
+        d["weight"] = (u + v) % 5 + 1
+    nx.single_source_dijkstra_path_length(G, 0, backend="logarithma")  # caches weight="weight"
+    for _ in range(2):
+        assert nx.single_source_dijkstra_path_length(G, 0, weight=None, backend="logarithma") == \
+            nx.single_source_dijkstra_path_length(G, 0, weight=None, backend="networkx")
+    assert len(nx_backend._OTHER_WEIGHTS) >= 1
+    G.add_edge(0, 119, weight=1)  # NetworkX clears its cache; the stale unit graph must not answer
+    gc.collect()
+    assert nx.single_source_dijkstra_path_length(G, 0, weight=None, backend="logarithma") == \
+        nx.single_source_dijkstra_path_length(G, 0, weight=None, backend="networkx")
+
+
+def test_unknown_rescale_signature_runs_networkx(monkeypatch):  # future NetworkX versions
+    import inspect
+
+    fake = inspect.Signature([inspect.Parameter(p, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+                              for p in ("betweenness", "n", "brand_new_param")]).parameters
+    monkeypatch.setattr(nx_backend, "_rescale_params", lambda: fake)
+    assert nx_backend._rescale_known() is False
+    G = nx.gnm_random_graph(40, 120, seed=2, directed=True)
+    ref, got = _both("betweenness_centrality", G)
+    assert ref == got

@@ -378,7 +378,8 @@
       <p>
         <strong>Faster shortest paths and centrality for NetworkX, with identical results.</strong> Set <code>NETWORKX_BACKEND_PRIORITY=logarithma</code> and your
         NetworkX shortest-path and centrality calls run on a Rust core: Dijkstra 3.6× faster on the
-        first call, 12.7× on later calls, 32× for many sources; betweenness centrality 106× —
+        first call, 12.7× on later calls, 32× for many sources; betweenness centrality 106×
+        (4,000 nodes, first call, 20 cores; 33× on one thread) —
         same distances, same paths, same floats, same exceptions.
       </p>
       <div class="hero-badges">
