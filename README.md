@@ -120,8 +120,12 @@ graph (a small `cutoff`, a nearby target) is faster in NetworkX on a graph not y
 
 - Run by NetworkX itself, transparently: negative weights in the Dijkstra family and weighted
   centrality, graphs mixing int and float weights (a missing weight counts as the int `1`),
-  weights of other numeric types (Fraction, Decimal, numpy scalars), and small graphs (under 64
-  nodes; under 16 for centrality), where NetworkX is faster. Weight *functions* are
+  weights of other numeric types (Fraction, Decimal, numpy scalars), and small graphs: under 64
+  nodes (96 for the unweighted functions, 16 for centrality). Above these sizes the backend's first
+  call, conversion included, measured faster than NetworkX
+  (`tests/benchmarks/results/2026-12-09_v0.9_small_graph_threshold.json`,
+  `2026-12-09_v0.9_centrality_small_graphs.json`; the Bellman-Ford family shares the 64-node
+  threshold without its own measurement). Weight *functions* are
   run by NetworkX when you use the priority setting; with an explicit `backend="logarithma"`
   NetworkX raises `NotImplementedError`, as for any backend.
 - NetworkX caches the converted graph in `G.__networkx_cache__`, so repeated calls skip the
@@ -224,7 +228,7 @@ print(path)   # ['A', 'C', 'D']
 **Experimental.** A Python implementation of Duan, Mao, Mao, Shu, Yin (2025) — arXiv:2504.17033v2,
 whose algorithm breaks Dijkstra's sorting barrier asymptotically. Since 0.9.0 it returns the same
 distances as Dijkstra on every graph of the oracle sweep (2,000 random graphs in each of 9
-families); it does not yet run in the paper's time bound (measured about `n^1.6`, hundreds of times
+families, up to 40 nodes) and of the unit tests (12 graphs of 500–1,000 nodes); it does not yet run in the paper's time bound (measured about `n^1.6`, hundreds of times
 slower than Dijkstra). For study, not speed: use `lg.dijkstra` for real work.
 
 ```python
@@ -243,9 +247,9 @@ distances = lg.breaking_barrier_sssp(G, 's')
 
 **Performance** (`tests/benchmarks/results/2026-12-09_v0.9_breaking_barrier_after_fix.json`, random directed graphs with 4 edges per
 node): 335× slower than NetworkX's Dijkstra at n = 1,000 and 767× at n = 8,000, growing with n
-(time ≈ n^1.63). The gap comes from deviations from the paper that are known and
-listed for the next release (extra propagation sweep, ties not broken in the bounds, a simplified
-block heap); the paper's bound is asymptotic and its crossover with Dijkstra is beyond practical n.
+(time ≈ n^1.63). The implementation still deviates from the paper (an extra propagation sweep,
+ties not broken in the heap's bounds, a simplified block heap). Independent implementations also
+measure it slower than Dijkstra in practice (Castro et al., arXiv:2511.03007).
 
 ### Graph Traversal
 

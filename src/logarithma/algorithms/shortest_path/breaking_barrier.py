@@ -35,10 +35,10 @@ Time Complexity: paper O(m log^{2/3} n); this implementation measures ~n^1.63 (t
 Space Complexity: O(n + m)
 
 Data structure D (Lemma 3.3):
-    Implemented by BlockHeap in block_heap.py — a two-sequence block
-    linked list (D0 for BatchPrepend, D1 for Insert) with a SortedList-based
-    BST tracking per-block upper bounds in D1.  Supports Insert, BatchPrepend,
-    and Pull in amortized O(max{1, log(N/M)}) time.
+    Implemented by BlockHeap in block_heap.py — a simplified two-sequence block
+    list (D0 for BatchPrepend, D1 for Insert; per-block upper bounds kept in a
+    sorted list searched with bisect).  Supports Insert, BatchPrepend and Pull;
+    the paper's amortized O(max{1, log(N/M)}) bounds are not met (Pull scans D).
 
 v0.6.0 optimizations (pure-Python tier):
     - Node ID mapping: all original nodes mapped to contiguous integers 0..n-1.

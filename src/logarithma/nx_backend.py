@@ -28,9 +28,10 @@ never fall back for weight reasons.
 Distances have NetworkX's types: ints when every weight is an int (missing
 weights count as 1), floats when every weight is a float, and a source's
 distance is the int 0.
-Graphs with fewer than ``SMALL_GRAPH`` nodes (``SMALL_CENTRALITY_GRAPH`` for
-centrality) are left to NetworkX, which is faster there, and so are the ``CHEAP`` functions until the graph is converted
-(``should_run``).  A first call converts the whole graph, so a query that touches
+Graphs with fewer than ``SMALL_GRAPH`` nodes (``SMALL_UNWEIGHTED_GRAPH`` for the
+unweighted family, ``SMALL_CENTRALITY_GRAPH`` for centrality) are left to NetworkX
+(the thresholds and their measurements are documented where they are defined), and
+so are the ``CHEAP`` functions until the graph is converted (``should_run``).  A first call converts the whole graph, so a query that touches
 little of it (small ``cutoff``, nearby target) is faster in NetworkX on a fresh graph.
 
 Result keys and path nodes are the graph's own node objects.  NetworkX echoes the
@@ -111,8 +112,10 @@ _ATTR_PARAM = {"closeness_centrality": "distance"}
 #: ~20 bytes per node measured).
 _BATCH_BYTES = 256 << 20
 _BYTES_PER_NODE = 20
-#: Centrality is O(n * m): converting paid off from ~12-16 nodes in informal
-#: timings (not in results/), so a lower bar.
+#: Smallest graph centrality runs on: from 16 nodes the first call (conversion
+#: included) measured faster than NetworkX for betweenness and closeness, weighted
+#: or not (backend/NetworkX time 0.39-0.84); at 12 nodes betweenness was 1.64x
+#: (tests/benchmarks/results/2026-12-09_v0.9_centrality_small_graphs.json).
 SMALL_CENTRALITY_GRAPH = 16
 #: Functions NetworkX answers faster than a graph conversion costs: run them only
 #: on a graph that is already converted (an lg.Graph or a cached conversion).
@@ -122,8 +125,14 @@ CHEAP = frozenset({"bidirectional_shortest_path", "single_source_shortest_path_l
                    "single_target_shortest_path_length"})
 #: Sources per parallel chunk in all_pairs_dijkstra_path_length.
 ALL_PAIRS_CHUNK = 64
-#: Below this many nodes NetworkX's own Dijkstra is faster than converting.
+#: Smallest graph the weighted shortest-path functions run on. Dijkstra's first
+#: call (conversion included) measured faster than NetworkX from 48 nodes (0.70x
+#: time; 64 nodes 0.64x); the Bellman-Ford family shares it, not benchmarked
+#: (tests/benchmarks/results/2026-12-09_v0.9_small_graph_threshold.json).
 SMALL_GRAPH = 64
+#: Same for the unweighted family: single_source_shortest_path's first call
+#: measured 1.11x NetworkX's time at 64 nodes and 0.92x at 96 (same file).
+SMALL_UNWEIGHTED_GRAPH = 96
 #: Weight attribute name used when NetworkX asks for unit weights (``weight=None``).
 _UNIT = "\x00logarithma-unit-weight"
 
@@ -251,7 +260,8 @@ def can_run(name: str, args: tuple, kwargs: dict) -> Any:
 def should_run(name: str, args: tuple, kwargs: dict) -> Any:
     G = args[0] if args else kwargs.get("G")
     if isinstance(G, nx.Graph):
-        small = SMALL_CENTRALITY_GRAPH if name in CENTRALITY else SMALL_GRAPH
+        small = (SMALL_CENTRALITY_GRAPH if name in CENTRALITY
+                 else SMALL_UNWEIGHTED_GRAPH if name in UNWEIGHTED else SMALL_GRAPH)
         if len(G) < small:
             return f"graph has fewer than {small} nodes: NetworkX is faster without conversion"
         if name in CHEAP and not _converted(G):

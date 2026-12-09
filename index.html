@@ -379,7 +379,7 @@
         <strong>Faster shortest paths and centrality for NetworkX, with identical results.</strong> Set <code>NETWORKX_BACKEND_PRIORITY=logarithma</code> and your
         NetworkX shortest-path and centrality calls run on a Rust core: Dijkstra 3.6× faster on the
         first call, 12.7× on later calls, 32× for many sources; betweenness centrality 106×
-        (4,000 nodes, first call, 20 cores; 33× on one thread) —
+        (4,000 nodes, first call, 20 cores; 33× on one thread at 2,000 nodes) —
         same distances, same paths, same floats, same exceptions.
       </p>
       <div class="hero-badges">
@@ -626,7 +626,8 @@ lg.dijkstra_batch(g, ['s', 'a'])         # many sources in parallel</code></pre>
         <code>RAYON_NUM_THREADS</code>). Generic entry points such as <code>nx.shortest_path</code>
         reach the backend only through the priority setting. Run by NetworkX itself: negative
         weights in the Dijkstra family and weighted centrality, mixed int/float or non-native
-        numeric weights, graphs under 64 nodes (16 for centrality), weight functions.
+        numeric weights, small graphs (under 64 nodes; 96 for unweighted functions, 16 for
+        centrality — above these the first call measured faster than NetworkX), weight functions.
         Change graphs through their methods (<code>G.add_edge</code>) or call
         <code>G.__networkx_cache__.clear()</code> after in-place edits.
       </p>
@@ -1430,7 +1431,8 @@ print(path)   # ['A', 'B', 'C', 'D']</code></pre>
         — arXiv:2504.17033v2 (STOC 2025 Best Paper), whose algorithm breaks Dijkstra's classical
         <code>O(m + n log n)</code> sorting barrier asymptotically. This implementation is for study:
         since 0.9.0 it returns Dijkstra's distances on every graph of the oracle sweep (2,000 random
-        graphs in each of 9 families), but it is much slower than Dijkstra. Use
+        graphs in each of 9 families, up to 40 nodes) and of the unit tests (12 graphs of 500–1,000
+        nodes), but it is much slower than Dijkstra. Use
         <code>lg.dijkstra</code> for real work.
       </p>
       <div class="callout callout-info">
@@ -1476,55 +1478,35 @@ assert distances == dijkstra_dist</code></pre>
 
       <h3>Performance — Breaking Barrier vs Dijkstra</h3>
       <p>
-        Benchmarks on sparse directed graphs (m ≈ 2n). The ratio shows how many times
-        slower Breaking Barrier is compared to Dijkstra (historical v0.6.0 numbers; in v0.7
-        measurements the gap widens with n).
+        Random directed graphs with 4 edges per node, against NetworkX's Dijkstra
+        (<code>tests/benchmarks/results/2026-12-09_v0.9_breaking_barrier_after_fix.json</code>). The gap grows with n.
       </p>
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
               <th>n (nodes)</th>
-              <th>Dijkstra</th>
-              <th>Breaking Barrier (v0.6.0)</th>
+              <th>NetworkX Dijkstra</th>
+              <th>breaking_barrier_sssp</th>
               <th>Ratio</th>
-              <th>v0.5.0 → v0.6.0</th>
             </tr>
           </thead>
           <tbody>
-            <tr>
-              <td><strong>500</strong></td>
-              <td><code>0.8 ms</code></td>
-              <td><code>61 ms</code></td>
-              <td>75×</td>
-              <td>99× → 75× (~24% faster)</td>
-            </tr>
-            <tr>
-              <td><strong>1,000</strong></td>
-              <td><code>1.7 ms</code></td>
-              <td><code>47 ms</code></td>
-              <td>26×</td>
-              <td>129× → 26× (<strong>~5× faster</strong>)</td>
-            </tr>
-            <tr>
-              <td><strong>2,000</strong></td>
-              <td><code>3.4 ms</code></td>
-              <td><code>74 ms</code></td>
-              <td>21×</td>
-              <td>162× → 21× (<strong>~7× faster</strong>)</td>
-            </tr>
+            <tr><td><strong>1,000</strong></td><td><code>1.6 ms</code></td><td><code>537 ms</code></td><td>335×</td></tr>
+            <tr><td><strong>2,000</strong></td><td><code>3.4 ms</code></td><td><code>1,155 ms</code></td><td>338×</td></tr>
+            <tr><td><strong>4,000</strong></td><td><code>7.8 ms</code></td><td><code>5,530 ms</code></td><td>711×</td></tr>
+            <tr><td><strong>8,000</strong></td><td><code>17.9 ms</code></td><td><code>13,748 ms</code></td><td>767×</td></tr>
           </tbody>
         </table>
       </div>
       <div class="callout callout-warn">
         <div class="callout-icon">⚠️</div>
         <div class="callout-body">
-          <strong>Not the paper's bound yet:</strong> the paper's <code>O(m log²/³ n)</code> is
-          asymptotic, and this implementation still deviates from it (an extra propagation sweep,
-          ties not broken in the heap's bounds, a simplified block heap): measured about
-          <code>n^1.63</code>, 335× slower than NetworkX's Dijkstra at n = 1,000 and 767× at
-          n = 8,000 (2026-12-09). The table above was measured in v0.6.0 with the optional Cython
-          extension (removed in v0.7.0), on sparser graphs.
+          <strong>Not the paper's bound:</strong> the paper's <code>O(m log²/³ n)</code> is
+          asymptotic, and this implementation still deviates from the paper (an extra propagation
+          sweep, ties not broken in the heap's bounds, a simplified block heap); its time measures
+          about <code>n^1.63</code>. Independent implementations also measure it slower than
+          Dijkstra in practice (Castro et al., arXiv:2511.03007).
         </div>
       </div>
 
@@ -1787,7 +1769,7 @@ G3 = from_edge_list(edges)</code></pre>
               <td><code>O(m log²/³ n)</code> (paper; implementation measured ≈ n<sup>1.63</sup>)</td>
               <td><code>O(n)</code></td>
               <td>✗</td>
-              <td>Directed SSSP beyond sorting barrier</td>
+              <td>Directed SSSP (paper: beyond the sorting barrier)</td>
             </tr>
           </tbody>
         </table>
@@ -1796,8 +1778,9 @@ G3 = from_edge_list(edges)</code></pre>
         <div class="callout-icon">🎯</div>
         <div class="callout-body">
           <strong>Breaking the Sorting Barrier SSSP</strong> (Duan et al., 2025 — arXiv:2504.17033v2)
-          is the primary research goal of this library. It breaks the classical
-          <code>O(m + n log n)</code> barrier for directed SSSP. Implemented in v0.5.0 (the v0.6.0 Cython tier was removed in v0.7.0).
+          is the primary research goal of this library. The paper breaks the classical
+          <code>O(m + n log n)</code> barrier for directed SSSP. Implemented in v0.5.0; Dijkstra's
+          distances since v0.9.0 (oracle graphs up to 40 nodes, plus 12 graphs of 500–1,000 nodes in the unit tests), not yet in the paper's time bound.
         </div>
       </div>
     </section>
@@ -1880,7 +1863,7 @@ G3 = from_edge_list(edges)</code></pre>
               <li><strong>Breaking the Sorting Barrier SSSP</strong> — O(m log²/³ n)</li>
               <li>Implementation of Duan et al. (2025) — arXiv:2504.17033v2</li>
               <li>BlockHeap (Lemma 3.3), constant-degree transform (Frederickson 1983)</li>
-              <li>Assumption 2.1 lexicographic tiebreaking, W-sweep propagation</li>
+              <li>Assumption 2.1 lexicographic tiebreaking, W-sweep propagation (later found not to be in the paper)</li>
               <li><code>plot_breaking_barrier_result</code> visualization</li>
               <li>99 new unit tests (281 total)</li>
             </ul>

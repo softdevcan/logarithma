@@ -305,3 +305,31 @@ def test_positive_weights_counterexample():  # fixed 2026-12-09: Alg. 3 line 21 
     from tests.oracle import run_oracle_graph
 
     assert run_oracle_graph("breaking_barrier_sssp", G, 4) is None
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_medium_graphs_take_the_k2_path_and_match_dijkstra(seed):
+    # oracle graphs (<= 40 nodes) only reach k = 1; these transformed graphs have
+    # n' > e^8, so _compute_params gives k >= 2 (asserted below)
+    import random
+
+    from logarithma.algorithms.shortest_path import breaking_barrier as bb
+
+    rnd = random.Random(seed)
+    n = (500, 700, 1000)[seed % 3]
+    G = nx.gnm_random_graph(n, rnd.choice([3, 4]) * n, seed=seed, directed=True)
+    kind = seed % 4
+    for u, v, d in G.edges(data=True):
+        d["weight"] = [rnd.random(), rnd.randint(1, 3), rnd.choice([0, 1, 2]), rnd.choice([0.5, 1.0])][kind]
+    source = rnd.randrange(n)
+    params = []
+    real = bb._compute_params
+    bb._compute_params = lambda m: params.append(real(m)) or real(m)
+    try:
+        got = bb.breaking_barrier_sssp(G, source)
+    finally:
+        bb._compute_params = real
+    assert params and params[0][0] >= 2
+    ref = nx.single_source_dijkstra_path_length(G, source)
+    assert set(got) == set(ref)
+    assert all(abs(got[v] - ref[v]) <= 1e-9 * max(1.0, ref[v]) for v in ref)

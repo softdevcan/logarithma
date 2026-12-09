@@ -314,7 +314,7 @@ def test_unweighted_reuses_a_weighted_conversion():
 
 
 def test_cheap_functions_wait_for_a_converted_graph():
-    G = nx.path_graph(nx_backend.SMALL_GRAPH, create_using=nx.DiGraph)
+    G = nx.path_graph(nx_backend.SMALL_UNWEIGHTED_GRAPH, create_using=nx.DiGraph)
     assert nx_backend.should_run("bidirectional_shortest_path", (G, 0, 5), {}) is not True
     assert nx_backend.should_run("single_source_shortest_path", (G, 0), {}) is True
     assert nx_backend.should_run("predecessor", (G, 0), {}) is True  # measured faster even with conversion
@@ -626,3 +626,13 @@ def test_unknown_rescale_signature_runs_networkx(monkeypatch):  # future Network
     G = nx.gnm_random_graph(40, 120, seed=2, directed=True)
     ref, got = _both("betweenness_centrality", G)
     assert ref == got
+
+
+def test_small_graph_thresholds_per_family():  # values measured: see their comments in nx_backend
+    for name, small in [("dijkstra_path_length", nx_backend.SMALL_GRAPH),
+                        ("bellman_ford_path_length", nx_backend.SMALL_GRAPH),
+                        ("single_source_shortest_path", nx_backend.SMALL_UNWEIGHTED_GRAPH),
+                        ("betweenness_centrality", nx_backend.SMALL_CENTRALITY_GRAPH)]:
+        args = (0, 1) if name.endswith("_length") else (0,) if name == "single_source_shortest_path" else ()
+        assert nx_backend.should_run(name, (nx.path_graph(small - 1), *args), {}) is not True, name
+        assert nx_backend.should_run(name, (nx.path_graph(small), *args), {}) is True, name

@@ -34,9 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `negative_edge_cycle`, `find_negative_cycle` and `johnson`. Negative weights run natively;
   results, predecessor order and negative-cycle exceptions match NetworkX. No speed claim yet
   (not benchmarked).
-- Tested against NetworkX 3.4.2, 3.5, 3.6 and 3.7 (random sweeps of every backend function,
-  dict order included; CI runs the backend tests on each). On NetworkX 3.7,
-  `closeness_centrality(sp=...)` runs NetworkX's own code.
+- The backend test suite (`tests/unit/test_nx_backend.py`, which compares results by `repr`:
+  values, types and dict order) passes on NetworkX 3.4.2, 3.5, 3.6 and 3.7; CI runs it on each.
+  On NetworkX 3.7, `closeness_centrality(sp=...)` runs NetworkX's own code.
 - `lg.DirectedGraphRequiredError` (a `GraphError` and `TypeError`), raised by algorithms that
   need a directed graph.
 
@@ -60,6 +60,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `max_flow` on a `MultiGraph` / `MultiDiGraph` raises `UnsupportedInputError` (as NetworkX
   does; was a bare `TypeError`).
 - `closeness_centrality` and `johnson` on the backend respond to Ctrl+C between batches.
+- Small-graph thresholds now follow measurements: the unweighted functions run on the backend
+  from 96 nodes (was 64: at 64 nodes the first call measured 1.11x NetworkX's time); Dijkstra
+  stays at 64 and centrality at 16 (`2026-12-09_v0.9_small_graph_threshold.json`,
+  `2026-12-09_v0.9_centrality_small_graphs.json`).
 
 ### Fixed
 - **Wrong results after a weighted call (since 0.8.0).** On the same NetworkX graph, a call
@@ -78,7 +82,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `bellman_ford_predecessor_and_distance` on the backend defaulted to `heuristic=True`
   (NetworkX: `False`); only direct calls to the backend module were affected.
 - Building all Bellman-Ford paths (`single_source_bellman_ford`, `all_pairs_bellman_ford_path`)
-  took time quadratic in the number of reached nodes; it is now linear in the paths' length.
+  allocated and cleared an n-sized buffer for every target; one buffer is now reused.
 - `bfs_path(G, s, target=0)` ignored the target: node `0` was treated as "no target".
 - `astar`, `astar_with_stats`, `johnson` and `prim_mst` read a `MultiGraph`'s parallel edges as
   weight 1; they now use the minimum parallel weight, as NetworkX does. `johnson` on a
@@ -88,10 +92,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `breaking_barrier_sssp` on a `MultiDiGraph` used the last-added parallel edge instead of the
   lightest.
 - **`breaking_barrier_sssp` returned wrong distances or missed reachable nodes** on ~0.2% of
-  random graphs (known since 0.6). Root cause: a condition not in the paper skipped Algorithm 3
+  random graphs (present since at least 0.6). Root cause: a condition not in the paper skipped Algorithm 3
   line 21 (re-inserting pulled nodes a partial sub-call did not complete) whenever Pull had
   emptied the heap. Now Dijkstra's distances on every graph of the oracle sweep (2,000 seeds in
-  each of 9 families) and on 30 random graphs of 300-4,000 nodes. Still not in the paper's time
+  each of 9 families, graphs up to 40 nodes) and on 12 graphs of 500-1,000 nodes in the unit
+  tests, which take the k >= 2 path the oracle's small graphs do not. Still not in the paper's time
   bound: ≈ n^1.63, 767× slower than NetworkX's Dijkstra at 8,000 nodes (`2026-12-09_v0.9_breaking_barrier_after_fix.json`); the
   remaining deviations from the paper are listed for the next release.
 - On a directed `lg.Graph` built with `lg.Graph(G)`, `bidirectional_dijkstra` could choose a
