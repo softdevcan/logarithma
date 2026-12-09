@@ -887,7 +887,15 @@ impl PyCsrGraph {
         let ids = self.ids(py, &nodes)?;
         let g = self.reverse();
         let exact_int = !weighted || self.int_dist;
-        Ok(py.detach(|| centrality::closeness(g, &ids, weighted, exact_int, wf_improved)))
+        let mut out = Vec::with_capacity(ids.len());
+        // nodes are independent: batches keep Ctrl+C responsive on long runs
+        for part in ids.chunks(256) {
+            out.extend(
+                py.detach(|| centrality::closeness(g, part, weighted, exact_int, wf_improved)),
+            );
+            py.check_signals()?;
+        }
+        Ok(out)
     }
 
     /// NetworkX `_inner_bellman_ford` from `sources` (each starting at distance 0
@@ -942,8 +950,9 @@ impl PyCsrGraph {
                 None => st.order.iter().map(|&v| v as usize).collect(),
             };
             let out = PyDict::new(py);
+            let mut seen = vec![false; csr.n()];
             for v in reached {
-                let path = match bf::first_path(&st, &is_source, v) {
+                let path = match bf::first_path(&st, &is_source, v, &mut seen) {
                     Some(ids) => self.node_path(py, &ids)?.into_any(),
                     None => py.None().into_bound(py),
                 };
@@ -967,7 +976,7 @@ impl PyCsrGraph {
     fn has_negative_cycle(&self, py: Python<'_>, heuristic: bool) -> bool {
         let csr = &self.csr;
         py.detach(|| {
-            let aug = bf::with_super_source(csr);
+            let aug = bf::with_super_source(csr, !self.directed);
             bf::inner_bellman_ford(&aug, &[csr.n()], heuristic)
                 .cycle
                 .is_some()
@@ -1009,6 +1018,7 @@ impl PyCsrGraph {
                 let paths = self.paths_of(py, &r.order, keys, |v| r.parent[v])?;
                 out.set_item(nodes.get_item(s)?, paths)?;
             }
+            py.check_signals()?; // Ctrl+C between chunks (the output is n^2)
         }
         Ok(("ok", Some(out)))
     }

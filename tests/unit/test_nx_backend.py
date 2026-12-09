@@ -536,3 +536,66 @@ def test_bellman_ford_errors_match_networkx():
                            ("find_negative_cycle", ("missing",)), ("negative_edge_cycle", ()), ("johnson", ())]:
             ref, got = _both(name, G, *args)
             assert ref == got, (G, name, args)
+
+
+# -- a cached weighted conversion must not answer a weight=None call ----------
+
+WEIGHT_ORDER_CALLS = [
+    ("single_source_dijkstra_path_length", (0,)), ("single_source_dijkstra_path", (0,)),
+    ("single_source_dijkstra", (0,)), ("multi_source_dijkstra_path_length", ({0},)),
+    ("multi_source_dijkstra_path", ({0},)), ("multi_source_dijkstra", ({0},)),
+    ("dijkstra_path_length", (0, 3)), ("dijkstra_path", (0, 3)), ("bidirectional_dijkstra", (0, 3)),
+    ("all_pairs_dijkstra_path_length", ()), ("all_pairs_dijkstra_path", ()), ("all_pairs_dijkstra", ()),
+    ("bellman_ford_predecessor_and_distance", (0,)), ("bellman_ford_path", (0, 3)),
+    ("bellman_ford_path_length", (0, 3)), ("single_source_bellman_ford", (0,)),
+    ("single_source_bellman_ford_path", (0,)), ("single_source_bellman_ford_path_length", (0,)),
+    ("all_pairs_bellman_ford_path_length", ()), ("all_pairs_bellman_ford_path", ()),
+    ("negative_edge_cycle", ()), ("find_negative_cycle", (0,)), ("johnson", ()),
+    ("betweenness_centrality", ()), ("closeness_centrality", ()),
+]
+
+
+@pytest.mark.parametrize("name,args", WEIGHT_ORDER_CALLS, ids=[c[0] for c in WEIGHT_ORDER_CALLS])
+def test_weighted_conversion_is_not_reused_for_another_weight(name, args):
+    # found by hakem-api 2026-12-09; in v0.8.0 dijkstra_path_length(weight=None) answered 12, not 2
+    param = "distance" if name == "closeness_centrality" else "weight"
+    G = nx.DiGraph()
+    G.add_edges_from([(0, 1, {"weight": 5, "cost": 2}), (1, 2, {"weight": 7, "cost": 1}),
+                      (2, 3, {"weight": -1, "cost": 4}), (0, 3, {"weight": 20, "cost": 9}),
+                      (3, 0, {"weight": -3, "cost": 1})])
+    if name in ("negative_edge_cycle", "find_negative_cycle"):
+        G[2][3]["weight"] = -30  # a negative cycle under "weight" only
+    elif name not in ("bellman_ford_predecessor_and_distance", "bellman_ford_path", "bellman_ford_path_length",
+                      "single_source_bellman_ford", "single_source_bellman_ford_path",
+                      "single_source_bellman_ford_path_length", "all_pairs_bellman_ford_path_length",
+                      "all_pairs_bellman_ford_path", "johnson"):
+        G[2][3]["weight"], G[3][0]["weight"] = 1, 3  # Dijkstra family: non-negative
+    for w in ("weight", None, "cost", None):
+        ref, got = _both(name, G, *args, **{param: w})
+        assert ref == got, (name, w)
+
+
+def _negative_cycle_edge_cases():
+    loop = nx.DiGraph([(0, 0, {"weight": -1e-20}), (0, 1, {"weight": 0.5})])  # 1 + w == 1.0
+    multi = nx.MultiDiGraph()
+    multi.add_edge(0, 0, weight=-1e-20)
+    multi.add_edge(0, 0, weight=3.0)
+    inf_loop = nx.DiGraph([(0, 0, {"weight": float("-inf")}), (0, 1, {"weight": 1.0})])
+    undirected_inf = nx.Graph([(0, 1, {"weight": float("-inf")}), (2, 3, {"weight": -1.0})])
+    return [loop, multi, inf_loop, undirected_inf]
+
+
+@pytest.mark.parametrize("heuristic", [True, False])
+@pytest.mark.parametrize("case", range(4))
+def test_negative_edge_cycle_edge_cases(case, heuristic):  # found by hakem-dogruluk 2026-12-09
+    G = _negative_cycle_edge_cases()[case]
+    ref, got = _both("negative_edge_cycle", G, heuristic=heuristic)
+    assert ref == got
+
+
+def test_bellman_ford_predecessor_and_distance_default_heuristic_is_networkx():
+    import inspect
+
+    ours = inspect.signature(nx_backend.bellman_ford_predecessor_and_distance).parameters["heuristic"]
+    theirs = inspect.signature(nx.bellman_ford_predecessor_and_distance.orig_func).parameters["heuristic"]
+    assert ours.default == theirs.default

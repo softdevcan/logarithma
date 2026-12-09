@@ -1,5 +1,7 @@
 """
-NetworkX backend: run NetworkX's shortest-path functions on the Rust core.
+NetworkX backend: run NetworkX's shortest-path and centrality functions on the
+Rust core (Dijkstra, unweighted and Bellman-Ford families, johnson,
+betweenness_centrality, closeness_centrality; the list is ``FUNCTIONS``).
 
     nx.single_source_dijkstra_path_length(G, s, backend="logarithma")
     # or for every call:  NETWORKX_BACKEND_PRIORITY=logarithma
@@ -12,7 +14,8 @@ NetworkX implementation of the same function:
 * a ``weight`` function                       -> ``can_run`` says no (with a
   priority list NetworkX then runs it; with ``backend="logarithma"`` NetworkX
   raises NotImplementedError, as for any backend);
-* negative weights, NaN / non-numeric weights, weights of other numeric types
+* negative weights (Dijkstra family and weighted centrality; the Bellman-Ford
+  family and johnson run them natively), NaN / non-numeric weights, weights of other numeric types
   (Fraction, Decimal, numpy scalars), integer weights beyond 2**53 or whose path
   sums could exceed it, graphs mixing int and float weights (a missing weight
   counts as the int 1)                         -> the call runs NetworkX's own
@@ -25,8 +28,8 @@ never fall back for weight reasons.
 Distances have NetworkX's types: ints when every weight is an int (missing
 weights count as 1), floats when every weight is a float, and a source's
 distance is the int 0.
-Graphs with fewer than ``SMALL_GRAPH`` nodes are left to NetworkX, which is
-faster there, and so are the ``CHEAP`` functions until the graph is converted
+Graphs with fewer than ``SMALL_GRAPH`` nodes (``SMALL_CENTRALITY_GRAPH`` for
+centrality) are left to NetworkX, which is faster there, and so are the ``CHEAP`` functions until the graph is converted
 (``should_run``).  A first call converts the whole graph, so a query that touches
 little of it (small ``cutoff``, nearby target) is faster in NetworkX on a fresh graph.
 
@@ -108,7 +111,8 @@ _ATTR_PARAM = {"closeness_centrality": "distance"}
 #: ~20 bytes per node measured).
 _BATCH_BYTES = 256 << 20
 _BYTES_PER_NODE = 20
-#: Centrality is O(n * m): converting pays off from ~20 nodes (measured), so a lower bar.
+#: Centrality is O(n * m): converting paid off from ~12-16 nodes in informal
+#: timings (not in results/), so a lower bar.
 SMALL_CENTRALITY_GRAPH = 16
 #: Functions NetworkX answers faster than a graph conversion costs: run them only
 #: on a graph that is already converted (an lg.Graph or a cached conversion).
@@ -597,7 +601,7 @@ def _bellman_ford(G, source, *, heuristic=True, paths=False, target=None):
     return dist, pred, found
 
 
-def bellman_ford_predecessor_and_distance(G, source, target=None, weight="weight", heuristic=True):
+def bellman_ford_predecessor_and_distance(G, source, target=None, weight="weight", heuristic=False):
     if _inexact(G):
         return _networkx("bellman_ford_predecessor_and_distance", G, source, target=target, weight=weight,
                          heuristic=heuristic)
@@ -679,6 +683,10 @@ def negative_edge_cycle(G, weight="weight", heuristic=True):
         return _networkx("negative_edge_cycle", G, weight=weight, heuristic=heuristic)
     if G.number_of_edges() == 0:
         return False
+    if G._core.negative_selfloop():
+        # NetworkX checks self-loops before Bellman-Ford: a loop of -1e-20 (lost in
+        # 1 + w) or -inf (-inf < -inf is false) still counts as a negative cycle
+        return True
     return G._core.has_negative_cycle(bool(heuristic))
 
 
@@ -737,6 +745,23 @@ def _rescale_params() -> Any:
     return inspect.signature(nx_betweenness._rescale).parameters
 
 
+#: ``_rescale`` parameter sets this module knows (NetworkX 3.4, 3.5, 3.6+).
+_KNOWN_RESCALE = (
+    frozenset({"betweenness", "n", "normalized", "directed", "k", "endpoints"}),
+    frozenset({"betweenness", "n", "normalized", "directed", "k", "endpoints", "sampled_nodes"}),
+    frozenset({"betweenness", "n", "normalized", "directed", "endpoints", "sampled_nodes"}),
+)
+
+
+def _rescale_known() -> bool:
+    """Whether the installed NetworkX's private ``_rescale`` is one we can call; a
+    future signature sends betweenness to NetworkX's own code instead of failing."""
+    try:
+        return frozenset(_rescale_params()) in _KNOWN_RESCALE
+    except (ImportError, AttributeError, TypeError, ValueError):
+        return False
+
+
 def _nx35_betweenness() -> bool:
     """NetworkX >= 3.5 betweenness: ``k == len(G)`` means no sampling and ``_rescale``
     takes ``sampled_nodes`` (both arrived together in 3.5)."""
@@ -765,7 +790,7 @@ def _chunk(n: int) -> int:
 
 def betweenness_centrality(G, k=None, normalized=True, weight=None, endpoints=False, seed=None):
     weighted = weight is not None
-    if weighted and _delegated(G):
+    if (weighted and _delegated(G)) or not _rescale_known():
         return _networkx("betweenness_centrality", G, k=k, normalized=normalized, weight=weight,
                          endpoints=endpoints, seed=seed)
     if not weighted:
@@ -827,6 +852,38 @@ def _tolerant(name: str, fn: Any) -> Any:
     return call
 
 
+def _honour_weight(name: str, fn: Any) -> Any:
+    """Make ``fn`` run on a graph compiled for the weight the call asks for.
+
+    NetworkX reuses a cached conversion whose edge attributes are a superset of
+    the requested ones, so a ``weight=None`` call can receive the graph compiled
+    for ``weight="weight"`` by an earlier call; reading it would silently answer
+    the weighted question. Such a call is compiled again for its own weight.
+    """
+    sig = inspect.signature(fn)
+    param = _ATTR_PARAM.get(name, "weight")
+    unit_ok = name in CENTRALITY  # weight=None centrality ignores the compiled weights
+
+    def call(*args: Any, **kwargs: Any) -> Any:
+        G = args[0] if args else kwargs.get("G")
+        if isinstance(G, Graph):
+            bound = sig.bind(*args, **kwargs)
+            bound.apply_defaults()
+            w = bound.arguments.get(param, "weight")
+            if isinstance(w, str) or (w is None and not unit_ok):
+                wanted = _UNIT if w is None else w
+                if wanted != G.weight:
+                    bound.arguments["G"] = convert_from_nx(
+                        _source_graph(G), edge_attrs=None if w is None else {w: 1})
+                    return fn(*bound.args, **bound.kwargs)
+        return fn(*args, **kwargs)
+
+    call.__name__ = call.__qualname__ = name
+    call.__doc__ = fn.__doc__
+    call.__wrapped__ = fn
+    return call
+
+
 class _Interface:
     """The object registered under the ``networkx.backends`` entry point."""
 
@@ -837,6 +894,9 @@ class _Interface:
 
 
 for _name in FUNCTIONS:
-    setattr(_Interface, _name, staticmethod(_tolerant(_name, globals()[_name])))
+    _fn = globals()[_name]
+    if _name not in UNWEIGHTED:
+        _fn = _honour_weight(_name, _fn)
+    setattr(_Interface, _name, staticmethod(_tolerant(_name, _fn)))
 
 backend_interface = _Interface()

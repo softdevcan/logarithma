@@ -20,7 +20,7 @@
       "ratio_vs_nx": [
         1584.5894141378267
       ],
-      "slope": NaN
+      "slope": null
     },
     "betweenness backend (first call)": {
       "seconds": [
@@ -29,7 +29,7 @@
       "ratio_vs_nx": [
         48.300394720999776
       ],
-      "slope": NaN,
+      "slope": null,
       "ref": "nx.betweenness",
       "ratio_vs_ref": [
         0.030481331182740462
@@ -42,7 +42,7 @@
       "ratio_vs_nx": [
         3580.9652709480497
       ],
-      "slope": NaN
+      "slope": null
     },
     "betweenness_w backend (first call)": {
       "seconds": [
@@ -51,7 +51,7 @@
       "ratio_vs_nx": [
         122.81113975397004
       ],
-      "slope": NaN,
+      "slope": null,
       "ref": "nx.betweenness_w",
       "ratio_vs_ref": [
         0.03429554057681664
@@ -64,7 +64,7 @@
       "ratio_vs_nx": [
         409.07809335247873
       ],
-      "slope": NaN
+      "slope": null
     },
     "closeness backend (first call)": {
       "seconds": [
@@ -73,7 +73,7 @@
       "ratio_vs_nx": [
         39.64716847040891
       ],
-      "slope": NaN,
+      "slope": null,
       "ref": "nx.closeness",
       "ratio_vs_ref": [
         0.09691833690113358
@@ -86,7 +86,7 @@
       "ratio_vs_nx": [
         1834.8708132106196
       ],
-      "slope": NaN
+      "slope": null
     },
     "closeness_w backend (first call)": {
       "seconds": [
@@ -95,7 +95,7 @@
       "ratio_vs_nx": [
         111.35351681422908
       ],
-      "slope": NaN,
+      "slope": null,
       "ref": "nx.closeness_w",
       "ratio_vs_ref": [
         0.06068738791445756

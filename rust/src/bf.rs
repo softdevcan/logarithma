@@ -108,14 +108,25 @@ pub fn inner_bellman_ford(g: &CsrGraph, sources: &[usize], heuristic: bool) -> B
 /// First path NetworkX's `_build_paths_from_predecessors(sources, target, pred)`
 /// yields: depth-first over predecessor lists from `target`, never revisiting a
 /// node on the current stack. `None` when the search ends without one.
-pub fn first_path(st: &BfState, is_source: &[bool], target: usize) -> Option<Vec<u32>> {
-    let mut seen = vec![false; st.preds.len()];
+///
+/// `seen` is scratch of length n, all `false` on entry and again on return (only
+/// the nodes on the stack are marked), so one buffer serves every target and
+/// building all paths costs their total length, not targets x n.
+pub fn first_path(
+    st: &BfState,
+    is_source: &[bool],
+    target: usize,
+    seen: &mut [bool],
+) -> Option<Vec<u32>> {
     seen[target] = true;
     let mut stack: Vec<(usize, usize)> = vec![(target, 0)];
     loop {
         let top = stack.len() - 1;
         let (node, i) = stack[top];
         if is_source[node] {
+            for &(p, _) in &stack {
+                seen[p] = false;
+            }
             return Some(stack.iter().rev().map(|&(p, _)| p as u32).collect());
         }
         if st.preds[node].len() > i {
@@ -137,13 +148,19 @@ pub fn first_path(st: &BfState, is_source: &[bool], target: usize) -> Option<Vec
 }
 
 /// `G` plus NetworkX's helper node from `negative_edge_cycle`: a new last node
-/// with an arc of weight 1 (the default) to every node, in node order.
-pub fn with_super_source(g: &CsrGraph) -> CsrGraph {
+/// with an arc of weight 1 (the default) to every node, in node order. In an
+/// undirected graph that edge is also an arc back, last in each node's row
+/// (where NetworkX's adjacency puts the new neighbour).
+pub fn with_super_source(g: &CsrGraph, undirected: bool) -> CsrGraph {
     let n = g.n();
-    let mut b = CsrBuilder::with_capacity(n + 1, g.arcs() + n);
+    let extra = if undirected { 2 * n } else { n };
+    let mut b = CsrBuilder::with_capacity(n + 1, g.arcs() + extra);
     for u in 0..n {
         for (v, w) in g.neighbors(u) {
             b.push_arc(v as u32, w);
+        }
+        if undirected {
+            b.push_arc(n as u32, 1.0);
         }
         b.end_row();
     }
@@ -196,7 +213,10 @@ mod tests {
         assert_eq!(st.dist[4], 0.0);
         assert_eq!(st.preds[3], vec![1, 2]);
         let src = [true, false, false, false, false];
-        assert_eq!(first_path(&st, &src, 4), Some(vec![0, 1, 3, 4]));
+        assert_eq!(
+            first_path(&st, &src, 4, &mut vec![false; st.preds.len()]),
+            Some(vec![0, 1, 3, 4])
+        );
     }
 
     #[test]
@@ -204,12 +224,14 @@ mod tests {
         let g = CsrGraph::from_arcs(3, &[(0, 1, 1.0), (1, 2, -3.0), (2, 1, 1.0)]);
         assert!(inner_bellman_ford(&g, &[0], true).cycle.is_some());
         assert!(inner_bellman_ford(&g, &[0], false).cycle.is_some());
-        let aug = with_super_source(&g);
+        let aug = with_super_source(&g, false);
         assert!(inner_bellman_ford(&aug, &[3], true).cycle.is_some());
         let ok = CsrGraph::from_arcs(2, &[(0, 1, -1.0)]);
-        assert!(inner_bellman_ford(&with_super_source(&ok), &[2], true)
-            .cycle
-            .is_none());
+        assert!(
+            inner_bellman_ford(&with_super_source(&ok, false), &[2], true)
+                .cycle
+                .is_none()
+        );
     }
 
     #[test]
