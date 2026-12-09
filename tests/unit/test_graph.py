@@ -181,6 +181,13 @@ def test_arcs_match_adjacency_order_and_round_trip(family):
         H = g.to_networkx()
         assert H.is_directed() == G.is_directed()
         assert sorted(map(repr, H.nodes)) == sorted(map(repr, G.nodes))
-        assert {(u, v, d["weight"]) for u, v, d in H.edges(data=True)} == {
-            (u, v, float(d.get("weight", 1))) for u, v, d in G.edges(data=True)
-        }
+        expected = {}
+        for u, v, d in G.edges(data=True):  # parallel edges collapse to their minimum weight
+            key = (u, v) if (u, v) in expected or G.is_directed() or (v, u) not in expected else (v, u)
+            expected[key] = min(expected.get(key, float("inf")), float(d.get("weight", 1)))
+        got = {(u, v, d["weight"]) for u, v, d in H.edges(data=True)}
+        if G.is_directed():
+            assert got == {(u, v, w) for (u, v), w in expected.items()}
+        else:
+            assert {(frozenset((u, v)), w) for u, v, w in got} == {
+                (frozenset(k), w) for k, w in expected.items()}

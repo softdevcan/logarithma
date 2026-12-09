@@ -57,6 +57,7 @@ from typing import Any, Dict, List, Tuple
 import networkx as nx
 
 from logarithma.algorithms.exceptions import (
+    validate_directed,
     validate_graph,
     validate_source,
 )
@@ -411,9 +412,10 @@ def breaking_barrier_sssp(
         source.  Unreachable vertices are not included.
 
     Raises:
-        EmptyGraphError:     If the graph has no nodes.
-        NodeNotFoundError:   If source is not in the graph.
-        NegativeWeightError: If any edge weight is negative.
+        EmptyGraphError:            If the graph has no nodes.
+        DirectedGraphRequiredError: If the graph is undirected.
+        NodeNotFoundError:          If source is not in the graph.
+        NegativeWeightError:        If any edge weight is negative.
 
     Time Complexity:
         O(m log^{2/3} n) where m = |E|, n = |V|
@@ -432,6 +434,7 @@ def breaking_barrier_sssp(
         {'s': 0, 'A': 2, 'B': 5, 'C': 3}
     """
     validate_graph(graph, "breaking_barrier_sssp")
+    validate_directed(graph, "breaking_barrier_sssp")
     validate_source(graph, source)
 
     from logarithma.algorithms.exceptions import NegativeWeightError

@@ -375,3 +375,20 @@ class TestAstarWithStats:
         result = astar_with_stats(G, 'X', 'Y')
         assert result['distance'] == float('inf')
         assert result['nodes_expanded'] == 1  # only source expanded
+
+
+def _parallel_edge_multigraph():
+    import networkx as nx
+
+    M = nx.MultiGraph()
+    M.add_edge(0, 1, weight=5)
+    M.add_edge(0, 1, weight=7)
+    M.add_edge(1, 2, weight=3)
+    return M  # parallel edges count with their minimum weight: 0 -> 2 = 8
+
+
+def test_multigraph_uses_minimum_parallel_weight():  # fixed 2026-12-09
+    import logarithma as lg
+
+    assert lg.astar(_parallel_edge_multigraph(), 0, 2)["distance"] == 8
+    assert lg.astar_with_stats(_parallel_edge_multigraph(), 0, 2)["distance"] == 8

@@ -8,7 +8,7 @@ from logarithma.algorithms.exceptions import (
     EmptyGraphError,
     InvalidModeError,
     NotDAGError,
-    UndirectedGraphRequiredError,
+    DirectedGraphRequiredError,
 )
 
 
@@ -152,8 +152,9 @@ def test_self_loop_raises():
 def test_undirected_raises():
     G = nx.Graph()
     G.add_edge(1, 2)
-    with pytest.raises(UndirectedGraphRequiredError):
+    with pytest.raises(DirectedGraphRequiredError) as exc:  # fixed 2026-12-09
         topological_sort(G)
+    assert "requires a directed graph" in str(exc.value)
 
 
 def test_empty_raises():

@@ -174,3 +174,13 @@ def test_invalid_method_raises():
     G.add_edge(1, 2, capacity=3)
     with pytest.raises(InvalidModeError):
         max_flow(G, 1, 2, method='dinic')
+
+
+def test_multigraph_raises_unsupported_input():  # was a bare TypeError (found 2026-12-09)
+    import logarithma as lg
+
+    M = nx.MultiDiGraph()
+    M.add_edge(0, 1, capacity=1)
+    M.add_edge(0, 1, capacity=2)
+    with pytest.raises(lg.UnsupportedInputError):
+        lg.max_flow(M, 0, 1)

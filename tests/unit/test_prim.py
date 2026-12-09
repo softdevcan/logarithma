@@ -157,3 +157,24 @@ def test_prim_matches_kruskal(simple_graph):
     k = kruskal_mst(simple_graph)
     assert p['total_weight'] == pytest.approx(k['total_weight'])
     assert p['num_components'] == k['num_components']
+
+
+def _parallel_edge_multigraph():
+    import networkx as nx
+
+    M = nx.MultiGraph()
+    M.add_edge(0, 1, weight=5)
+    M.add_edge(0, 1, weight=7)
+    M.add_edge(1, 2, weight=3)
+    return M  # parallel edges count with their minimum weight: 0 -> 2 = 8
+
+
+def test_multigraph_uses_minimum_parallel_weight():  # fixed 2026-12-09
+    assert prim_mst(_parallel_edge_multigraph())["total_weight"] == 8
+
+
+def test_mixed_node_types_on_equal_weights():  # fixed 2026-12-09
+    G = nx.Graph()
+    G.add_edge(1, "a", weight=1)  # equal-weight edges out of the start node:
+    G.add_edge(1, 2, weight=1)    # the heap must not compare "a" with 2
+    assert prim_mst(G)["total_weight"] == 2

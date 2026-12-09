@@ -269,3 +269,20 @@ def test_dag_with_multiple_paths():
     result = breaking_barrier_sssp(G, 's')
     expected = {'s': 0, 'a': 1, 'b': 3, 'c': 4}
     _assert_distances_equal(result, expected)
+
+
+def test_undirected_raises_directed_graph_required():  # fixed 2026-12-09
+    import logarithma as lg
+
+    with pytest.raises(lg.DirectedGraphRequiredError):
+        lg.breaking_barrier_sssp(nx.Graph([(0, 1)]), 0)
+
+
+def test_multidigraph_uses_lightest_parallel_edge():  # fixed 2026-12-09 (was: last added)
+    import logarithma as lg
+
+    M = nx.MultiDiGraph()
+    M.add_edge(0, 1, weight=5)
+    M.add_edge(0, 1, weight=7)
+    M.add_edge(1, 2, weight=3)
+    assert lg.breaking_barrier_sssp(M, 0) == {0: 0, 1: 5, 2: 8}
