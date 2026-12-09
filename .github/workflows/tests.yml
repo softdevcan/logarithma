@@ -36,10 +36,10 @@ jobs:
         run: python -m pip install -e ".[dev,viz]"
       - name: Gate (exports, raises, version, rust fmt/clippy/test, unit tests, NetworkX tests on backend)
         run: python -X utf8 scripts/dev/check.py
-      - name: Older supported NetworkX (3.4, 3.5, 3.6) - backend must match each
+      - name: Supported NetworkX (3.4, 3.5, 3.6, 3.7) - backend must match each
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
         run: |
-          for v in 3.4.2 3.5 3.6; do
+          for v in 3.4.2 3.5 3.6 3.7; do
             echo "::group::networkx==$v"
             python -m pip install -q "networkx==$v"
             python -m pytest tests/unit/test_nx_backend.py -q -p no:cacheprovider

@@ -42,23 +42,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `lg.DirectedGraphRequiredError` (a `GraphError` and `TypeError`), raised by algorithms that
   need a directed graph.
 
-### Changed
-- With the priority setting (`NETWORKX_BACKEND_PRIORITY=logarithma`), the unweighted functions
-  above now run on the backend too, and the conversion they make stays in
-  `G.__networkx_cache__`. `bidirectional_shortest_path`, `single_source_shortest_path_length`
-  and `single_target_shortest_path_length` stay in NetworkX until the graph is converted:
-  NetworkX answers them faster than a conversion costs (first call 2x to 400x slower, measured).
-- `lg.Graph(G)` on a directed graph also snapshots the predecessor order of `G.pred`, so
-  backward searches on it match NetworkX exactly; building one takes ~1.5x longer (100k nodes:
-  0.11 s -> 0.17 s, `2026-12-08_v0.9_graph_conversion_with_pred.json`).
-- A multigraph edge whose key dict was emptied in place (`G._adj[u][v].clear()`) raises
-  `InvalidWeightError` in `lg.Graph`; the backend hands such graphs to NetworkX.
+### Changed (breaking)
 - `topological_sort` on an undirected graph raises `DirectedGraphRequiredError`; it raised
   `UndirectedGraphRequiredError`, whose message said the opposite. Code that catches
   `GraphError` or `TypeError` is unaffected; code that catches `UndirectedGraphRequiredError`
   around `topological_sort` must catch `DirectedGraphRequiredError` instead.
 - `breaking_barrier_sssp` on an undirected graph raises `DirectedGraphRequiredError` (was an
   `AttributeError`).
+
+### Changed
+- With the priority setting (`NETWORKX_BACKEND_PRIORITY=logarithma`), the unweighted functions
+  above now run on the backend too, and the conversion they make stays in
+  `G.__networkx_cache__`. `bidirectional_shortest_path`, `single_source_shortest_path_length`
+  and `single_target_shortest_path_length` stay in NetworkX until the graph is converted:
+  a conversion costs more than NetworkX's answer (first call: `single_source_shortest_path_length`
+  about 1.0-1.1x NetworkX's time, `single_target_shortest_path_length` 2x, `bidirectional_shortest_path`
+  146-402x; `2026-12-08_v0.9_unweighted.json`).
+- `lg.Graph(G)` on a directed graph also snapshots the predecessor order of `G.pred`, so
+  backward searches on it match NetworkX exactly; building one takes ~1.5x longer (100k nodes:
+  0.11 s -> 0.17 s, `2026-12-08_v0.9_graph_conversion_with_pred.json`).
+- A multigraph edge whose key dict was emptied in place (`G._adj[u][v].clear()`) raises
+  `InvalidWeightError` in `lg.Graph`; the backend hands such graphs to NetworkX.
 - `max_flow` on a `MultiGraph` / `MultiDiGraph` raises `UnsupportedInputError` (as NetworkX
   does; was a bare `TypeError`).
 - `closeness_centrality` and `johnson` on the backend respond to Ctrl+C between batches.
@@ -66,6 +70,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   from 96 nodes (was 64: at 64 nodes the first call measured 1.11x NetworkX's time); Dijkstra
   stays at 64 and centrality at 16 (`2026-12-09_v0.9_small_graph_threshold.json`,
   `2026-12-09_v0.9_centrality_small_graphs.json`).
+
+### Removed
+- `logarithma.algorithms.shortest_path.block_heap.BlockHeap` (not exported, but listed as a key
+  component in 0.8.0's README): it deviated from Lemma 3.3. Its replacement `PullHeap` has only
+  the lemma's interface (Insert / BatchPrepend / Pull), on a binary heap with lazy deletion.
 
 ### Fixed
 - **Wrong results after a weighted call (since 0.8.0).** On the same NetworkX graph, a call
@@ -94,11 +103,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `breaking_barrier_sssp` on a `MultiDiGraph` used the last-added parallel edge instead of the
   lightest.
 - **`breaking_barrier_sssp` returned wrong distances or missed reachable nodes** on ~0.2% of
-  random graphs (present since at least 0.6). Root cause: a condition not in the paper skipped Algorithm 3
-  line 21 (re-inserting pulled nodes a partial sub-call did not complete) whenever Pull had
-  emptied the heap. Now Dijkstra's distances on every graph of the oracle sweep (2,000 seeds in
-  each of 9 families, graphs up to 40 nodes) and on 12 graphs of 500-1,000 nodes in the unit
-  tests, which take the k >= 2 path the oracle's small graphs do not.
+  random graphs (present since at least 0.6). Root cause: a condition not in the paper skipped
+  Algorithm 3 line 21 (re-inserting pulled nodes a partial sub-call did not complete) whenever
+  Pull had emptied the heap. Fixed by the rewrite in the next entry, whose evidence covers it.
 - **`breaking_barrier_sssp` now follows the paper** (Algorithms 1–3, Assumption 2.1 in every
   comparison, heap value and bound; Castro et al.'s correction to Remark 3.8, arXiv:2511.03007;
   B' = B when D empties, per §3.1 step 5 and Lemma 3.9; logarithms base 2). Removed: an extra

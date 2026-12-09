@@ -5,13 +5,13 @@ build-backend = "maturin"
 [project]
 name = "logarithma"
 version = "0.9.0"
-description = "Faster shortest paths for NetworkX, with identical results. A Rust-core NetworkX backend for the Dijkstra family."
+description = "Faster shortest paths and centrality for NetworkX, with identical results. A Rust-core NetworkX backend (Dijkstra, BFS, Bellman-Ford, Johnson, betweenness/closeness)."
 readme = "README.md"
 license = {file = "LICENSE"}
 authors = [
     {name = "Can AKYILDIRIM", email = "akyildirimcan@gmail.com"},
 ]
-keywords = ["networkx", "networkx-backend", "dijkstra", "shortest-path", "graph", "rust", "algorithms"]
+keywords = ["networkx", "networkx-backend", "dijkstra", "shortest-path", "bellman-ford", "centrality", "graph", "rust", "algorithms"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Programming Language :: Python :: 3",
