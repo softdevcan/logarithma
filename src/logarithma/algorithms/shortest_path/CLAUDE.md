@@ -4,33 +4,28 @@ Makale: Duan, Mao, Mao, Shu, Yin (2025), arXiv:2504.17033v2. PDF ve planlar yere
 (git dışı): `Breaking the Sorting Barrier ... .pdf`, `breaking_barrier_implementation_plan.md`,
 `breaking_barrier_walkthrough.md` (n=8 elle çalıştırma). 2026 devamı: `duan2026_faster_sssp_analysis.md`.
 
-## Durum (2026-12-09)
-- **Doğruluk: oracle'da temiz.** Kök neden `hakem-makale` ile kanıtlandı ve düzeltildi: BMSSP'de Alg. 3
-  satır 21'i (S_i'nin [B'_i, B_i) üyelerini D'ye geri koymak) `if B_i < B:` koşulu Pull D'yi boşalttığında
-  atlıyordu → kısmi alt çağrının tamamlamadığı düğümler kayboluyordu. Kanıt: 2000 seed × 9 aile temiz,
-  30 büyük graf (300–4000) temiz; karşı örnek `test_breaking_barrier.py::test_positive_weights_counterexample`.
-- **Performans: makale karmaşıklığında değil.** Eğim ≈1.63, n=8000'de nx Dijkstra'dan 767x yavaş
-  (`tests/benchmarks/results/2026-12-09_v0.9_breaking_barrier_after_fix.json`). Ana kaynak W-sweep.
+## Durum (2026-12-09, feat/bb-faithful)
+- **Makaleye sadık çekirdek** (`_run`): Alg. 1–3 satır satır; Assumption 2.1 her karşılaştırma, D değeri ve
+  sınırda (key = (d, α, düğüm)), Remark 3.4 u == Pred[v] geçerli; Castro vd. (arXiv:2511.03007) düzeltmesi
+  (tamamlanan U_i D'den silinir); satır 22: D boşalınca B' = B (§3.1 adım 5, Lemma 3.9 ispatı s.13 — sözde koddaki
+  min() bunu kaçırıyordu, danisman-fable buldu; hakem-makale Lemma 3.7 (a),(b) ile ispatladı; `pseudocode_diverged`
+  sayacı farkın gerçek olduğunu gösteriyor: 900 oracle grafında 14, (4,3)'te 107 kez); F ormanında sıkılık d ve α; log2 + `_icbrt` (tam küp güvenli).
+  W-sweep, #6 yaması, `del U` kaldırıldı.
+- **Kalan sapmalar:** D = `PullHeap` (Lemma 3.3 arayüzü, tembel ikili heap; blok yapısı/süre sınırı yok —
+  kullanıcı kararıyla ertelendi, "A"); BaseCase'te DecreaseKey yerine tembel heap.
+- **Kanıt:** oracle `breaking_barrier_sssp` + `[k=..,t=..]` (5 zorlanmış) × 9 aile × 1000 seed temiz;
+  `test_paper_invariants_hold_on_oracle_graphs` (repull, overlap, pivots_over, lemma39 = |U| > 4k2^{lt}, prepend_violation = 0);
+  işlem sayıları `scripts/dev/bb_ops.py` → `results/2026-12-09_v0.9_breaking_barrier_ops_faithful{,_kt43}.json`
+  (relax/n' 8.0–9.0, n' 4k–512k, k=2 l=3 sabit; eğim 1.02; kt43'te 10.6–15.5); süre `results/2026-12-09_v0.9_breaking_barrier_faithful.json`
+  (eğim 1.10, nx Dijkstra'dan 66–71x yavaş). Eğim ≈1 makale sınırını kanıtlamaz (log^{2/3} vs log ayrılmaz).
 - Undirected girdi → `DirectedGraphRequiredError`; MultiDiGraph: dönüşüm en hafif paralel kenarı alır.
+- Zorlanmış (k,t): `_sssp(graph, source, kt=(k, t))`; varsayılan parametrelerle k = 2, n' < 2^27'ye kadar.
 
-## Makaleden sapmalar ve plan (hakem-makale 2026-12-09; tam tablo: `docs/breaking_barrier_paper_vs_code_2026-12-09.md`)
-Kalan sapmalar (öncelik sırası): W-sweep (makalede yok; n=8000'de 20.3M→1.36M relax, eğim 1.57→1.16 olur);
-satır 359 while-else B'=B (makale min(B'_i,B)); Assumption 2.1 yalnız relax'ta — D değerleri/B/B_i/B'_i
-float (tuple (d, α, id) olmalı) ve u==pred[v]'de relax False (True olmalı) → #6 `< B'_i` D'ye ekleme
-ve `del U[v]` yamaları bunları telafi ediyor; Castro vd. (arXiv:2511.03007) Remark 3.8 düzeltmesi yok
-(U_i D'den silinmeli); BlockHeap Lemma 3.3 değil (bayat D0 kopyaları, açgözlü Pull, O(|D|) min tarama);
-FindPivots W/P küçükleri; k,t için ln (log2 olmalı).
-Plan (danisman-fable eleştirisiyle revize, 2026-12-09): W-sweep tek başına kaldırılamaz — #3 ve BlockHeap
-kusurlarını maskeliyor: yalnız W-sweep'siz sürüm zorlanmış (k,t)=(2,2),(4,3)'te yanlış mesafe veriyor
-(selfloop/59, strnodes/49, multi/48; ana oturumda yeniden üretildi). Sıra: (1) çekirdeğe k,t geçersiz kılma +
-oracle'a zorlanmış (k,t) check'leri (oracle ≤40 düğümde yalnız k=1'i sınıyor) (2) sadık çekirdek TEK değişim
-(eski 2+3+4+5: tuple (d,α,id), u==Pred geçerli, L22 filtresi, min(B'_i,B), güncel d[x], Castro erase, sadık
-FindPivots, log2; D = basit yapı) — bitiş: oracle varsayılan + zorlanmış 0 hata, relax eğimi bench.py --save
-(3) iddiaları sınırla (4) Lemma 3.3 BlockHeap — kullanıcı kararı; ölçütü sayaç (blok sayısı, Pull işi),
-süre değil (n'=9k–72k arasında log^{2/3} ile log farkı ölçüm gürültüsünün altında).
-Rust: hakem-makale "6'dan sonra", danisman-fable "2'den sonra (D sözleşmesi sabit)" diyor — karar açık.
-Scratch'teki "sadık sürüm ~145x yavaş" rakamı SimpleD'nin (her Pull'da sıralama) maliyetidir, algoritmanın değil;
-arşivlenmedi, iddia olarak kullanma.
+## Sonraki adımlar
+- A (ertelendi): Lemma 3.3 BlockHeap. Ölçüt sayaç (blok sayısı ≤ c·max(1, N/M), Pull işi ≤ c·|S'|), süre değil;
+  property testi sözleşmesi `docs/breaking_barrier_paper_vs_code_2026-12-09.md`'de. Süre kazancı beklentisi ≤ ~%13.
+- Rust'a taşıma: karar açık (sadık çekirdekten sonra mümkün; getirisi hız değil).
+- JACM 73(6) metninin Remark 3.8'i düzeltip düzeltmediği doğrulanmadı.
 
 ## Cython (kaldırıldı, v0.7)
 v0.6'daki Cython ikizleri (`*.pyx`) silindi; algoritma saf Python. Rust yeniden yazımı v0.8+ —

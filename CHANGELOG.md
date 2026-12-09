@@ -96,9 +96,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   line 21 (re-inserting pulled nodes a partial sub-call did not complete) whenever Pull had
   emptied the heap. Now Dijkstra's distances on every graph of the oracle sweep (2,000 seeds in
   each of 9 families, graphs up to 40 nodes) and on 12 graphs of 500-1,000 nodes in the unit
-  tests, which take the k >= 2 path the oracle's small graphs do not. Still not in the paper's time
-  bound: ≈ n^1.63, 767× slower than NetworkX's Dijkstra at 8,000 nodes (`2026-12-09_v0.9_breaking_barrier_after_fix.json`); the
-  remaining deviations from the paper are listed for the next release.
+  tests, which take the k >= 2 path the oracle's small graphs do not.
+- **`breaking_barrier_sssp` now follows the paper** (Algorithms 1–3, Assumption 2.1 in every
+  comparison, heap value and bound; Castro et al.'s correction to Remark 3.8, arXiv:2511.03007;
+  B' = B when D empties, per §3.1 step 5 and Lemma 3.9; logarithms base 2). Removed: an extra
+  propagation sweep not in the paper and two patches it needed. Evidence: oracle 1,000 seeds ×
+  9 families with the paper's parameters and five forced (k, t) settings, no failure; the paper's
+  invariants (disjoint U_i, |P| ≤ |W|/k, Lemma 3.9's |U| ≤ 4k·2^{lt}) hold in every run (`2026-12-09_v0.9_breaking_barrier_ops_faithful.json`); 66–71× slower than NetworkX's Dijkstra at 1,000–8,000 nodes,
+  time ≈ n^1.10 (`2026-12-09_v0.9_breaking_barrier_faithful.json`; before: 335–767×, ≈ n^1.63). The heap D (`PullHeap`) has Lemma 3.3's
+  interface, not its structure: the paper's time bound is not claimed. `BlockHeap` was removed.
 - On a directed `lg.Graph` built with `lg.Graph(G)`, `bidirectional_dijkstra` could choose a
   different equal-length path than NetworkX (0.8.0 known issue); now it matches.
 - Pickling an `lg.Graph` (and `lg.Graph.to_networkx()`) kept arc order only within each row of
