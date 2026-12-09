@@ -4,23 +4,27 @@ Makale: Duan, Mao, Mao, Shu, Yin (2025), arXiv:2504.17033v2. PDF ve planlar yere
 (git dışı): `Breaking the Sorting Barrier ... .pdf`, `breaking_barrier_implementation_plan.md`,
 `breaking_barrier_walkthrough.md` (n=8 elle çalıştırma). 2026 devamı: `duan2026_faster_sssp_analysis.md`.
 
-## Durum (ölçüldü 2026-12-08)
-- **Doğruluk: hatalı.** Rastgele grafların ~%0.1–0.3'ünde her ailede (pozitif ağırlık dahil) yanlış
-  mesafe / eksik erişilebilir düğüm (v0.6'da saf Python ve Cython yolları aynı hatayı verdi). Minimal karşı örnek (9 düğüm, 14 kenar):
-  `tests/unit/test_known_bugs.py::test_breaking_barrier_positive_weights_counterexample`.
-  Mevcut 63 unit testi bunu yakalamaz — doğrulama oracle ile: `tests/oracle.py breaking_barrier_sssp --seeds 1000`.
-- **Performans: makale karmaşıklığında değil.** `scripts/dev/bench.py` eğimi ≈1.65 (Dijkstra ≈1.03);
-  n=8000'de NetworkX Dijkstra'dan ~690x (saf) / ~465x (Cython) yavaş. Profil: `_bmssp_int` içindeki
-  W-sweep heap'i her özyineleme seviyesinde bölgeyi yeniden Dijkstra'lıyor (n'=40k'da 8.3M relax).
-  Ölçüm: `tests/benchmarks/results/2026-12-08_dijkstra+breaking_barrier_sssp.json`.
-- Undirected girdi `DirectedGraphRequiredError` (2026-12-09 düzeltildi). MultiDiGraph: dönüşüm en hafif paralel
-  kenarı alır. Makale sürümleri ve olası sapma listesi: `docs/breaking_barrier_research_2026-12.md` (§7).
+## Durum (2026-12-09)
+- **Doğruluk: oracle'da temiz.** Kök neden `hakem-makale` ile kanıtlandı ve düzeltildi: BMSSP'de Alg. 3
+  satır 21'i (S_i'nin [B'_i, B_i) üyelerini D'ye geri koymak) `if B_i < B:` koşulu Pull D'yi boşalttığında
+  atlıyordu → kısmi alt çağrının tamamlamadığı düğümler kayboluyordu. Kanıt: 2000 seed × 9 aile temiz,
+  30 büyük graf (300–4000) temiz; karşı örnek `test_breaking_barrier.py::test_positive_weights_counterexample`.
+- **Performans: makale karmaşıklığında değil.** Eğim ≈1.63, n=8000'de nx Dijkstra'dan 767x yavaş
+  (`tests/benchmarks/results/2026-12-09_v0.9_breaking_barrier_after_fix.json`). Ana kaynak W-sweep.
+- Undirected girdi → `DirectedGraphRequiredError`; MultiDiGraph: dönüşüm en hafif paralel kenarı alır.
 
-## Makaleden sapmalar (bilinçli ya da değil)
-- BMSSP sonundaki **W-sweep propagation** makalede yok; doğruluğu yamamak için eklendi ve
-  karmaşıklığı bozuyor. Kaldırmak/daraltmak = asıl düzeltme adayı.
-- `_compute_params`: k, t için doğal log, l için log2 — makale tek taban kullanır.
-- Çağrı yığını: `_bmssp_int` özyinelemeli (derinlik l ≈ log n / t, küçük).
+## Makaleden sapmalar ve plan (hakem-makale 2026-12-09; tam tablo: `docs/breaking_barrier_paper_vs_code_2026-12-09.md`)
+Kalan sapmalar (öncelik sırası): W-sweep (makalede yok; n=8000'de 20.3M→1.36M relax, eğim 1.57→1.16 olur);
+satır 359 while-else B'=B (makale min(B'_i,B)); Assumption 2.1 yalnız relax'ta — D değerleri/B/B_i/B'_i
+float (tuple (d, α, id) olmalı) ve u==pred[v]'de relax False (True olmalı) → #6 `< B'_i` D'ye ekleme
+ve `del U[v]` yamaları bunları telafi ediyor; Castro vd. (arXiv:2511.03007) Remark 3.8 düzeltmesi yok
+(U_i D'den silinmeli); BlockHeap Lemma 3.3 değil (bayat D0 kopyaları, açgözlü Pull, O(|D|) min tarama);
+FindPivots W/P küçükleri; k,t için ln (log2 olmalı).
+Plan: (2) W-sweep'i Line 22 filtresiyle değiştir (3) tuple tie-break + yamaları sil (4) Castro
+(5) FindPivots sadık (6) BlockHeap yeniden yazım + SimpleD'ye karşı property testi (7) iddiaları sınırla.
+Her adım: oracle 1000 seed + bench eğimi + hakem-makale. Rust'a taşıma 6. adımdan sonra (bugünkü kodu
+taşımak hataları dondurur). Scratch'te sadık sürüm (tuple + Castro, W-sweep yok) 9000/9000 temiz,
+relax eğimi 1.02 — yine de Dijkstra'dan ~145x yavaş: hedef doğru ve sadık implementasyon, hız değil.
 
 ## Cython (kaldırıldı, v0.7)
 v0.6'daki Cython ikizleri (`*.pyx`) silindi; algoritma saf Python. Rust yeniden yazımı v0.8+ —

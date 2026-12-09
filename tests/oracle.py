@@ -347,11 +347,7 @@ CHECKS: Dict[str, Check] = {
 # sweeps xfail(strict=False) (a sweep may pass by luck); the deterministic,
 # strict repro lives in tests/unit/test_known_bugs.py.  When the bug is fixed,
 # delete the entry here AND the xfail marker there.
-KNOWN_BUGS: Dict[str, str] = {
-    "breaking_barrier_sssp":
-        "~0.1-0.3% of random graphs in every family: wrong distances / missing "
-        "reachable nodes. Repro: test_known_bugs.py",
-}
+KNOWN_BUGS: Dict[str, str] = {}
 
 
 def run_check(name: str, family: str, seed: int) -> Optional[str]:

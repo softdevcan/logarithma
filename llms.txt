@@ -25,4 +25,4 @@ Use it when NetworkX shortest-path or centrality calls are a bottleneck:
 ## Optional
 
 - Other algorithms (pure Python): A*, Bellman-Ford, Floyd-Warshall, Johnson, BFS/DFS, Kruskal/Prim MST, Edmonds-Karp max-flow, Tarjan SCC, topological sort; visualization helpers in `logarithma.visualization`.
-- `logarithma.breaking_barrier_sssp`: experimental implementation of Duan et al. (2025), for study only (slower than Dijkstra, known correctness issue).
+- `logarithma.breaking_barrier_sssp`: experimental implementation of Duan et al. (2025), for study only: same distances as Dijkstra in the oracle sweep since 0.9.0, but much slower (not yet in the paper's time bound).

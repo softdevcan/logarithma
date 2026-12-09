@@ -56,8 +56,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `GraphError` or `TypeError` is unaffected; code that catches `UndirectedGraphRequiredError`
   around `topological_sort` must catch `DirectedGraphRequiredError` instead.
 - `breaking_barrier_sssp` on an undirected graph raises `DirectedGraphRequiredError` (was an
-  `AttributeError`). The function itself still gives wrong results on some graphs (known bug,
-  `tests/unit/test_known_bugs.py`).
+  `AttributeError`).
 - `max_flow` on a `MultiGraph` / `MultiDiGraph` raises `UnsupportedInputError` (as NetworkX
   does; was a bare `TypeError`).
 - `closeness_centrality` and `johnson` on the backend respond to Ctrl+C between batches.
@@ -88,6 +87,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (e.g. `1` and `"a"`).
 - `breaking_barrier_sssp` on a `MultiDiGraph` used the last-added parallel edge instead of the
   lightest.
+- **`breaking_barrier_sssp` returned wrong distances or missed reachable nodes** on ~0.2% of
+  random graphs (known since 0.6). Root cause: a condition not in the paper skipped Algorithm 3
+  line 21 (re-inserting pulled nodes a partial sub-call did not complete) whenever Pull had
+  emptied the heap. Now Dijkstra's distances on every graph of the oracle sweep (2,000 seeds in
+  each of 9 families) and on 30 random graphs of 300-4,000 nodes. Still not in the paper's time
+  bound: ≈ n^1.63, 767× slower than NetworkX's Dijkstra at 8,000 nodes (`2026-12-09_v0.9_breaking_barrier_after_fix.json`); the
+  remaining deviations from the paper are listed for the next release.
 - On a directed `lg.Graph` built with `lg.Graph(G)`, `bidirectional_dijkstra` could choose a
   different equal-length path than NetworkX (0.8.0 known issue); now it matches.
 - Pickling an `lg.Graph` (and `lg.Graph.to_networkx()`) kept arc order only within each row of

@@ -218,12 +218,14 @@ print(path)   # ['A', 'C', 'D']
 
 > **When to use:** All-pairs distances on sparse graphs (E ≪ V²), especially with negative weights. Faster than Floyd-Warshall when the graph is sparse.
 
-**Breaking the Sorting Barrier SSSP** — `O(m log²/³ n)`, directed graphs, non-negative weights
+**Breaking the Sorting Barrier SSSP** — directed graphs, non-negative weights (paper's bound:
+`O(m log²/³ n)`)
 
 **Experimental.** A Python implementation of Duan, Mao, Mao, Shu, Yin (2025) — arXiv:2504.17033v2,
-whose algorithm breaks Dijkstra's Ω(n log n) sorting barrier asymptotically. This implementation is
-for study, not speed: it is much slower than Dijkstra in practice and returns wrong results on a
-small fraction of graphs (known issue, see CHANGELOG). Use `lg.dijkstra` for real work.
+whose algorithm breaks Dijkstra's sorting barrier asymptotically. Since 0.9.0 it returns the same
+distances as Dijkstra on every graph of the oracle sweep (2,000 random graphs in each of 9
+families); it does not yet run in the paper's time bound (measured about `n^1.6`, hundreds of times
+slower than Dijkstra). For study, not speed: use `lg.dijkstra` for real work.
 
 ```python
 import networkx as nx
@@ -239,15 +241,11 @@ distances = lg.breaking_barrier_sssp(G, 's')
 # {'s': 0, 'A': 2, 'B': 5, 'C': 3}
 ```
 
-**Performance (v0.6.0, sparse graphs m ≈ 2n)** — historical: measured in v0.6.0 with the optional Cython extension, which was removed in v0.7.0; the current pure-Python implementation is slower (the Dijkstra family moved to the Rust core in v0.8.0; this algorithm did not).
-
-| n | Dijkstra | Breaking Barrier | Ratio |
-|---|---|---|---|
-| 500 | 0.8ms | 61ms | 75× |
-| 1000 | 1.7ms | 47ms | 26× |
-| 2000 | 3.4ms | 74ms | 21× |
-
-> The algorithm is asymptotically optimal (O(m log²/³ n) vs Dijkstra's O(m + n log n)) — the practical crossover point requires very large n.
+**Performance** (`tests/benchmarks/results/2026-12-09_v0.9_breaking_barrier_after_fix.json`, random directed graphs with 4 edges per
+node): 335× slower than NetworkX's Dijkstra at n = 1,000 and 767× at n = 8,000, growing with n
+(time ≈ n^1.63). The gap comes from deviations from the paper that are known and
+listed for the next release (extra propagation sweep, ties not broken in the bounds, a simplified
+block heap); the paper's bound is asymptotic and its crossover with Dijkstra is beyond practical n.
 
 ### Graph Traversal
 
@@ -446,11 +444,14 @@ Shortest Paths** (Duan, Mao, Mao, Shu, Yin — arXiv:2504.17033v2, STOC 2025 Bes
 beats the classical `O(m + n log n)` bound for directed SSSP asymptotically. The implementation
 (`lg.breaking_barrier_sssp`) is experimental: see the Shortest Path section for its status.
 
-Key components:
+Key components (as implemented; the deviations from the paper are what keeps it from the paper's
+bound):
 - **BMSSP** (Bounded Multi-Source Shortest Path) — recursive divide-and-conquer framework
-- **BlockHeap** (Lemma 3.3) — block-based linked list data structure with Insert / BatchPrepend / Pull
+- **BlockHeap** — simplified version of the Lemma 3.3 block-linked-list structure (Insert /
+  BatchPrepend / Pull without the lemma's time bounds)
 - **Constant-degree transform** (Frederickson 1983) — graph preprocessing for theoretical guarantees
-- **Assumption 2.1** — lexicographic tiebreaking for deterministic predecessor forest
+- **Assumption 2.1** — lexicographic tiebreaking, applied in edge relaxation (not yet in the
+  heap's values and bounds)
 
 ## License
 

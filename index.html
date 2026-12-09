@@ -529,8 +529,8 @@ print(result['distances']['A']['D'])   # same result, faster on sparse graphs</c
         </div>
         <div class="algo-card">
           <div class="algo-card-name">Breaking Barrier SSSP</div>
-          <div class="algo-card-complexity">O(m log²/³ n) — beyond sorting barrier</div>
-          <div class="algo-card-desc">Experimental implementation of Duan et al. 2025, for study. Slower than Dijkstra in practice.</div>
+          <div class="algo-card-complexity">paper's bound O(m log²/³ n)</div>
+          <div class="algo-card-desc">Experimental implementation of Duan et al. 2025, for study. Same distances as Dijkstra in the oracle sweep; much slower in practice.</div>
           <div class="algo-card-usecase"><strong>Use for:</strong> Research, large-scale directed sparse graphs, benchmarking against Dijkstra.</div>
         </div>
         <div class="algo-card">
@@ -1429,8 +1429,9 @@ print(path)   # ['A', 'B', 'C', 'D']</code></pre>
         <strong>Experimental</strong> implementation of <strong>Duan, Mao, Mao, Shu, Yin (2025)</strong>
         — arXiv:2504.17033v2 (STOC 2025 Best Paper), whose algorithm breaks Dijkstra's classical
         <code>O(m + n log n)</code> sorting barrier asymptotically. This implementation is for study:
-        it is much slower than Dijkstra and returns wrong results on a small fraction of graphs
-        (known issue). Use <code>lg.dijkstra</code> for real work.
+        since 0.9.0 it returns Dijkstra's distances on every graph of the oracle sweep (2,000 random
+        graphs in each of 9 families), but it is much slower than Dijkstra. Use
+        <code>lg.dijkstra</code> for real work.
       </p>
       <div class="callout callout-info">
         <div class="callout-icon">🎯</div>
@@ -1438,7 +1439,7 @@ print(path)   # ['A', 'B', 'C', 'D']</code></pre>
           <strong>When to use:</strong> studying the algorithm on <strong>directed sparse graphs</strong>
           with non-negative weights. The paper's bound (<code>O(m log²/³ n)</code> vs
           <code>O(m + n log n)</code>) is asymptotic; this implementation measures about
-          <code>n^1.65</code> and is hundreds of times slower than Dijkstra at n = 8000.
+          <code>n^1.63</code> and is hundreds of times slower than Dijkstra (767× at n = 8,000).
         </div>
       </div>
 
@@ -1518,11 +1519,12 @@ assert distances == dijkstra_dist</code></pre>
       <div class="callout callout-warn">
         <div class="callout-icon">⚠️</div>
         <div class="callout-body">
-          <strong>Constant factor note:</strong> The algorithm's O(m log²/³ n) complexity is
-          asymptotically superior, but the recursive BMSSP framework, BlockHeap data structure,
-          and constant-degree graph transform carry significant overhead. The practical crossover
-          point (where Breaking Barrier becomes faster than Dijkstra) requires very large n.
-          The table was measured in v0.6.0 with the optional Cython extension, which was removed in v0.7.0; the current pure-Python implementation is slower.
+          <strong>Not the paper's bound yet:</strong> the paper's <code>O(m log²/³ n)</code> is
+          asymptotic, and this implementation still deviates from it (an extra propagation sweep,
+          ties not broken in the heap's bounds, a simplified block heap): measured about
+          <code>n^1.63</code>, 335× slower than NetworkX's Dijkstra at n = 1,000 and 767× at
+          n = 8,000 (2026-12-09). The table above was measured in v0.6.0 with the optional Cython
+          extension (removed in v0.7.0), on sparser graphs.
         </div>
       </div>
 
@@ -1554,8 +1556,8 @@ assert distances == dijkstra_dist</code></pre>
             </tr>
             <tr>
               <td><strong>BlockHeap</strong></td>
-              <td>Lemma 3.3</td>
-              <td>D0/D1 block-linked-list data structure</td>
+              <td>Lemma 3.3 (simplified)</td>
+              <td>D0/D1 block-linked-list data structure, without the lemma's time bounds</td>
             </tr>
             <tr>
               <td><strong>Constant-degree transform</strong></td>
@@ -1565,7 +1567,7 @@ assert distances == dijkstra_dist</code></pre>
             <tr>
               <td><strong>Assumption 2.1</strong></td>
               <td>§2 s.4</td>
-              <td>Lexicographic tiebreaking for deterministic predecessor forest</td>
+              <td>Lexicographic tiebreaking in edge relaxation (not yet in the heap's values and bounds)</td>
             </tr>
           </tbody>
         </table>
@@ -1782,7 +1784,7 @@ G3 = from_edge_list(edges)</code></pre>
             </tr>
             <tr>
               <td><strong>Breaking Barrier SSSP</strong> 🎯</td>
-              <td><code>O(m + n log log n)</code></td>
+              <td><code>O(m log²/³ n)</code> (paper; implementation measured ≈ n<sup>1.63</sup>)</td>
               <td><code>O(n)</code></td>
               <td>✗</td>
               <td>Directed SSSP beyond sorting barrier</td>

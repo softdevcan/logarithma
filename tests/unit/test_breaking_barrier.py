@@ -286,3 +286,22 @@ def test_multidigraph_uses_lightest_parallel_edge():  # fixed 2026-12-09 (was: l
     M.add_edge(0, 1, weight=7)
     M.add_edge(1, 2, weight=3)
     assert lg.breaking_barrier_sssp(M, 0) == {0: 0, 1: 5, 2: 8}
+
+
+def test_positive_weights_counterexample():  # fixed 2026-12-09: Alg. 3 line 21 guard removed
+    # shrunk by tests/oracle.py (family pos, seed 76): 9 nodes, 14 edges
+    G = nx.DiGraph()
+    G.add_nodes_from([1, 2, 4, 7, 8, 9, 10, 11, 12])
+    for u, v, w in [
+        (1, 2, 2.500685768701642), (2, 7, 4.507162838499108),
+        (4, 7, 5.541724948673183), (4, 8, 2.477257955513503),
+        (4, 11, 9.971695851378966), (8, 1, 7.524029622751797),
+        (8, 10, 2.3471466296828845), (10, 11, 2.826371264284627),
+        (11, 7, 0.41085156232295755), (11, 12, 1.974919493149629),
+        (12, 7, 7.781509206719309), (12, 8, 7.616067696999433),
+        (12, 9, 0.08035145423413573), (12, 10, 7.909099302559202),
+    ]:
+        G.add_edge(u, v, weight=w)
+    from tests.oracle import run_oracle_graph
+
+    assert run_oracle_graph("breaking_barrier_sssp", G, 4) is None

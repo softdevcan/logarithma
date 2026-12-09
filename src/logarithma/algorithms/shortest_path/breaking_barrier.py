@@ -2,8 +2,10 @@
 Breaking the Sorting Barrier SSSP
 ==================================
 
-Deterministic O(m log^{2/3} n) single-source shortest path algorithm for
-directed graphs with real non-negative edge weights.
+Implementation of the deterministic O(m log^{2/3} n) single-source shortest path
+algorithm for directed graphs with real non-negative edge weights.  Experimental:
+same distances as Dijkstra in the oracle sweep, but not yet in the paper's time
+bound (measured ~n^1.63 (tests/benchmarks/results/2026-12-09_v0.9_breaking_barrier_after_fix.json); deviations from the paper: src/logarithma/algorithms/shortest_path/CLAUDE.md).
 
 Based on:
     Duan, Mao, Mao, Shu, Yin (2025)
@@ -29,7 +31,7 @@ Algorithm Overview:
         t = floor(log^{2/3}(n))
         l = ceil(log(n) / t)    at top level, B = inf
 
-Time Complexity: O(m log^{2/3} n)
+Time Complexity: paper O(m log^{2/3} n); this implementation measures ~n^1.63 (tests/benchmarks/results/2026-12-09_v0.9_breaking_barrier_after_fix.json)
 Space Complexity: O(n + m)
 
 Data structure D (Lemma 3.3):
@@ -343,10 +345,13 @@ def _bmssp_int(
                     else:
                         D.insert(v, candidate)
 
-        if B_i < B:
-            for node, d in S_i.items():
-                if node not in U and d >= B_i_prime and d < B_i:
-                    K.append((node, d))
+        # Algorithm 3 line 21: every x in S_i with d[x] in [B'_i, B_i) goes back,
+        # also when Pull emptied D (B_i == B). A former `if B_i < B:` guard dropped
+        # them then, losing nodes a partial sub-call had not completed (root cause
+        # of the wrong results, found 2026-12-09 by hakem-makale).
+        for node, d in S_i.items():
+            if node not in U and d >= B_i_prime and d < B_i:
+                K.append((node, d))
 
         D.batch_prepend(K)
 
@@ -396,11 +401,12 @@ def breaking_barrier_sssp(
     graph: nx.DiGraph,
     source: Node,
 ) -> Dict[Node, float]:
-    """Find shortest paths from source using the O(m log^{2/3} n) algorithm.
+    """Shortest paths from source with Duan et al.'s (2025) algorithm (experimental).
 
-    Deterministic SSSP on directed graphs with real non-negative edge weights.
-    Asymptotically faster than Dijkstra for sparse graphs (m = O(n)) as
-    n → ∞, breaking the classical Ω(n log n) sorting barrier.
+    SSSP on directed graphs with real non-negative edge weights.  The paper's
+    bound, O(m log^{2/3} n), beats Dijkstra's sorting barrier asymptotically;
+    this implementation is not yet in that bound and is much slower than
+    Dijkstra in practice: use ``dijkstra`` for real work.
 
     Args:
         graph:  Directed graph (nx.DiGraph) with non-negative edge weights.
@@ -419,7 +425,8 @@ def breaking_barrier_sssp(
         NegativeWeightError:        If any edge weight is negative.
 
     Time Complexity:
-        O(m log^{2/3} n) where m = |E|, n = |V|
+        paper: O(m log^{2/3} n) where m = |E|, n = |V|; this implementation:
+        measured ~n^1.63 (tests/benchmarks/results/2026-12-09_v0.9_breaking_barrier_after_fix.json)
 
     Example:
         >>> import networkx as nx

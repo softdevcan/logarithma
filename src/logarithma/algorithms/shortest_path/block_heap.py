@@ -7,11 +7,13 @@ Two-sequence block-linked-list data structure from Lemma 3.3 of:
     "Breaking the Sorting Barrier for Directed Single-Source Shortest Paths"
     arXiv:2504.17033v2
 
-Supports three operations:
+Supports three operations (the lemma's amortized bounds below are the paper's;
+this simplified version does not meet them yet: Pull scans all of D, see
+shortest_path/CLAUDE.md):
 
-    Insert(key, value)       amortized O(max{1, log(N/M)})
-    BatchPrepend(L pairs)    amortized O(L * max{1, log(L/M)}) total
-    Pull()                   amortized O(|S'|) where |S'| ≤ M
+    Insert(key, value)       paper: amortized O(max{1, log(N/M)})
+    BatchPrepend(L pairs)    paper: amortized O(L * max{1, log(L/M)}) total
+    Pull()                   paper: amortized O(|S'|) where |S'| ≤ M
 
 Internal structure:
     D0  — elements from BatchPrepend only.
@@ -236,7 +238,8 @@ class _D1:
 class BlockHeap:
     """Block-based data structure from Lemma 3.3 (Duan et al., 2025).
 
-    Supports Insert, BatchPrepend, and Pull in amortized O(log(N/M)) time.
+    Supports Insert, BatchPrepend, and Pull (simplified: without the lemma's
+    amortized O(log(N/M)) bounds).
 
     Args:
         M: Block size parameter (= 2^{(l-1)*t} at recursion level l).
