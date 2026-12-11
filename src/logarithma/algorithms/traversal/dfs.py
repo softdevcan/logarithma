@@ -61,9 +61,8 @@ def dfs(
         >>> G = nx.Graph()
         >>> G.add_edges_from([('A', 'B'), ('B', 'C'), ('A', 'D')])
         >>>
-        >>> visited = dfs(G, 'A')
-        >>> print(visited)
-        ['A', 'B', 'C', 'D']  # Order may vary
+        >>> dfs(G, 'A')
+        ['A', 'B', 'C', 'D']
     """
     # Validate input
     validate_graph(graph, "dfs")
@@ -152,9 +151,10 @@ def dfs_path(
         O(V + E)
 
     Example:
-        >>> path = dfs_path(G, 'A', 'C')
-        >>> print(path)
-        ['A', 'B', 'C']  # One possible path
+        >>> import networkx as nx
+        >>> G = nx.Graph([('A', 'B'), ('B', 'C'), ('A', 'D')])
+        >>> dfs_path(G, 'A', 'C')
+        ['A', 'B', 'C']
     """
     # Validate input
     validate_graph(graph, "dfs_path")
@@ -210,9 +210,8 @@ def detect_cycle(
     Example:
         >>> G = nx.DiGraph()
         >>> G.add_edges_from([('A', 'B'), ('B', 'C'), ('C', 'A')])
-        >>> has_cycle, cycle = detect_cycle(G)
-        >>> print(has_cycle)  # True
-        >>> print(cycle)      # ['A', 'B', 'C', 'A']
+        >>> detect_cycle(G)
+        (True, ['A', 'B', 'C', 'A'])
     """
     validate_networkx(graph, "detect_cycle")
     if len(graph) == 0:
@@ -254,9 +253,9 @@ def detect_cycle(
                     # Directed graph: an edge back into the current path is a cycle
                     if neighbor in on_stack:
                         return True, cycle_through(node, neighbor)
-                elif neighbor != parent[node] or (
+                elif (neighbor is not parent[node] and neighbor != parent[node]) or (
                     is_multi and graph.number_of_edges(node, neighbor) > 1
-                ):
+                ):  # identity first: a node unequal to itself (NaN) is still the parent
                     # Undirected graph: every non-tree edge closes a cycle, and so
                     # does a second edge to the parent in a MultiGraph
                     return True, cycle_through(node, neighbor)

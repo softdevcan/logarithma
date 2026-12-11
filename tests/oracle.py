@@ -26,6 +26,7 @@ Families (edge cases are the point — add one when a new bug class appears):
     shuffled    directed, nodes and edges inserted in random order (G.pred order != node order)
     multi / multiundirected   MultiDiGraph / MultiGraph, 1-3 parallel edges per pair
     mixednodes  directed, int and str node labels mixed, tied weights
+    selfloopundirected  nx.Graph, positive weights + self loops
 
 Deep families (not in FAMILIES: 1500-3000 nodes, run only by the checks that name
 them).  A long path forces a recursion depth past Python's default limit of 1000:
@@ -90,6 +91,12 @@ def make_graph(family: str, seed: int) -> Tuple[nx.Graph, object]:
             g.add_edge(v, v)
         for u, v in g.edges():
             g[u][v]["weight"] = rnd.uniform(0.01, 10)
+    elif family == "selfloopundirected":
+        g = _gnp(rnd, seed, False)
+        for v in list(g)[: max(1, len(g) // 3)]:
+            g.add_edge(v, v)
+        for u, v in g.edges():
+            g[u][v]["weight"] = rnd.uniform(0.01, 10)
     elif family == "strnodes":
         g = _gnp(rnd, seed, True)
         for u, v in g.edges():
@@ -137,9 +144,9 @@ def make_graph(family: str, seed: int) -> Tuple[nx.Graph, object]:
 
 
 FAMILIES = ["pos", "zero", "ties", "neg", "undirected", "selfloop", "strnodes", "sparse", "shuffled",
-            "multi", "multiundirected", "mixednodes"]
+            "multi", "multiundirected", "mixednodes", "selfloopundirected"]
 NONNEG = [f for f in FAMILIES if f != "neg"]
-DIRECTED_NONNEG = [f for f in NONNEG if f not in ("undirected", "multiundirected")]
+DIRECTED_NONNEG = [f for f in NONNEG if not f.endswith("undirected")]
 DEEP = ["deep", "deepundirected"]
 
 # ---------------------------------------------------------------------------
@@ -267,19 +274,20 @@ def _dfs(mode):
 
 
 def _dfs_path(g, s, seed):
-    reach = nx.descendants(g, s) | {s}
+    # reference: the path to t in NetworkX's DFS tree from s (a recursive DFS stops at t
+    # with exactly this path on its stack)
+    parent = nx.dfs_predecessors(g, s)
     for t in _targets(g, s, seed):
         path = lg.dfs_path(g, s, t)
-        if t not in reach:
-            if path is not None:
-                return f"path to unreachable {t!r}: {path[:10]}"
-            continue
-        if not path or path[0] != s or path[-1] != t:
-            return f"bad path endpoints {s!r}->{t!r}: {(path or [])[:10]}"
-        if len(set(path)) != len(path):
-            return "path repeats a node"
-        if any(not g.has_edge(u, v) for u, v in zip(path, path[1:])):
-            return "path uses a missing edge"
+        if t != s and t not in parent:
+            ref = None
+        else:
+            ref = [t]
+            while ref[-1] != s:
+                ref.append(parent[ref[-1]])
+            ref.reverse()
+        if path != ref:
+            return f"dfs_path {s!r}->{t!r}: {(path or [])[:10]} != ref {(ref or [])[:10]}"
     return None
 
 

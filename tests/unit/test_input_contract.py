@@ -69,6 +69,23 @@ def test_non_graph_is_rejected(name, bad):
         getattr(lg, name)(bad, *args)
 
 
+@pytest.mark.parametrize("name", sorted(CALLS) + sorted(COMPILED_OK))
+def test_empty_graph(name):
+    if name == "detect_cycle":  # an empty graph has no cycle
+        assert lg.detect_cycle(nx.DiGraph()) == (False, None)
+        return
+    args = CALLS.get(name, COMPILED_OK.get(name))
+    empty = nx.Graph() if name in ("kruskal_mst", "prim_mst") else nx.DiGraph()  # MST: undirected
+    with pytest.raises(lg.EmptyGraphError):
+        getattr(lg, name)(empty, *args)
+
+
+@pytest.mark.parametrize("name", sorted(COMPILED_OK))
+def test_dijkstra_family_rejects_empty_compiled_graph(name):
+    with pytest.raises(lg.EmptyGraphError):
+        getattr(lg, name)(lg.Graph(nx.DiGraph()), *COMPILED_OK[name])
+
+
 @pytest.mark.parametrize("name", sorted(COMPILED_OK))
 def test_dijkstra_family_reads_compiled_graph(name, compiled):
     getattr(lg, name)(compiled, *COMPILED_OK[name])

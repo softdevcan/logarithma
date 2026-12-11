@@ -107,6 +107,13 @@ class TestDetectCycle:
         G.add_edge(1, 1)
         assert lg.detect_cycle(G) == (True, [1, 1])
 
+    @pytest.mark.parametrize("cls", [nx.MultiGraph, nx.MultiDiGraph])
+    def test_multigraph_self_loop(self, cls):
+        assert lg.detect_cycle(cls([(0, 1), (1, 1)])) == (True, [1, 1])
+
+    def test_nan_node_is_not_a_cycle(self):
+        assert lg.detect_cycle(nx.Graph([(float("nan"), 1)])) == (False, None)
+
     def test_multigraph_parallel_edges_are_a_cycle(self):
         G = nx.MultiGraph([(0, 1), (0, 1)])
         assert lg.detect_cycle(G) == (True, [0, 1, 0])
