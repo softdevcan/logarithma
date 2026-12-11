@@ -38,7 +38,7 @@ Kullanıcı hangi dilde yazarsa o dilde yanıt ver.
 ## İş akışları
 - Skill'ler: `/algoritma-ekle` (yeni algoritma), `/oracle` (yanlış sonuç → minimal repro → düzeltme),
   `/performans-olc` (hız/karmaşıklık ölçümü), `/surum-cikar` (yalnız kullanıcı başlatır; PyPI yayını).
-- Hakem paneli (salt okunur ajanlar): `hakem-dogruluk` + `hakem-api` (+ `rust/` değiştiyse `hakem-rust`) (sonnet, dar kapsam, paralel)
+- Hakem paneli (salt okunur ajanlar): `hakem-dogruluk` + `hakem-api` (+ `rust/` değiştiyse `hakem-rust`) (dar kapsam, paralel; hakem-dogruluk fable, diğerleri sonnet — kullanıcı kararı 2026-12-11)
   → breaking-barrier ya da karmaşıklık iddiası varsa son kapı `hakem-makale` (opus). İstemde dosya
   listesi/diff aralığı ver; düzeltme sonrası aynı hakemi SendMessage ile sürdür.
 - Danışman `danisman-fable` (fable, salt okunur, kullanıcı kararı 2026-12-09): zor kararlarda ikinci akıl —
