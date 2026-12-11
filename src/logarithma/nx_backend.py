@@ -31,10 +31,11 @@ distance is the int 0.
 Graphs with fewer than ``SMALL_GRAPH`` nodes (``SMALL_UNWEIGHTED_GRAPH`` for the
 unweighted family, ``SMALL_CENTRALITY_GRAPH`` for centrality) are left to NetworkX
 (the thresholds and their measurements are documented where they are defined), and
-so are the ``DEFERRED`` functions on an unconverted graph until about one conversion's
-time has passed since their first call on it (``should_run``, ``_defer``).  These
-policies apply when NetworkX dispatches by ``nx.config.backend_priority``; an explicit
-``backend="logarithma"`` always converts.  A first call converts the whole graph, so a
+so are the ``DEFERRED`` functions on a graph without a conversion that serves them,
+until about one conversion's wall-clock time has passed since the first such call on
+it (``should_run``, ``_defer``; ``bidirectional_shortest_path`` never converts by
+itself).  These policies apply when NetworkX dispatches by
+``nx.config.backend_priority``; an explicit ``backend="logarithma"`` always converts.  A first call converts the whole graph, so a
 query that touches little of it (an isolated source, small ``cutoff``, nearby target)
 is faster in NetworkX on a fresh graph.
 
@@ -44,7 +45,9 @@ given as an equal object of another type (``np.int64(1)`` for node ``1``) appear
 as ``np.int64(1)`` there and as ``1`` here.
 
 Converted graphs are cached by NetworkX in ``G.__networkx_cache__`` and reused
-until ``G`` is changed through its methods.
+until ``G`` is changed through its methods.  A graph view (``G.subgraph``,
+``nx.reverse_view``, ``to_undirected(as_view=True)``, ...) keeps its own cache, which a
+change to the underlying graph does not clear, so a view is converted on every call.
 
 Registered through the ``networkx.backends`` entry point (``pyproject.toml``);
 backend metadata lives in the import-free package ``_logarithma_nx``.
@@ -138,6 +141,11 @@ CHEAP = frozenset({"bidirectional_shortest_path", "single_source_shortest_path_l
 #: Measured: tests/benchmarks/results/2026-12-11_v0.9.1_first_call_after.json (raw =
 #: conversion included) and 2026-12-11_v0.9.1_query_loop.json.
 DEFERRED = CHEAP | {"bidirectional_dijkstra", "single_target_shortest_path"}
+#: Deferred functions that never convert a graph themselves: converted, the backend
+#: answers bidirectional_shortest_path only 0.28-1.44x NetworkX's time (cached column,
+#: slower at 1k nodes) while a conversion costs 39-1443 of its queries (raw column of
+#: 2026-12-11_v0.9.1_first_call_after.json): it runs on a conversion another call made.
+WAITS_FOR_CONVERSION = frozenset({"bidirectional_shortest_path"})
 #: Deferred functions that walk a directed graph backwards: they also need the reverse
 #: arcs in NetworkX's ``G._pred`` order, built on first use at about a conversion's cost,
 #: so a conversion made by another call does not make them cheap yet.
@@ -237,7 +245,8 @@ class _Delegate:
         self._multigraph = G.is_multigraph()
         #: G's structure (unit weights) for the calls that ignore weights: None until
         #: the first such call compiles it, False when the core cannot (NetworkX runs).
-        #: It lives as long as this _Delegate, i.e. until NetworkX clears G's cache.
+        #: A snapshot, like any conversion: NetworkX drops the _Delegate from G's cache
+        #: when G changes through its methods (views are never reused, see _is_view).
         self.structure: Any = None
 
     def __reduce__(self):
@@ -276,6 +285,9 @@ def _weight_arg(name: str, args: tuple, kwargs: dict) -> Any:
 def can_run(name: str, args: tuple, kwargs: dict) -> Any:
     if name not in FUNCTIONS:
         return f"logarithma does not implement {name}"
+    G = args[0] if args else kwargs.get("G")
+    if _is_view(G):
+        _forget_conversion(G)
     w = _weight_arg(name, args, kwargs)
     if w is _NOT_SET:
         return "arguments do not match the NetworkX signature"
@@ -300,8 +312,13 @@ def should_run(name: str, args: tuple, kwargs: dict) -> Any:
                  else SMALL_UNWEIGHTED_GRAPH if name in UNWEIGHTED else SMALL_GRAPH)
         if len(G) < small:
             return f"graph has fewer than {small} nodes: NetworkX is faster without conversion"
-        if name in DEFERRED and not _ready(G, name, _weight_arg(name, args, kwargs)) and _defer(G):
-            return f"NetworkX's {name} is faster than converting the graph (so far)"
+        if name in DEFERRED:
+            weight = None if name in UNWEIGHTED else _weight_arg(name, args, kwargs)  # unweighted: any
+            if not _ready(G, name, weight):
+                if name in WAITS_FOR_CONVERSION:
+                    return f"NetworkX's {name} is faster than converting the graph"
+                if _defer(G):
+                    return f"NetworkX's {name} is faster than converting the graph (so far)"
     return True
 
 
@@ -333,12 +350,14 @@ def _ready(G: nx.Graph, name: str, weight: Any) -> bool:
 def _defer(G: nx.Graph) -> bool:
     """Whether a deferred function should still run in NetworkX on this G."""
     cache = getattr(G, "__networkx_cache__", None)
-    if cache is None or not getattr(nx.config, "cache_converted_graphs", True):
+    if cache is None or not getattr(nx.config, "cache_converted_graphs", True) or _is_view(G):
         return True  # a conversion would not be kept: every call would pay it again
     now = _clock()
+    owner = (os.getpid(), id(G))
     started = cache.get(_DEFER_KEY)
-    if started is None or now < started[0]:  # first call, or a clock from another process
-        cache[_DEFER_KEY] = (now, _conversion_estimate(G))
+    # first call; or a clock copied with the cache (deepcopy, pickle) or from another process
+    if started is None or started[2] != owner or now < started[0]:
+        cache[_DEFER_KEY] = (now, _conversion_estimate(G), owner)
         return True
     return now - started[0] < started[1]
 
@@ -355,6 +374,20 @@ def _conversion_estimate(G: nx.Graph) -> float:
         sample = [len(nbrs) for nbrs in islice(G._adj.values(), 32)]
     degree = sum(sample) / len(sample) if sample else 0.0
     return CONVERT_SECONDS_PER_ITEM * len(G) * (1.0 + degree)
+
+
+def _is_view(G: Any) -> bool:
+    """Whether G is a NetworkX graph view (reverse_view, G.subgraph, to_undirected(as_view=True),
+    ...).  NetworkX caches a conversion in the view's own cache, which a change to the
+    underlying graph does not clear, so a view's conversion must not be reused."""
+    return isinstance(G, nx.Graph) and getattr(G, "_graph", None) is not None
+
+
+def _forget_conversion(G: nx.Graph) -> None:
+    """Drop this backend's cached conversions of G (NetworkX converts again)."""
+    cache = getattr(G, "__networkx_cache__", None)
+    if cache:
+        cache.get("backends", {}).pop(BACKEND, None)
 
 
 def _converted(G: nx.Graph) -> bool:

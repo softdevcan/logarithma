@@ -23,6 +23,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`tests/benchmarks/results/2026-12-11_v0.9.1_first_call_after.json`,
   `2026-12-11_v0.9.1_query_loop.json`). An explicit `backend="logarithma"` still converts; with
   `nx.config.cache_converted_graphs = False` these functions always run in NetworkX.
+- NetworkX backend: a graph view (`G.subgraph(...)`, `nx.reverse_view(G)`,
+  `G.to_undirected(as_view=True)`, ...) answered from a stale conversion after the underlying
+  graph changed: NetworkX caches the conversion in the view's own cache, which a change to the
+  graph does not clear. The backend now converts a view on every call, and the deferred
+  functions stay in NetworkX on a view (`test_view_follows_its_graph`). Present since v0.8.0.
+- NetworkX backend: a copy of a graph made with `copy.deepcopy` or `pickle` carried the
+  deferral clock of the original and converted on its first deferred call; it now starts its
+  own (`test_copied_graph_starts_its_own_clock`).
 - NetworkX backend: on a graph with a weight the core cannot use (a non-numeric weight, for
   example) after a weighted backend call, every unweighted call (`single_source_shortest_path`,
   `bidirectional_shortest_path`, unweighted centrality, ...) compiled the graph's structure again;
