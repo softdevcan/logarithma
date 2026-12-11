@@ -1,0 +1,21 @@
+.claude/agents/hakem-dogruluk.md
+  s_a933492ea730cf::t_55fcab98d98bcb 3,5
+CLAUDE.md
+  s_a933492ea730cf::t_55fcab98d98bcb 41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.8",
+  "base_commit_sha": "e5d232060f9a3787e7da3d915394efbebb136112",
+  "prompts": {},
+  "sessions": {
+    "s_a933492ea730cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "32cbbd96-c817-42f8-a56d-9731fedc4902",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "softdevcan <akyildirimcan@gmail.com>"
+    }
+  }
+}
