@@ -356,7 +356,7 @@ def _defer(G: nx.Graph) -> bool:
     owner = (os.getpid(), id(G))
     started = cache.get(_DEFER_KEY)
     # first call; or a clock copied with the cache (deepcopy, pickle) or from another process
-    if started is None or started[2] != owner or now < started[0]:
+    if started is None or len(started) != 3 or started[2] != owner or now < started[0]:
         cache[_DEFER_KEY] = (now, _conversion_estimate(G), owner)
         return True
     return now - started[0] < started[1]
