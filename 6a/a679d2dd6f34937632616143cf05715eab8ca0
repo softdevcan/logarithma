@@ -1,0 +1,40 @@
+tests/benchmarks/results/2026-12-11_v0.9.1_first_call_after.json
+  s_a933492ea730cf::t_0e4d6b8b51ceda 1-4983
+tests/benchmarks/results/2026-12-09_v0.9.1_first_call_after.json
+  s_a933492ea730cf::t_af749d9b7cecf7 2
+tests/unit/test_nx_backend.py
+  s_a933492ea730cf::t_10210e999ed6a5 334-335
+src/logarithma/nx_backend.py
+  s_a933492ea730cf::t_c5c86d32701e8b 126-127,131-139,147-153
+index.html
+  s_a933492ea730cf::t_c5c86d32701e8b 635-641
+tests/benchmarks/results/2026-12-09_v0.9.1_query_loop.json
+  s_a933492ea730cf::t_af749d9b7cecf7 2
+tests/benchmarks/results/2026-12-11_v0.9.1_query_loop.json
+  s_a933492ea730cf::t_0e4d6b8b51ceda 1-746
+llms.txt
+  s_a933492ea730cf::t_c5c86d32701e8b 14
+README.md
+  s_a933492ea730cf::t_6d29417dc1970e 169-171
+  s_a933492ea730cf::t_0969a28ee4eb57 115-125,127-158,162-165,172-173
+CHANGELOG.md
+  s_a933492ea730cf::t_c5c86d32701e8b 13-25,38-40,45-51
+scripts/dev/bench.py
+  s_a933492ea730cf::t_c5c86d32701e8b 155
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.8",
+  "base_commit_sha": "6aa679d2dd6f34937632616143cf05715eab8ca0",
+  "prompts": {},
+  "sessions": {
+    "s_a933492ea730cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "32cbbd96-c817-42f8-a56d-9731fedc4902",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": null
+    }
+  }
+}
