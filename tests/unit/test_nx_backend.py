@@ -331,7 +331,8 @@ def clock(monkeypatch):
 def test_deferred_set():
     assert nx_backend.CHEAP <= nx_backend.DEFERRED
     assert {"bidirectional_dijkstra", "single_target_shortest_path"} <= nx_backend.DEFERRED
-    # measured faster than NetworkX even with the conversion: not deferred
+    # not deferred: their first call, conversion included, measured at most 1.14x
+    # NetworkX's (median) and 0.1-0.7x at 100k nodes (2026-12-11_v0.9.1_first_call_after.json)
     for name in ("dijkstra_path", "dijkstra_path_length", "bellman_ford_path", "predecessor",
                  "single_source_shortest_path", "single_source_dijkstra"):
         assert name not in nx_backend.DEFERRED, name

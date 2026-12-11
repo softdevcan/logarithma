@@ -10,15 +10,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - NetworkX backend, priority setting: `bidirectional_dijkstra` (which `nx.shortest_path(G, s, t,
   weight=...)` calls) converted the whole graph for one query: on a fresh graph its first call
-  took 2.9×, 15× and 148× NetworkX's time at 1k, 10k and 100k nodes (median of 5 random pairs).
-  It now stays in NetworkX on a graph not yet converted until about one conversion's time has
-  passed since its first call there, then converts; so do `single_target_shortest_path` (1.7×,
-  1.9×, 0.8×) and the three functions that until now waited for another call to convert the
-  graph. First call now 0.95–1.14× NetworkX's time for these (except
-  `bidirectional_shortest_path`, 1.4–2.3× of 15–330 µs); loops of 2–1,000 queries at most 2.9×
-  the better of "always NetworkX" and "convert first"
-  (`tests/benchmarks/results/2026-12-09_v0.9.1_first_call_after.json`,
-  `2026-12-09_v0.9.1_query_loop.json`). An explicit `backend="logarithma"` still converts.
+  took 3.0×, 15× and 121× NetworkX's time at 1k, 10k and 100k nodes (median of 5 random pairs).
+  It now stays in NetworkX until the graph has a conversion that serves the call, or until about
+  one conversion's wall-clock time has passed since the first call of any deferred function on
+  that graph, then converts; so do `single_target_shortest_path` (1.7×, 1.9×, 1.7×) and the three
+  functions that until now waited for another call to convert the graph. For the four that walk
+  the graph backwards, a conversion without the reverse arcs (or for another weight) no longer
+  ends the deferral. First call now 0.93–1.15× NetworkX's time for these (median; except
+  `bidirectional_shortest_path`, 1.3–2.1× of 6–426 µs); in one run, loops of 2–1,000 queries (up
+  to 100 for `single_target_shortest_path` at 100k nodes) took at most 3.7× the better of
+  "always NetworkX" and "convert first", 2.1× where that total is 1 ms or more
+  (`tests/benchmarks/results/2026-12-11_v0.9.1_first_call_after.json`,
+  `2026-12-11_v0.9.1_query_loop.json`). An explicit `backend="logarithma"` still converts; with
+  `nx.config.cache_converted_graphs = False` these functions always run in NetworkX.
 - README: "above these sizes the first call measured faster than NetworkX" was not true of
   every function; replaced by per-family measurements on 1k–100k-node graphs, with the
   few-nodes-reached exception stated.
@@ -31,11 +35,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Every `lg.*` algorithm raises `UnsupportedInputError` for a graph that is not a NetworkX
   graph, instead of an `AttributeError` or `TypeError` from inside. A compiled `lg.Graph` is
   still read by `dijkstra`, `dijkstra_with_path`, `dijkstra_batch` and `bidirectional_dijkstra`;
-  the others now say so (`tests/unit/test_input_contract.py`).
+  the others now say so (`tests/unit/test_input_contract.py`). `UnsupportedInputError` is a
+  `TypeError` subclass: code that caught the old `AttributeError` must catch it instead.
+- `detect_cycle` no longer reports a cycle through a NaN node (a node unequal to itself).
 
 ### Added
 - `scripts/dev/first_call.py`: first-call, policy and cached cost of every backend function
   against NetworkX on random sources and pairs, and (`--loop`) the cost of N queries in a row.
+- `scripts/dev/bench.py` and `first_call.py` opt their process out of Windows power throttling,
+  which, forced on, made NetworkX 2.1× and a first call (conversion included) 2.2× slower in one
+  run (`2026-12-11_throttling_effect.json`, `scripts/dev/throttling_effect.py`), and record a
+  speed probe at the start and after each algorithm (`bench.py`) or size (`first_call.py`)
+  (`speed_probe_s`, `speed_drift`) so a run whose machine slowed down shows it.
+- Oracle family `selfloopundirected`; `dfs_path` is now checked against the path in NetworkX's
+  DFS tree.
 
 ## [0.9.0] - 2026-12-09
 

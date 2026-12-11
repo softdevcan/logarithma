@@ -152,6 +152,7 @@ def speed_probe() -> float:
     if key not in _CACHE:
         _CACHE[key] = make(20000, 4, seed=7)
     g = _CACHE[key]
+    nx.single_source_dijkstra_path_length(g, 0, backend="networkx")  # untimed: the first run is cold
     times = []
     for _ in range(3):
         t = time.perf_counter()
