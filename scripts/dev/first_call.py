@@ -53,7 +53,7 @@ import networkx as nx
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "dev"))
-from bench import make  # noqa: E402
+from bench import make, no_power_throttling, probe_drift, speed_probe  # noqa: E402
 
 nx.config.warnings_to_ignore.add("cache")
 from logarithma import nx_backend  # noqa: E402
@@ -208,10 +208,12 @@ def loop(name, g, pairs, repeat):
 
 def main_loop(a) -> int:
     names = a.functions or sorted(nx_backend.DEFERRED) + ["dijkstra_path"]
+    probes = {"start": speed_probe()}
     report = {"date": dt.date.today().isoformat(), "python": platform.python_version(),
               "networkx": nx.__version__, "cpu_count": os.cpu_count(), "platform": platform.platform(),
               "mode": "loop", "degree": a.degree, "repeat": a.repeat, "sizes": a.sizes,
-              "loop_n": a.loop_n, **provenance(), "functions": {}}
+              "loop_n": a.loop_n, **provenance(), "power_throttling": a.throttling,
+              "speed_probe_s": probes, "functions": {}}
     print(f"networkx {nx.__version__}  loop  degree={a.degree}  repeat={a.repeat}")
     for n in a.sizes:
         g = make(n, a.degree)
@@ -229,6 +231,8 @@ def main_loop(a) -> int:
             print(f"n={n:<7} {name:36s} " + "  ".join(
                 f"N={N}: {r['ratio']:.2f}" for N, r in rows.items()), flush=True)
             report["functions"][name][str(n) + "_max_ratio"] = max(r["ratio"] for r in rows.values())
+        probes[f"after n={n}"] = speed_probe()
+    report["speed_drift"] = probe_drift(probes)
     if a.save:
         f = ROOT / "tests" / "benchmarks" / "results" / f"{report['date']}_{a.name}.json"
         f.write_text(json.dumps(report, indent=2), encoding="utf-8")
@@ -257,6 +261,8 @@ def main() -> int:
     missing = set(nx_backend.FUNCTIONS) - set(KIND)
     if missing:
         ap.error(f"backend functions without a call spec: {sorted(missing)}")
+    a.throttling = no_power_throttling()
+    print(f"power_throttling={a.throttling}")
     if a.loop:
         return main_loop(a)
 
@@ -264,7 +270,8 @@ def main() -> int:
               "networkx": nx.__version__, "cpu_count": os.cpu_count(), "platform": platform.platform(),
               "rayon_threads": os.environ.get("RAYON_NUM_THREADS") or "all",
               "degree": a.degree, "pairs": a.pairs, "repeat": a.repeat, "sizes": a.sizes,
-              "all_pairs_max": a.all_pairs_max, **provenance(), "functions": {}}
+              "all_pairs_max": a.all_pairs_max, **provenance(), "power_throttling": a.throttling,
+              "speed_probe_s": {"start": speed_probe()}, "functions": {}}
     print(f"networkx {nx.__version__}  degree={a.degree}  pairs={a.pairs}  repeat={a.repeat}")
     for n in a.sizes:
         g = make(n, a.degree)
@@ -285,6 +292,8 @@ def main() -> int:
                   f"policy {row['policy_median']:6.2f}x (max {row['policy_max']:6.2f})  "
                   f"prewarmed {row['prewarmed_median']:6.2f}x  "
                   f"cached {row['cached_median']:6.2f}x", flush=True)
+        report["speed_probe_s"][f"after n={n}"] = speed_probe()
+    report["speed_drift"] = probe_drift(report["speed_probe_s"])
     if a.save:
         out = ROOT / "tests" / "benchmarks" / "results"
         f = out / f"{report['date']}_{a.name}.json"
