@@ -1,0 +1,23 @@
+tests/unit/test_nx_backend.py
+  s_a933492ea730cf::t_ebb632de5f7511 455-458,464
+  s_a933492ea730cf::t_6dad64c82e67e5 354,369,434,469-552
+src/logarithma/nx_backend.py
+  s_a933492ea730cf::t_8b1bfdb6c5f332 34-38,48-50
+  s_a933492ea730cf::t_f69d6a46f5f687 144-148,248-249,288-290,315-321,353,356,358-360,379-392
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.8",
+  "base_commit_sha": "6d702b6a1b07b878811ee84ce3806b9f4e855caf",
+  "prompts": {},
+  "sessions": {
+    "s_a933492ea730cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "32cbbd96-c817-42f8-a56d-9731fedc4902",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "softdevcan <akyildirimcan@gmail.com>"
+    }
+  }
+}
