@@ -23,6 +23,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`tests/benchmarks/results/2026-12-11_v0.9.1_first_call_after.json`,
   `2026-12-11_v0.9.1_query_loop.json`). An explicit `backend="logarithma"` still converts; with
   `nx.config.cache_converted_graphs = False` these functions always run in NetworkX.
+- NetworkX backend: on a graph with a weight the core cannot use (a non-numeric weight, for
+  example) after a weighted backend call, every unweighted call (`single_source_shortest_path`,
+  `bidirectional_shortest_path`, unweighted centrality, ...) compiled the graph's structure again;
+  it is now compiled once per graph version and reused, and the deferred functions count it as a
+  conversion that serves them (`test_delegate_structure_is_compiled_once`). Present since v0.9.0.
 - README: "above these sizes the first call measured faster than NetworkX" was not true of
   every function; replaced by per-family measurements on 1k–100k-node graphs, with the
   few-nodes-reached exception stated.

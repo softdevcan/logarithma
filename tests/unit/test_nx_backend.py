@@ -430,6 +430,42 @@ def test_conversion_by_another_call_must_fit_the_deferred_one(clock):
     assert nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {"weight": None}) is not True
 
 
+@pytest.mark.parametrize("name, args", [
+    ("bidirectional_shortest_path", (0, 5)),       # deferred, walks backwards
+    ("single_target_shortest_path_length", (5,)),  # deferred, walks backwards
+    ("single_source_shortest_path_length", (0,)),  # deferred
+    ("single_source_shortest_path", (0,)),         # not deferred
+])
+def test_delegate_structure_is_compiled_once(clock, monkeypatch, name, args):
+    """A weight the core cannot use caches a _Delegate; unweighted calls on it compile
+    the structure once and reuse it (they compiled it again on every call, v0.9.0)."""
+    G = nx.gnm_random_graph(nx_backend.SMALL_UNWEIGHTED_GRAPH * 2, 600, seed=1, directed=True)
+    for u, v in G.edges():
+        G[u][v]["weight"] = 1.0
+    u0, v0 = next(iter(G.edges()))
+    G[u0][v0]["weight"] = "heavy"  # unusable: the weighted call below runs NetworkX's code
+    with pytest.raises(TypeError):
+        nx.single_source_dijkstra_path_length(G, 0, backend="logarithma")
+    assert any(isinstance(g, nx_backend._Delegate)
+               for g in G.__networkx_cache__["backends"]["logarithma"].values())
+    compiles = []
+    compile_ = nx_backend.Graph._compile
+    monkeypatch.setattr(nx_backend.Graph, "_compile",
+                        classmethod(lambda cls, *a, **k: compiles.append(a) or compile_(*a, **k)))
+    ref = repr(getattr(nx, name)(G, *args, backend="networkx"))
+    old = list(nx.config.backend_priority.algos)
+    try:
+        nx.config.backend_priority.algos = ["logarithma"]
+        for _ in range(4):
+            clock.now += 10 * nx_backend._conversion_estimate(G)
+            got = getattr(nx, name)(G, *args)
+            assert repr(list(got) if hasattr(got, "__next__") else got) == ref
+    finally:
+        nx.config.backend_priority.algos = old
+    assert len(compiles) == 1
+    assert nx_backend._ready(G, name, None)
+
+
 def test_undirected_conversion_needs_no_reverse_arcs():
     G = nx.gnm_random_graph(nx_backend.SMALL_UNWEIGHTED_GRAPH * 2, 600, seed=1)
     nx.single_source_dijkstra_path_length(G, 0, backend="logarithma")

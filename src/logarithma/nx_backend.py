@@ -235,6 +235,10 @@ class _Delegate:
         self.graph = G
         self._directed = G.is_directed()
         self._multigraph = G.is_multigraph()
+        #: G's structure (unit weights) for the calls that ignore weights: None until
+        #: the first such call compiles it, False when the core cannot (NetworkX runs).
+        #: It lives as long as this _Delegate, i.e. until NetworkX clears G's cache.
+        self.structure: Any = None
 
     def __reduce__(self):
         return (_Delegate, (self.graph,))
@@ -315,7 +319,7 @@ def _ready(G: nx.Graph, name: str, weight: Any) -> bool:
         if isinstance(g, _Delegate):
             if name not in UNWEIGHTED:
                 return True  # NetworkX's own code runs: nothing to build
-            continue  # an unweighted call compiles the structure of a _Delegate
+            g = g.structure  # an unweighted call runs on the structure, once compiled
         if not isinstance(g, Graph):
             continue
         # a weighted call on g runs on g or on g's conversion for its own weight
@@ -394,14 +398,17 @@ def _networkx(name: str, G: Any, *args: Any, **kwargs: Any) -> Any:
 def _unweighted(G: Any) -> Any:
     """G for a call that ignores weights. A ``_Delegate`` exists only because some
     weight is unusable (NetworkX's cache can hand one to a weightless call): compile
-    the structure alone instead of running NetworkX."""
+    the structure alone instead of running NetworkX, once per _Delegate."""
     if isinstance(G, _Delegate):
-        try:
-            g = Graph._compile(G.graph, _UNIT)
-        except InvalidWeightError:  # e.g. an emptied multigraph key dict: NetworkX decides
-            return G
-        g._source = weakref.ref(G.graph)
-        return g
+        if G.structure is None:
+            try:
+                g = Graph._compile(G.graph, _UNIT)
+            except InvalidWeightError:  # e.g. an emptied multigraph key dict: NetworkX decides
+                G.structure = False
+            else:
+                g._source = weakref.ref(G.graph)
+                G.structure = g
+        return G if G.structure is False else G.structure
     return G
 
 
