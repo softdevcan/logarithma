@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Logarithma — Faster shortest paths and centrality for NetworkX, with identical results.</title>
-  <meta name="description" content="Faster shortest paths and centrality for NetworkX, with identical results. logarithma is a Rust-core NetworkX backend for the Dijkstra, BFS and Bellman-Ford families and betweenness/closeness centrality: same distances, paths, floats and exceptions." />
+  <meta name="description" content="Faster shortest paths and centrality for NetworkX, with identical results. logarithma is a Rust-core NetworkX backend for the Dijkstra, BFS and Bellman-Ford families, Floyd-Warshall and betweenness/closeness centrality: same distances, paths, floats and exceptions." />
 
   <!-- Prism.js syntax highlighting -->
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css" />
@@ -622,13 +622,15 @@ lg.dijkstra_batch(g, ['s', 'a'])         # many sources in parallel</code></pre>
         <code>bidirectional_shortest_path</code>, <code>predecessor</code>); the Bellman-Ford family
         (<code>bellman_ford_*</code>, <code>single_source_bellman_ford*</code>,
         <code>all_pairs_bellman_ford_path[_length]</code>, <code>negative_edge_cycle</code>,
-        <code>find_negative_cycle</code>, <code>johnson</code>); <code>betweenness_centrality</code>
+        <code>find_negative_cycle</code>, <code>johnson</code>); <code>floyd_warshall</code> and
+        <code>floyd_warshall_predecessor_and_distance</code>; <code>betweenness_centrality</code>
         and <code>closeness_centrality</code> (bit-identical floats, parallel; limit threads with
         <code>RAYON_NUM_THREADS</code>). Generic entry points such as <code>nx.shortest_path</code>
         reach the backend only through the priority setting. Run by NetworkX itself: negative
         weights in the Dijkstra family and weighted centrality, mixed int/float or non-native
         numeric weights, small graphs (under 64 nodes; 96 for unweighted functions, 16 for
-        centrality), weight functions. With the priority setting,
+        centrality, 8 for Floyd-Warshall), weight functions; for Floyd-Warshall also bool weights
+        and, on NetworkX 3.4–3.6, negative cycles and graphs where only some edges have the weight. With the priority setting,
         <code>bidirectional_dijkstra</code>,
         <code>single_source_shortest_path_length</code> and
         <code>single_target_shortest_path[_length]</code> stay in NetworkX on a graph not yet

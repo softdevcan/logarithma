@@ -179,9 +179,9 @@ SMALL_GRAPH = 64
 #: Same for the unweighted family: single_source_shortest_path's first call
 #: measured 1.11x NetworkX's time at 64 nodes and 0.92x at 96 (same file).
 SMALL_UNWEIGHTED_GRAPH = 96
-#: Same for Floyd-Warshall, whose work grows with n^3: the first call measured 0.2-0.3x
-#: NetworkX's time at 12 nodes (tests/benchmarks/results/2026-12-28_v0.10_floyd_warshall.json).
-SMALL_FLOYD_WARSHALL_GRAPH = 12
+#: Same for Floyd-Warshall, whose work grows with n^3: the first call measured 0.49-0.58x
+#: NetworkX's time at 8 nodes, the smallest size measured (tests/benchmarks/results/2026-12-28_v0.10_floyd_warshall.json).
+SMALL_FLOYD_WARSHALL_GRAPH = 8
 #: Weight attribute name used when NetworkX asks for unit weights (``weight=None``).
 _UNIT = "\x00logarithma-unit-weight"
 

@@ -8,7 +8,7 @@
 
 **Use logarithma when your NetworkX code spends time in shortest paths or centrality.** Install
 it and set `NETWORKX_BACKEND_PRIORITY=logarithma`: the same NetworkX calls (Dijkstra, BFS and
-Bellman-Ford families, Johnson, betweenness and closeness centrality) run on a Rust core and
+Bellman-Ford families, Johnson, Floyd-Warshall, betweenness and closeness centrality) run on a Rust core and
 return the same distances, the same path among equal-length paths, the same floats and the same
 exceptions — NetworkX's own shortest-path, betweenness and closeness test suites pass on it.
 
@@ -104,6 +104,10 @@ Supported (NetworkX ≥ 3.4; tested on 3.4, 3.5, 3.6 and 3.7):
   `bellman_ford_path[_length]`, `single_source_bellman_ford[_path][_length]`,
   `all_pairs_bellman_ford_path[_length]`, `negative_edge_cycle`, `find_negative_cycle`,
   `johnson`.
+- Floyd-Warshall (negative weights run natively): `floyd_warshall`,
+  `floyd_warshall_predecessor_and_distance`. First call, conversion included: 0.24–0.25×
+  NetworkX's time at 12 nodes, 0.02–0.03× at 64, 0.008–0.012× at 200
+  (`tests/benchmarks/results/2026-12-28_v0.10_floyd_warshall.json`, one run).
 - Centrality: `betweenness_centrality` (all options: `k`/`seed` sampling, `endpoints`,
   `normalized`, `weight`) and `closeness_centrality` (`u`, `distance`, `wf_improved`) — the same
   floats bit for bit, computed in parallel on all cores (limit with `RAYON_NUM_THREADS=<n>`).
@@ -169,13 +173,15 @@ an explicit `backend="logarithma"` (the `policy_max` and `raw_max` columns of
 - Run by NetworkX itself, transparently: negative weights in the Dijkstra family and weighted
   centrality, graphs mixing int and float weights (a missing weight counts as the int `1`),
   weights of other numeric types (Fraction, Decimal, numpy scalars), and, with the priority
-  setting, small graphs: under 64 nodes (96 for the unweighted functions, 16 for centrality; an
-  explicit `backend="logarithma"` converts these too). The backend's first call measured
+  setting, small graphs: under 64 nodes (96 for the unweighted functions, 16 for
+  centrality, 8 for Floyd-Warshall; an explicit `backend="logarithma"` converts these too). The backend's first call measured
   faster than NetworkX from 48 nodes for Dijkstra and from 16 for centrality; `single_source_shortest_path`
   measured slightly faster at 96 nodes in that run, but 1.12× and 1.05× NetworkX's time at 1,000
   and 10,000 nodes in the table's (`tests/benchmarks/results/2026-12-09_v0.9_small_graph_threshold.json`,
   `2026-12-09_v0.9_centrality_small_graphs.json`); the Bellman-Ford family shares the 64-node
-  threshold, measured only from 1,000 nodes (table above). Weight *functions* are
+  threshold, measured only from 1,000 nodes (table above). For Floyd-Warshall
+  also: bool weights and, on NetworkX 3.4–3.6, negative cycles and graphs where only some edges
+  have the weight. Weight *functions* are
   run by NetworkX when you use the priority setting; with an explicit `backend="logarithma"`
   NetworkX raises `NotImplementedError`, as for any backend.
 - NetworkX caches the converted graph in `G.__networkx_cache__`, so repeated calls skip the

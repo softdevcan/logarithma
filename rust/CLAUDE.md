@@ -10,6 +10,7 @@ Crate `logarithma-core`, Python'dan `logarithma._core` olarak yüklenir (maturin
 | `src/sssp.rs` | Dijkstra ailesi (`dijkstra_in`, `bidirectional_in`, `dijkstra_many`); NetworkX'i adım adım taklit eder; `Scratch` = epoch damgalı yeniden kullanılan durum (sorgu maliyeti O(ulaşılan)) | hayır |
 | `src/bfs.rs` | Ağırlıksız aile (`bfs_in`, `bfs_many`, `predecessor_in`, `bidirectional_in`); NetworkX `unweighted.py`'yi adım adım taklit eder, ağırlıkları yok sayar; `Scratch`'te `dist` = seviye | hayır |
 | `src/centrality.rs` | Betweenness/closeness (`single_source_basic`, `dependency`, `betweenness`, `closeness`, `py_fsum_like`); NetworkX'le bit düzeyinde aynı: kaynaklar paralel, toplama kaynak sırasıyla; katkı pop anındaki delta (sıfır ağırlıklı döngüler); closeness CPython `sum()` (Neumaier) | hayır |
+| `src/fw.rs` | Floyd-Warshall (`Fw`): yoğun n×n mesafe/öncül, adım içinde satırlar paralel (256 düğümden itibaren), köşegen negatife düşünce durur; `pred` anahtar sırası; `edge_order` = NetworkX < 3.7 | hayır |
 | `src/py.rs` | `CsrGraph` pyclass (`from_networkx`, `G._adj`/`_pred` yürüyüşü, `ensure_pred`, `reverse_arcs`, `dijkstra`/`bidirectional`/`dijkstra_many`, `bfs`/`bfs_many`/`bfs_predecessor`/`bfs_bidirectional`, scratch havuzu), `lg_error`, `ping`. Ters yön: `pred` (NetworkX `_pred` sırası) varsa o, yoksa `transposed` | evet |
 
 Python tarafı: `src/logarithma/graph.py` (`lg.Graph` sarmalayıcı). Ağırlık kuralı NetworkX ile aynı:

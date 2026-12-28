@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- NetworkX backend: `floyd_warshall` and `floyd_warshall_predecessor_and_distance` on a new Rust
+  kernel, with NetworkX's results (values, types, predecessors, dict order, exceptions). The
+  first call, conversion included, took 0.49–0.58× NetworkX's time at 8 nodes, 0.24–0.25× at 12, 0.02–0.03× at 64
+  and 0.008–0.012× at 200 (random directed graph, 4 edges per node, one run,
+  `tests/benchmarks/results/2026-12-28_v0.10_floyd_warshall.json`; its speed probe varied 1.10×
+  up to the 200-node rows and 1.57× after the 400-node ones). With the priority setting, graphs
+  under 8 nodes stay in NetworkX.
+  NetworkX 3.4–3.6 compute these functions differently from 3.7 (no error on a negative cycle, a
+  missing weight is the float `1.0`, another key order): the backend follows the installed
+  version. Graphs with bool weights run in NetworkX, and so do, on 3.4–3.6, negative cycles,
+  graphs where only some edges have the weight, and a few rare cases (float weights of zero on
+  self-loops or in multigraphs, undirected views whose two directions differ).
+
 ## [0.9.1] - 2026-12-28
 
 ### Fixed
