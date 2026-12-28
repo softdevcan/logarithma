@@ -1,0 +1,33 @@
+rust/Cargo.toml
+  s_8d2252fdab4b2e::t_5935caee3d52a6 3
+src/logarithma/__init__.py
+  s_8d2252fdab4b2e::t_5935caee3d52a6 37
+CHANGELOG.md
+  s_8d2252fdab4b2e::t_f41e24076372ee 15,18-20,22-27
+README.md
+  s_8d2252fdab4b2e::t_f41e24076372ee 120-121,133-137,140-145
+tests/unit/test_nx_backend.py
+  s_8d2252fdab4b2e::t_f41e24076372ee 334-335,532-534
+CLAUDE.md
+  s_8d2252fdab4b2e::t_5935caee3d52a6 7
+pyproject.toml
+  s_8d2252fdab4b2e::t_5935caee3d52a6 7
+src/logarithma/nx_backend.py
+  s_8d2252fdab4b2e::t_f41e24076372ee 134-135,138-142,145-147,155-158
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.8",
+  "base_commit_sha": "42339d697acda93b25d267e7e2cafe4b97f571c1",
+  "prompts": {},
+  "sessions": {
+    "s_8d2252fdab4b2e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f3285c63-521a-4b6e-9699-4cd77c981cd6",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "softdevcan <akyildirimcan@gmail.com>"
+    }
+  }
+}
