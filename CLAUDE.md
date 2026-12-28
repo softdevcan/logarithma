@@ -4,7 +4,7 @@ NetworkX üzerine kurulu Python graf algoritmaları kütüphanesi (PyPI `logarit
 Ana hedef: Duan et al. (2025, arXiv:2504.17033) "Breaking the Sorting Barrier" SSSP'sinin Python
 implementasyonu; yanında klasik shortest-path, traversal, MST, max-flow, SCC/topo ve görselleştirme.
 
-**Durum (2026-12-09): v0.9.0** — NetworkX backend Rust çekirdeğinde: Dijkstra, ağırlıksız ve Bellman-Ford aileleri, johnson, betweenness/closeness (NetworkX 3.4–3.7 ile birebir, dict sırası dahil); `lg.*` algoritmaları hâlâ Python. Klasik algoritmalar NetworkX oracle'ıyla tutarlı; izlenen bilinen hata yok.
+**Durum (2026-12-28): v0.9.1** — NetworkX backend Rust çekirdeğinde: Dijkstra, ağırlıksız ve Bellman-Ford aileleri, johnson, betweenness/closeness (NetworkX 3.4–3.7 ile birebir, dict sırası dahil); `lg.*` algoritmaları hâlâ Python. Klasik algoritmalar NetworkX oracle'ıyla tutarlı; izlenen bilinen hata yok.
 `breaking_barrier_sssp` **makaleye sadık (Alg. 1–3 + Castro), oracle'da doğru; D Lemma 3.3 değil → makale süre sınırı yok** — ayrıntı
 `src/logarithma/algorithms/shortest_path/CLAUDE.md`. Bilinen hatalar `tests/unit/test_known_bugs.py`'de
 strict-xfail olarak izlenir; liste oradadır.

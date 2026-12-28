@@ -297,7 +297,7 @@
   <a class="nav-brand" href="#">
     <div class="logo">λ</div>
     Logarithma
-    <span class="nav-badge">v0.9.0</span>
+    <span class="nav-badge">v0.9.1</span>
   </a>
   <div class="nav-links">
     <a href="#installation">Installation</a>
@@ -384,7 +384,7 @@
         same distances, same paths, same floats, same exceptions.
       </p>
       <div class="hero-badges">
-        <span class="badge badge-blue">v0.9.0</span>
+        <span class="badge badge-blue">v0.9.1</span>
         <span class="badge badge-green">Python 3.12+</span>
         <span class="badge badge-yellow">MIT License</span>
         <span class="badge badge-blue">1076 Unit Tests</span>
@@ -629,16 +629,18 @@ lg.dijkstra_batch(g, ['s', 'a'])         # many sources in parallel</code></pre>
         weights in the Dijkstra family and weighted centrality, mixed int/float or non-native
         numeric weights, small graphs (under 64 nodes; 96 for unweighted functions, 16 for
         centrality), weight functions. With the priority setting,
-        <code>bidirectional_dijkstra</code>, <code>bidirectional_shortest_path</code>,
+        <code>bidirectional_dijkstra</code>,
         <code>single_source_shortest_path_length</code> and
         <code>single_target_shortest_path[_length]</code> stay in NetworkX on a graph not yet
         converted for the call until about one conversion's wall-clock time has passed, then
-        convert (in one run, loops of 2–1,000 queries took at most 3.7× the better of
+        convert; <code>bidirectional_shortest_path</code> only uses a conversion another call
+        made (in one run, loops of 2–1,000 queries (at 100k nodes, up to 20–100 for the
+        single-source and single-target functions) took at most 2.7× the better of
         all-NetworkX and convert-first,
-        <code>tests/benchmarks/results/2026-12-11_v0.9.1_query_loop.json</code>); the first call
-        of every other function converts the whole graph, so a query that reaches few nodes can
+        <code>tests/benchmarks/results/2026-12-28_v0.9.1_query_loop_final.json</code>); the first call
+        of every other backend function converts the whole graph, so a query that reaches few nodes can
         be slower than NetworkX on a fresh graph
-        (<code>tests/benchmarks/results/2026-12-11_v0.9.1_first_call_after.json</code>).
+        (<code>tests/benchmarks/results/2026-12-12_v0.9.1_first_call_final.json</code>).
         Change graphs through their methods (<code>G.add_edge</code>) or call
         <code>G.__networkx_cache__.clear()</code> after in-place edits.
       </p>
@@ -1813,7 +1815,24 @@ G3 = from_edge_list(edges)</code></pre>
             <div class="timeline-line"></div>
           </div>
           <div class="timeline-content">
-            <div class="timeline-version">v0.9.0 — <span style="color:var(--accent)">Current</span></div>
+            <div class="timeline-version">v0.9.1 — <span style="color:var(--accent)">Current</span></div>
+            <div class="timeline-date">December 2026</div>
+            <ul class="timeline-items">
+              <li>Fixed: the NetworkX backend answered a graph view (<code>G.subgraph(...)</code>, <code>nx.reverse_view(G)</code>) from a stale conversion after the underlying graph changed (since 0.8.0)</li>
+              <li>With the priority setting, <code>bidirectional_dijkstra</code> no longer converts the whole graph for a single query</li>
+              <li><code>dfs</code>, <code>dfs_path</code> and <code>detect_cycle</code> no longer raise <code>RecursionError</code> on long paths</li>
+              <li><code>lg.*</code> algorithms raise <code>UnsupportedInputError</code> for a graph that is not a NetworkX graph</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="timeline-item">
+          <div class="timeline-dot-col">
+            <div class="timeline-dot done"></div>
+            <div class="timeline-line"></div>
+          </div>
+          <div class="timeline-content">
+            <div class="timeline-version">v0.9.0</div>
             <div class="timeline-date">December 2026</div>
             <ul class="timeline-items">
               <li><strong>NetworkX backend</strong> widens to the unweighted and Bellman-Ford families, Johnson, <code>betweenness_centrality</code> and <code>closeness_centrality</code>; results identical to NetworkX 3.4–3.7, dict order included</li>

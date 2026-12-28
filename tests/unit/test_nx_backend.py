@@ -331,8 +331,8 @@ def clock(monkeypatch):
 def test_deferred_set():
     assert nx_backend.CHEAP <= nx_backend.DEFERRED
     assert {"bidirectional_dijkstra", "single_target_shortest_path"} <= nx_backend.DEFERRED
-    # not deferred: their first call, conversion included, measured at most 1.14x
-    # NetworkX's (median) and 0.1-0.7x at 100k nodes (2026-12-11_v0.9.1_first_call_after.json)
+    # not deferred: their first call, conversion included, measured at most 1.12x
+    # NetworkX's (median) and 0.1-1.0x at 100k nodes (2026-12-12_v0.9.1_first_call_final.json)
     for name in ("dijkstra_path", "dijkstra_path_length", "bellman_ford_path", "predecessor",
                  "single_source_shortest_path", "single_source_dijkstra"):
         assert name not in nx_backend.DEFERRED, name
@@ -529,9 +529,9 @@ def test_deferred_function_on_a_view_stays_in_networkx(clock):
 
 
 def test_bidirectional_shortest_path_does_not_convert_by_itself(clock):
-    """Converted, the backend answers it only 0.7-3.5x faster than NetworkX (slower at
-    1k nodes) while a conversion costs 39-1443 of its queries: it waits for a conversion
-    another call made, as in v0.9.0 (2026-12-11_v0.9.1_first_call_after.json)."""
+    """Converted, the backend answers it only 0.7-3.1x faster than NetworkX (slower at
+    1k nodes) while a conversion costs 37-1877 of its queries: it waits for a conversion
+    another call made, as in v0.9.0 (2026-12-12_v0.9.1_first_call_final.json)."""
     G = nx.gnm_random_graph(nx_backend.SMALL_UNWEIGHTED_GRAPH * 2, 600, seed=1, directed=True)
     nx_backend.should_run("bidirectional_shortest_path", (G, 0, 5), {})
     clock.now += 100 * nx_backend._conversion_estimate(G)

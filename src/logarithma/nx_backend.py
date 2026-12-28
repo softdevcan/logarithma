@@ -131,20 +131,20 @@ SMALL_CENTRALITY_GRAPH = 16
 CHEAP = frozenset({"bidirectional_shortest_path", "single_source_shortest_path_length",
                    "single_target_shortest_path_length"})
 #: Functions whose first call on a fresh graph (conversion included) measured about as
-#: slow as NetworkX's or slower at all three sizes: CHEAP, plus bidirectional_dijkstra (median 3.0x, 15x and
-#: 121x at 1k, 10k and 100k nodes) and single_target_shortest_path (1.7x, 1.9x, 1.7x).
+#: slow as NetworkX's or slower at all three sizes: CHEAP, plus bidirectional_dijkstra (median 3.1x, 18x and
+#: 147x at 1k, 10k and 100k nodes) and single_target_shortest_path (1.6x, 1.9x, 1.8x).
 #: On an unconverted graph they run in NetworkX until about one conversion's time
 #: (wall clock) has passed since the first such call on this version of the graph, then
-#: convert (ski rental): in one run, loops of 2-1000 queries (up to 100 for
-#: single_target_shortest_path at 100k nodes) took at most 3.7x the better of
-#: "always NetworkX" and "convert first", 2.1x where that better total is 1 ms or more.
-#: Measured: tests/benchmarks/results/2026-12-11_v0.9.1_first_call_after.json (raw =
-#: conversion included) and 2026-12-11_v0.9.1_query_loop.json.
+#: convert (ski rental; not WAITS_FOR_CONVERSION): in one run, loops of 2-1000 queries
+#: (at 100k nodes up to 20-100 for the single_source/single_target ones) took at most
+#: 2.7x the better of "always NetworkX" and "convert first".
+#: Measured: tests/benchmarks/results/2026-12-12_v0.9.1_first_call_final.json (raw =
+#: conversion included) and 2026-12-28_v0.9.1_query_loop_final.json.
 DEFERRED = CHEAP | {"bidirectional_dijkstra", "single_target_shortest_path"}
 #: Deferred functions that never convert a graph themselves: converted, the backend
-#: answers bidirectional_shortest_path only 0.28-1.44x NetworkX's time (cached column,
-#: slower at 1k nodes) while a conversion costs 39-1443 of its queries (raw column of
-#: 2026-12-11_v0.9.1_first_call_after.json): it runs on a conversion another call made.
+#: answers bidirectional_shortest_path only 0.32-1.40x NetworkX's time (cached column,
+#: slower at 1k nodes) while a conversion costs 37-1877 of its queries (raw column of
+#: 2026-12-12_v0.9.1_first_call_final.json): it runs on a conversion another call made.
 WAITS_FOR_CONVERSION = frozenset({"bidirectional_shortest_path"})
 #: Deferred functions that walk a directed graph backwards: they also need the reverse
 #: arcs in NetworkX's ``G._pred`` order, built on first use at about a conversion's cost,
@@ -152,10 +152,10 @@ WAITS_FOR_CONVERSION = frozenset({"bidirectional_shortest_path"})
 _NEEDS_PRED = frozenset({"bidirectional_dijkstra", "bidirectional_shortest_path",
                          "single_target_shortest_path", "single_target_shortest_path_length"})
 #: Estimated conversion seconds per node and per arc, the reverse CSR included.  For the
-#: deferred functions, first call minus a later call measured 0.07-0.44 us per
-#: (nodes + arcs) in the median, growing with n (2026-12-11_v0.9.1_first_call_after.json,
-#: raw and cached columns); 0.2 us is low by about 2x at 100k nodes for the functions
-#: that walk backwards, which converts a little early.  The estimate is in seconds of
+#: deferred functions, first call minus a later call measured 0.08-0.50 us per
+#: (nodes + arcs) in the median, growing with n (2026-12-12_v0.9.1_first_call_final.json,
+#: raw and cached columns); 0.2 us is low by up to 2.5x at 100k nodes, which converts
+#: early, and high by up to 2.5x at 1k (single_source_shortest_path_length), which converts late.  The estimate is in seconds of
 #: the machine measured: on a slower one, or in a process the OS slows down (Windows power
 #: throttling made a first call 2.2x slower in one run, 2026-12-11_throttling_effect.json),
 #: it is lower still, and the worst case of a query loop is expected to grow with it.
