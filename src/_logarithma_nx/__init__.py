@@ -37,6 +37,8 @@ _FUNCTIONS = (
     "negative_edge_cycle",
     "find_negative_cycle",
     "johnson",
+    "floyd_warshall",
+    "floyd_warshall_predecessor_and_distance",
     "betweenness_centrality",
     "closeness_centrality",
 )
@@ -45,7 +47,7 @@ _NOTE = (
     "Runs on logarithma's Rust core with identical results (values, chosen path among "
     "equal-length paths, exceptions). Weight functions fall back to NetworkX, and so do "
     "negative weights in the Dijkstra family and weighted centrality (the Bellman-Ford "
-    "family runs them natively); unweighted functions ignore weights."
+    "family and Floyd-Warshall run them natively); unweighted functions ignore weights."
 )
 
 

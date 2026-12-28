@@ -92,6 +92,8 @@ KIND = {
     "negative_edge_cycle": "all",
     "find_negative_cycle": "s",
     "johnson": "all",
+    "floyd_warshall": "all",
+    "floyd_warshall_predecessor_and_distance": "all",
     "betweenness_centrality": "all",
     "closeness_centrality": "all",
 }

@@ -39,6 +39,7 @@ from __future__ import annotations
 import argparse
 import math
 import random
+import re
 import sys
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Tuple
@@ -364,6 +365,11 @@ def _topo(method):
     return run
 
 
+def result_repr(r) -> str:
+    """repr of a NetworkX result: iterators drained, addresses of default factories removed."""
+    return re.sub(r"<function .*? at 0x[0-9A-Fa-f]+>", "<function>", repr(list(r) if hasattr(r, "__next__") else r))
+
+
 def _backend(name, kwargs_of):
     """NetworkX backend vs NetworkX itself: same repr (values, types, order) or same error."""
     def run(g, s, seed):
@@ -372,7 +378,7 @@ def _backend(name, kwargs_of):
         for backend in ("networkx", "logarithma"):
             try:
                 r = getattr(nx, name)(g, backend=backend, **kwargs)
-                out.append(repr(list(r) if hasattr(r, "__next__") else r))
+                out.append(result_repr(r))
             except Exception as e:  # noqa: BLE001 - compare the error itself
                 out.append(f"{type(e).__name__}: {e}")
         return None if out[0] == out[1] else f"backend {out[1][:200]} != networkx {out[0][:200]}"
@@ -442,6 +448,10 @@ CHECKS: Dict[str, Check] = {
         Check("nx:predecessor", _backend("predecessor", lambda g, s, seed: {"source": s, "return_seen": True})),
         Check("nx:single_source_bellman_ford", _backend("single_source_bellman_ford", lambda g, s, seed: {"source": s})),
         Check("nx:johnson", _backend("johnson", lambda g, s, seed: {})),
+        Check("nx:floyd_warshall", _backend("floyd_warshall", lambda g, s, seed: {})),
+        Check("nx:floyd_warshall_predecessor_and_distance",
+              _backend("floyd_warshall_predecessor_and_distance",
+                       lambda g, s, seed: {"weight": None} if seed % 5 == 0 else {})),
         Check("nx:negative_edge_cycle", _backend("negative_edge_cycle", lambda g, s, seed: {})),
     ]
 }

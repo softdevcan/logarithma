@@ -1,6 +1,6 @@
 """
 NetworkX backend: run NetworkX's shortest-path and centrality functions on the
-Rust core (Dijkstra, unweighted and Bellman-Ford families, johnson,
+Rust core (Dijkstra, unweighted and Bellman-Ford families, johnson, Floyd-Warshall,
 betweenness_centrality, closeness_centrality; the list is ``FUNCTIONS``).
 
     nx.single_source_dijkstra_path_length(G, s, backend="logarithma")
@@ -15,7 +15,7 @@ NetworkX implementation of the same function:
   priority list NetworkX then runs it; with ``backend="logarithma"`` NetworkX
   raises NotImplementedError, as for any backend);
 * negative weights (Dijkstra family and weighted centrality; the Bellman-Ford
-  family and johnson run them natively), NaN / non-numeric weights, weights of other numeric types
+  family, johnson and Floyd-Warshall run them natively), NaN / non-numeric weights, weights of other numeric types
   (Fraction, Decimal, numpy scalars), integer weights beyond 2**53 or whose path
   sums could exceed it, graphs mixing int and float weights (a missing weight
   counts as the int 1)                         -> the call runs NetworkX's own
@@ -29,7 +29,8 @@ Distances have NetworkX's types: ints when every weight is an int (missing
 weights count as 1), floats when every weight is a float, and a source's
 distance is the int 0.
 Graphs with fewer than ``SMALL_GRAPH`` nodes (``SMALL_UNWEIGHTED_GRAPH`` for the
-unweighted family, ``SMALL_CENTRALITY_GRAPH`` for centrality) are left to NetworkX
+unweighted family, ``SMALL_CENTRALITY_GRAPH`` for centrality,
+``SMALL_FLOYD_WARSHALL_GRAPH`` for Floyd-Warshall) are left to NetworkX
 (the thresholds and their measurements are documented where they are defined), and
 so are the ``DEFERRED`` functions on a graph without a conversion that serves them,
 until about one conversion's wall-clock time has passed since the first such call on
@@ -109,12 +110,17 @@ BELLMAN_FORD = (
     "find_negative_cycle",
     "johnson",
 )
+#: NetworkX dense.py: all pairs in O(n^3) (negative weights allowed).
+FLOYD_WARSHALL = (
+    "floyd_warshall",
+    "floyd_warshall_predecessor_and_distance",
+)
 #: Shortest-path centralities (weight=None / distance=None: BFS, weights ignored).
 CENTRALITY = (
     "betweenness_centrality",
     "closeness_centrality",
 )
-FUNCTIONS = DIJKSTRA + UNWEIGHTED + BELLMAN_FORD + CENTRALITY
+FUNCTIONS = DIJKSTRA + UNWEIGHTED + BELLMAN_FORD + FLOYD_WARSHALL + CENTRALITY
 #: Parameter that names the edge attribute, when it is not ``weight``.
 _ATTR_PARAM = {"closeness_centrality": "distance"}
 #: Memory for one parallel batch of betweenness sources (each holds O(nodes reached),
@@ -173,6 +179,9 @@ SMALL_GRAPH = 64
 #: Same for the unweighted family: single_source_shortest_path's first call
 #: measured 1.11x NetworkX's time at 64 nodes and 0.92x at 96 (same file).
 SMALL_UNWEIGHTED_GRAPH = 96
+#: Same for Floyd-Warshall, whose work grows with n^3: the first call measured 0.2-0.3x
+#: NetworkX's time at 12 nodes (tests/benchmarks/results/2026-12-28_v0.10_floyd_warshall.json).
+SMALL_FLOYD_WARSHALL_GRAPH = 12
 #: Weight attribute name used when NetworkX asks for unit weights (``weight=None``).
 _UNIT = "\x00logarithma-unit-weight"
 
@@ -192,6 +201,9 @@ def _nx_version() -> Tuple[int, int]:
 _NX36 = _nx_version() >= (3, 6)
 #: NetworkX < 3.5: single_target_shortest_path_length returns an iterator of pairs.
 _NX35 = _nx_version() >= (3, 5)
+#: NetworkX < 3.7: Floyd-Warshall does not detect negative cycles, reads a missing
+#: weight as the float 1.0 and inserts dict keys in ``G.edges`` order.
+_NX37 = _nx_version() >= (3, 7)
 
 
 # ---------------------------------------------------------------------------
@@ -309,7 +321,8 @@ def should_run(name: str, args: tuple, kwargs: dict) -> Any:
     G = args[0] if args else kwargs.get("G")
     if isinstance(G, nx.Graph):
         small = (SMALL_CENTRALITY_GRAPH if name in CENTRALITY
-                 else SMALL_UNWEIGHTED_GRAPH if name in UNWEIGHTED else SMALL_GRAPH)
+                 else SMALL_UNWEIGHTED_GRAPH if name in UNWEIGHTED
+                 else SMALL_FLOYD_WARSHALL_GRAPH if name in FLOYD_WARSHALL else SMALL_GRAPH)
         if len(G) < small:
             return f"graph has fewer than {small} nodes: NetworkX is faster without conversion"
         if name in DEFERRED:
@@ -423,7 +436,7 @@ def _source_graph(G: Any) -> nx.Graph:
 
 
 def _networkx(name: str, G: Any, *args: Any, **kwargs: Any) -> Any:
-    if (name in DIJKSTRA or name in BELLMAN_FORD) and isinstance(G, Graph) and G.weight == _UNIT:
+    if name in DIJKSTRA + BELLMAN_FORD + FLOYD_WARSHALL and isinstance(G, Graph) and G.weight == _UNIT:
         kwargs["weight"] = None
     return getattr(nx, name)(_source_graph(G), *args, backend="networkx", **kwargs)
 
@@ -866,6 +879,35 @@ def johnson(G, weight="weight"):
     if status == "negative":  # a reweighted arc rounds below 0: NetworkX's Dijkstra decides
         return _networkx("johnson", G, weight=weight)
     return paths
+
+
+# ---------------------------------------------------------------------------
+# Floyd-Warshall (NetworkX: dense.py)
+# ---------------------------------------------------------------------------
+
+
+def _inf() -> float:
+    """Default of the rows of ``dist``, which NetworkX returns as defaultdicts."""
+    return float("inf")
+
+
+def _floyd_warshall(name, G, weight, want_pred):
+    if _inexact(G):
+        return _networkx(name, G, weight=weight)
+    status, dist, pred = G._core.floyd_warshall(_inf, want_pred, not _NX37)
+    if status == "cycle":
+        raise nx.NetworkXUnbounded(_UNBOUNDED)
+    if status == "networkx":
+        return _networkx(name, G, weight=weight)
+    return (pred, dist) if want_pred else dist
+
+
+def floyd_warshall_predecessor_and_distance(G, weight="weight"):
+    return _floyd_warshall("floyd_warshall_predecessor_and_distance", G, weight, True)
+
+
+def floyd_warshall(G, weight="weight"):
+    return _floyd_warshall("floyd_warshall", G, weight, False)
 
 
 # ---------------------------------------------------------------------------

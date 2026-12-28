@@ -8,6 +8,7 @@ import copy
 import gc
 import math
 import pickle
+import re
 import subprocess
 import sys
 from fractions import Fraction
@@ -42,7 +43,9 @@ def _both(name, *args, **kwargs):
         try:
             r = getattr(nx, name)(*args, backend=backend, **kwargs)
             # repr: same values AND same types (int vs float) as NetworkX
-            out.append(("ok", repr(list(r) if hasattr(r, "__next__") else r)))
+            # (default factories of defaultdicts print an address: removed)
+            out.append(("ok", re.sub(r"<function .*? at 0x[0-9A-Fa-f]+>", "<function>",
+                                     repr(list(r) if hasattr(r, "__next__") else r))))
         except Exception as e:  # compare type and message
             out.append(("err", type(e), str(e)))
     return out
@@ -801,6 +804,89 @@ def test_bellman_ford_errors_match_networkx():
             assert ref == got, (G, name, args)
 
 
+# -- Floyd-Warshall (NetworkX shortest_paths/dense.py) -----------------------
+
+FW = ["floyd_warshall", "floyd_warshall_predecessor_and_distance"]
+
+
+@pytest.mark.parametrize("seed", range(150))
+def test_floyd_warshall_random_graphs(seed):
+    G, _, _ = _negative_graph(seed)
+    if seed % 3 == 0:  # some weights missing
+        for i, (_, _, d) in enumerate(G.edges(data=True)):
+            if i % 4 == 0:
+                del d["weight"]
+    for name in FW:
+        for kwargs in ({}, {"weight": None}, {"weight": "no such attribute"}):
+            ref, got = _both(name, G, **kwargs)
+            assert ref == got, (name, kwargs)
+
+
+def _floyd_warshall_edge_cases():
+    inf = float("inf")
+    row_order = nx.Graph()
+    row_order.add_nodes_from([0, 1, 2, 3])
+    row_order.add_weighted_edges_from([(2, 1, 1), (2, 0, 1), (3, 2, 1), (0, 3, 5)])
+    one_way_weights = nx.DiGraph([(0, 1, {"weight": 1}), (1, 0, {"weight": 2}), (1, 2, {"weight": 4})])
+    parallel = nx.MultiDiGraph()
+    parallel.add_weighted_edges_from([(0, 1, 0.0), (0, 1, -0.0), (1, 2, 3.0), (1, 2, 2.0)])
+    return {
+        "empty": nx.DiGraph(),
+        "one node": nx.empty_graph(1),
+        "no edges": nx.empty_graph(4, create_using=nx.DiGraph),
+        "bool weights": nx.DiGraph([(0, 1, {"weight": True}), (1, 2, {"weight": False})]),
+        "negative zero": nx.DiGraph([(0, 1, {"weight": -0.0}), (1, 2, {"weight": 0.0})]),
+        "infinite weight": nx.DiGraph([(0, 1, {"weight": inf}), (1, 2, {"weight": 1.0}), (0, 3, {"weight": 1.0}),
+                                       (3, 1, {"weight": 1.0})]),
+        "minus infinity": nx.DiGraph([(0, 1, {"weight": -inf}), (1, 2, {"weight": 1.0})]),
+        "self-loops": nx.DiGraph([(0, 0, {"weight": 3.0}), (1, 1, {"weight": 0.0}), (0, 1, {"weight": 1.0})]),
+        "negative self-loop": nx.DiGraph([(0, 1, {"weight": 1}), (1, 1, {"weight": -1})]),
+        "undirected negative edge": nx.Graph([(0, 1, {"weight": -1})]),
+        "undirected row order": row_order,
+        "parallel edges": parallel,
+        # found by hakem-dogruluk 2026-12-28: NetworkX < 3.7 gives both directions one weight
+        "undirected view of unequal arcs": one_way_weights.to_undirected(as_view=True),
+        "mixed int and float": nx.DiGraph([(0, 1, {"weight": 1}), (1, 2, {"weight": 0.5})]),
+        "beyond 2**53": nx.DiGraph([(0, 1, {"weight": 2**53 + 1}), (1, 2, {"weight": 1})]),
+        "fractions": nx.DiGraph([(0, 1, {"weight": Fraction(1, 3)})]),
+        "not a number": nx.DiGraph([(0, 1, {"weight": "x"}), (1, 2, {"weight": 1})]),
+    }
+
+
+@pytest.mark.parametrize("name", FW)
+@pytest.mark.parametrize("case", list(_floyd_warshall_edge_cases()))
+def test_floyd_warshall_edge_cases(case, name):
+    ref, got = _both(name, _floyd_warshall_edge_cases()[case])
+    assert ref == got
+
+
+@pytest.mark.parametrize("case", ["ties", "negative arcs", "late negative cycle"])
+def test_floyd_warshall_parallel_kernel_matches_networkx(case):
+    # the core updates rows in parallel from 256 nodes on; the graphs above run on one thread
+    G = nx.gnm_random_graph(260, 1000, seed=3, directed=True)
+    for u, v, d in G.edges(data=True):
+        d["weight"] = (u * 7 + v) % 4 + 1  # many equal-length paths
+        if case == "negative arcs":
+            d["weight"] += v - u  # shifted by a node potential: no negative cycle
+    if case == "late negative cycle":
+        G.add_weighted_edges_from([(258, 259, 1), (259, 258, -2)])
+    ref, got = _both("floyd_warshall_predecessor_and_distance", G)
+    assert ref == got
+
+
+def test_floyd_warshall_small_graph_threshold():
+    n = nx_backend.SMALL_FLOYD_WARSHALL_GRAPH
+    for name in FW:
+        assert nx_backend.should_run(name, (nx.path_graph(n),), {}) is True
+        assert nx_backend.should_run(name, (nx.path_graph(n - 1),), {}) is not True
+
+
+def test_floyd_warshall_rows_default_to_infinity():
+    dist = nx.floyd_warshall(nx.path_graph(3), backend="logarithma")
+    assert type(dist) is dict and dist[0]["missing"] == float("inf")
+    assert pickle.loads(pickle.dumps(dist)) == dist
+
+
 # -- a cached weighted conversion must not answer a weight=None call ----------
 
 WEIGHT_ORDER_CALLS = [
@@ -814,6 +900,7 @@ WEIGHT_ORDER_CALLS = [
     ("single_source_bellman_ford_path", (0,)), ("single_source_bellman_ford_path_length", (0,)),
     ("all_pairs_bellman_ford_path_length", ()), ("all_pairs_bellman_ford_path", ()),
     ("negative_edge_cycle", ()), ("find_negative_cycle", (0,)), ("johnson", ()),
+    ("floyd_warshall", ()), ("floyd_warshall_predecessor_and_distance", ()),
     ("betweenness_centrality", ()), ("closeness_centrality", ()),
 ]
 

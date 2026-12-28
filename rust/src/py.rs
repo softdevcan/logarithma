@@ -6,7 +6,7 @@
 
 use std::sync::{Mutex, OnceLock};
 
-use pyo3::exceptions::PyOverflowError;
+use pyo3::exceptions::{PyMemoryError, PyOverflowError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use pyo3::{PyTraverseError, PyVisit};
@@ -14,6 +14,7 @@ use pyo3::{PyTraverseError, PyVisit};
 use crate::bf;
 use crate::bfs;
 use crate::centrality;
+use crate::fw::{self, Fw};
 use crate::graph::{CsrBuilder, CsrGraph};
 use crate::sssp::{self, Reached, Run, Scratch};
 
@@ -35,6 +36,13 @@ type BfResult<'py> = (
     Option<Bound<'py, PyAny>>,
     Option<Bound<'py, PyDict>>,
     Bound<'py, PyDict>,
+    Option<Bound<'py, PyDict>>,
+);
+
+/// `(status, dist, pred)` of Floyd-Warshall.
+type FwResult<'py> = (
+    &'static str,
+    Option<Bound<'py, PyDict>>,
     Option<Bound<'py, PyDict>>,
 );
 
@@ -66,6 +74,12 @@ fn items_into<'py>(obj: &Bound<'py, PyAny>, out: &mut Items<'py>) -> PyResult<()
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
     Int,
+    /// `True`/`False`: sums like an int, but NetworkX keeps the object where it
+    /// copies a weight without adding (Floyd-Warshall).
+    Bool,
+    /// No such attribute: NetworkX's default, the int 1 (Floyd-Warshall before
+    /// NetworkX 3.7: the float 1.0).
+    Missing,
     Float,
     Other,
 }
@@ -76,6 +90,9 @@ struct Stats {
     all_int: bool,
     all_float: bool,
     native: bool,
+    any_bool: bool,
+    any_missing: bool,
+    all_missing: bool,
     max_abs: f64,
 }
 
@@ -85,12 +102,18 @@ impl Stats {
             all_int: true,
             all_float: true,
             native: true,
+            any_bool: false,
+            any_missing: false,
+            all_missing: true,
             max_abs: 0.0,
         }
     }
 
     fn add(&mut self, w: f64, kind: Kind) {
-        self.all_int &= kind == Kind::Int;
+        self.all_int &= matches!(kind, Kind::Int | Kind::Bool | Kind::Missing);
+        self.any_bool |= kind == Kind::Bool;
+        self.any_missing |= kind == Kind::Missing;
+        self.all_missing &= kind == Kind::Missing;
         self.all_float &= kind == Kind::Float;
         self.native &= kind != Kind::Other;
         self.max_abs = self.max_abs.max(w.abs());
@@ -112,7 +135,7 @@ fn weight_value(raw: &Bound<'_, PyAny>) -> Result<(f64, Kind), &'static str> {
             } else {
                 0.0
             },
-            Kind::Int,
+            Kind::Bool,
         ));
     }
     if raw.is_exact_instance_of::<PyInt>() {
@@ -142,7 +165,7 @@ fn edge_weight<'py>(
     let raw = if data.is_exact_instance_of::<PyDict>() {
         match data.cast::<PyDict>()?.get_item(weight)? {
             Some(x) => x,
-            None => return Ok((1.0, Kind::Int)),
+            None => return Ok((1.0, Kind::Missing)),
         }
     } else {
         // any other mapping (UserDict, ...): exactly NetworkX's `data.get(weight, 1)`
@@ -211,7 +234,9 @@ fn adjacency_to_csr<'py>(
                 for (_, d) in &keyed {
                     let (w, kind) = edge_weight(py, d, &wkey, u, v)?;
                     stats.add(w, kind);
-                    best = best.min(w);
+                    if w < best {
+                        best = w; // the first of equal weights (0.0, -0.0), like min()
+                    }
                 }
                 best
             } else {
@@ -1025,6 +1050,106 @@ impl PyCsrGraph {
             py.check_signals()?; // Ctrl+C between chunks (the output is n^2)
         }
         Ok(("ok", Some(out)))
+    }
+
+    /// NetworkX `floyd_warshall_predecessor_and_distance`: `("ok", dist, pred)` (`pred`
+    /// None unless `want_pred`), `("cycle", None, None)` on a negative cycle, or
+    /// `("networkx", None, None)` when NetworkX's result has types or values the core does
+    /// not reproduce. Rows of `dist` are `defaultdict(default)`, as NetworkX returns them.
+    /// `legacy`: NetworkX < 3.7 (no negative-cycle check, a missing weight is the float
+    /// 1.0, keys in `G.edges` order).
+    fn floyd_warshall<'py>(
+        &self,
+        py: Python<'py>,
+        default: Bound<'py, PyAny>,
+        want_pred: bool,
+        legacy: bool,
+    ) -> PyResult<FwResult<'py>> {
+        let csr = &self.csr;
+        let n = csr.n();
+        let s = &self.stats;
+        // NetworkX < 3.7 keeps the last of equal zeros (0, 0.0, -0.0), on self-loops and
+        // among parallel edges
+        let float_zero = || {
+            !s.all_int
+                && (0..n).any(|u| {
+                    csr.neighbors(u)
+                        .any(|(v, w)| w == 0.0 && (v == u || self.multigraph))
+                })
+        };
+        if s.any_bool || (legacy && ((s.any_missing && !s.all_missing) || float_zero())) {
+            return Ok(("networkx", None, None));
+        }
+        let edge_order = legacy && !self.directed;
+        if edge_order && !py.detach(|| fw::symmetric(csr)) {
+            return Ok(("networkx", None, None)); // it reads one weight per edge
+        }
+        let mut fw = py
+            .detach(|| Fw::new(csr, want_pred, edge_order))
+            .ok_or_else(|| PyMemoryError::new_err(format!("{n} x {n} distance matrix")))?;
+        // Ctrl+C is checked between blocks of about 2**28 relaxations (at least one step)
+        let block = ((1usize << 28) / (n * n).max(1)).max(1);
+        for from in (0..n).step_by(block) {
+            if !py.detach(|| fw.run(from, from.saturating_add(block))) {
+                let status = if legacy { "networkx" } else { "cycle" };
+                return Ok((status, None, None));
+            }
+            py.check_signals()?;
+        }
+        let nodes: Vec<Bound<'py, PyAny>> = self.nodes.bind(py).iter().collect();
+        let as_int = self.int_dist && !(legacy && s.any_missing);
+        let zero = 0i64.into_pyobject(py)?.into_any();
+        let inf = PyFloat::new(py, f64::INFINITY).into_any();
+        let row_type = py.import("collections")?.getattr("defaultdict")?;
+        let dist = PyDict::new(py);
+        let mut written = vec![usize::MAX; n];
+        for u in 0..n {
+            let row_obj = row_type.call1((&default,))?;
+            let row = row_obj.cast::<PyDict>()?;
+            let values = fw.dist(u);
+            let mut put = |v: usize| -> PyResult<()> {
+                if written[v] == u {
+                    return Ok(());
+                }
+                written[v] = u;
+                let d = values[v];
+                if v == u {
+                    row.set_item(&nodes[v], &zero)
+                } else if d == f64::INFINITY {
+                    row.set_item(&nodes[v], &inf)
+                } else if as_int {
+                    row.set_item(&nodes[v], d as i64)
+                } else {
+                    row.set_item(&nodes[v], d)
+                }
+            };
+            if legacy {
+                put(u)?;
+            }
+            for &v in fw.arcs(u) {
+                put(v as usize)?;
+            }
+            put(u)?;
+            for v in 0..n {
+                put(v)?;
+            }
+            dist.set_item(&nodes[u], row)?;
+            py.check_signals()?;
+        }
+        if !want_pred {
+            return Ok(("ok", Some(dist), None));
+        }
+        let pred = PyDict::new(py);
+        for &u in fw.outer() {
+            let row = PyDict::new(py);
+            let values = fw.pred(u as usize);
+            for &v in fw.keys(u as usize) {
+                row.set_item(&nodes[v as usize], &nodes[values[v as usize] as usize])?;
+            }
+            pred.set_item(&nodes[u as usize], row)?;
+            py.check_signals()?;
+        }
+        Ok(("ok", Some(dist), Some(pred)))
     }
 
     /// Bidirectional BFS (NetworkX `bidirectional_shortest_path`): the path, or
