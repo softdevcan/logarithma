@@ -118,6 +118,58 @@ def make(n: int, degree: int, seed: int = 1) -> nx.DiGraph:
     return g
 
 
+def no_power_throttling() -> str:
+    """Opt this process out of Windows power throttling (EcoQoS).
+
+    Windows 11 throttles the processes of apps not in the foreground: forced on, it
+    made NetworkX 2.1x and a backend conversion 2.2x slower at 100k nodes
+    (tests/benchmarks/results/2026-12-11_throttling_effect.json,
+    scripts/dev/throttling_effect.py), and a slowdown that starts mid-run skews any
+    ratio against a fixed-seconds threshold.  Returns what the report records: "off",
+    "unsupported" (not Windows) or "failed"."""
+    if sys.platform != "win32":
+        return "unsupported"
+    import ctypes
+    from ctypes import wintypes as w
+
+    class State(ctypes.Structure):  # PROCESS_POWER_THROTTLING_STATE
+        _fields_ = [("Version", w.ULONG), ("ControlMask", w.ULONG), ("StateMask", w.ULONG)]
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.GetCurrentProcess.restype = w.HANDLE
+    k32.SetProcessInformation.argtypes = [w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.DWORD]
+    # ProcessPowerThrottling = 4; control EXECUTION_SPEED (0x1), state 0: never throttle
+    state = State(1, 0x1, 0x0)
+    ok = k32.SetProcessInformation(k32.GetCurrentProcess(), 4, ctypes.byref(state), ctypes.sizeof(state))
+    return "off" if ok else "failed"
+
+
+def speed_probe() -> float:
+    """Seconds of a fixed NetworkX workload (best of 3).  Taken at the start of a run
+    and after each size: a drift between them means the machine's speed changed
+    during the run, and the run's ratios across that drift are not comparable."""
+    key = "probe"
+    if key not in _CACHE:
+        _CACHE[key] = make(20000, 4, seed=7)
+    g = _CACHE[key]
+    nx.single_source_dijkstra_path_length(g, 0, backend="networkx")  # untimed: the first run is cold
+    times = []
+    for _ in range(3):
+        t = time.perf_counter()
+        nx.single_source_dijkstra_path_length(g, 0, backend="networkx")
+        times.append(time.perf_counter() - t)
+    return min(times)
+
+
+def probe_drift(probes: dict) -> float:
+    """Slowest / fastest speed probe of a run (1.0 = steady); prints a warning past 1.25."""
+    drift = max(probes.values()) / min(probes.values())
+    if drift > 1.25:
+        print(f"WARNING: machine speed drifted {drift:.2f}x during the run ({probes}); "
+              "keep the terminal in the foreground or the machine idle, and run again")
+    return drift
+
+
 def best_of(fn, g, repeat: int) -> float:
     fn(g, 0)  # warm-up (also builds any cached lg.Graph)
     times = []
@@ -153,13 +205,17 @@ def main() -> int:
         core = _core.__version__
     except ImportError:
         core = None
-    print(f"python {platform.python_version()}  rust_core={core}  degree={a.degree}  repeat={a.repeat}")
+    throttling = no_power_throttling()
+    print(f"python {platform.python_version()}  rust_core={core}  degree={a.degree}  repeat={a.repeat}  "
+          f"power_throttling={throttling}")
 
+    probes = {"start": speed_probe()}
     graphs = {n: make(n, a.degree) for n in a.sizes}
     base = {n: best_of(ALGOS["nx.dijkstra"], graphs[n], a.repeat) for n in a.sizes}
     report = {"date": dt.date.today().isoformat(), "python": platform.python_version(), "rust_core": core,
               "cpu_count": os.cpu_count(), "platform": platform.platform(),
               "rayon_threads": os.environ.get("RAYON_NUM_THREADS") or "all",
+              "power_throttling": throttling, "speed_probe_s": probes,
               "degree": a.degree, "sizes": a.sizes, "nx_dijkstra_s": base, "algos": {}}
     for name in a.algos:
         ts = [best_of(ALGOS[name], graphs[n], a.repeat) for n in a.sizes]
@@ -167,6 +223,8 @@ def main() -> int:
         cells = "  ".join(f"n={n}: {t:.4f}s ({t / base[n]:.1f}x nx)" for n, t in zip(a.sizes, ts))
         print(f"{name:24s} slope={'-' if b is None else f'{b:.2f}'}  {cells}")
         report["algos"][name] = {"seconds": ts, "ratio_vs_nx": [t / base[n] for n, t in zip(a.sizes, ts)], "slope": b}
+        probes[f"after {name}"] = speed_probe()
+    report["speed_drift"] = probe_drift(probes)
     for name, row in report["algos"].items():
         ref = "nx." + name.split(" backend")[0] if " backend" in name else None
         if ref in report["algos"]:

@@ -34,7 +34,7 @@ Quick Start:
     >>> result = lg.bidirectional_dijkstra(G, 'A', 'C')
 """
 
-__version__ = "0.9.0"
+__version__ = "0.9.1"
 __author__ = "Can AKYILDIRIM"
 
 from .algorithms import (

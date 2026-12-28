@@ -89,6 +89,7 @@ def bellman_ford(
                             path (for path reconstruction). Source has None.
 
     Raises:
+        UnsupportedInputError: If graph is not a NetworkX graph.
         EmptyGraphError:    If the graph has no nodes.
         NodeNotFoundError:  If source is not in the graph.
         NegativeCycleError: If a negative-weight cycle reachable from source is
@@ -181,6 +182,7 @@ def bellman_ford_path(
             'path':     List[node] — shortest path, or [] if unreachable.
 
     Raises:
+        UnsupportedInputError: If graph is not a NetworkX graph.
         EmptyGraphError:    If the graph has no nodes.
         NodeNotFoundError:  If source or target is not in the graph.
         NegativeCycleError: If a negative-weight cycle reachable from source

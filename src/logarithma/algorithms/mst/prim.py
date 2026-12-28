@@ -44,6 +44,7 @@ def prim_mst(
           'num_components' : int   — 1 for a spanning tree, >1 for a forest
 
     Raises:
+        UnsupportedInputError: If graph is not a NetworkX graph.
         EmptyGraphError:              Graph has no nodes.
         NodeNotFoundError:            start node not in graph.
         UndirectedGraphRequiredError: A DiGraph was supplied.

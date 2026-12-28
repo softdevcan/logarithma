@@ -37,6 +37,7 @@ def tarjan_scc(graph: Union[nx.DiGraph, nx.Graph]) -> List[List[Any]]:
         Single-node SCCs without self-loops are included.
 
     Raises:
+        UnsupportedInputError: If graph is not a NetworkX graph.
         EmptyGraphError: Graph has no nodes.
 
     Time Complexity: O(V + E)

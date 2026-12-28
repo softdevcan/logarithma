@@ -7,6 +7,65 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-28
+
+### Fixed
+- NetworkX backend, priority setting: `bidirectional_dijkstra` (which `nx.shortest_path(G, s, t,
+  weight=...)` calls) converted the whole graph for one query: on a fresh graph its first call
+  took 3.1×, 18× and 147× NetworkX's time at 1k, 10k and 100k nodes (median of 5 random pairs).
+  It now stays in NetworkX until the graph has a conversion that serves the call, or until about
+  one conversion's wall-clock time has passed since the first such call on
+  that graph, then converts; so do `single_target_shortest_path` (1.6×, 1.9×, 1.8×),
+  `single_source_shortest_path_length` and `single_target_shortest_path_length`, which until now
+  waited for another call to convert the graph, as `bidirectional_shortest_path` still does. For the four that walk
+  the graph backwards, a conversion without the reverse arcs (or for another weight) no longer
+  ends the deferral. First call now 0.87–1.20× NetworkX's time for these (median; except
+  `bidirectional_shortest_path`, 1.2–1.8× of 6–317 µs); in one run, loops of 2 to 1,000 queries
+  (at 100k nodes up to 100 for the two `_length` functions, 20 for `single_target_shortest_path`)
+  took at most 2.7× the better of "always NetworkX" and "convert first"
+  (`tests/benchmarks/results/2026-12-12_v0.9.1_first_call_final.json`,
+  `2026-12-28_v0.9.1_query_loop_final.json`). An explicit `backend="logarithma"` still converts; with
+  `nx.config.cache_converted_graphs = False` these functions always run in NetworkX.
+- NetworkX backend: a graph view (`G.subgraph(...)`, `nx.reverse_view(G)`,
+  `G.to_undirected(as_view=True)`, ...) answered from a stale conversion after the underlying
+  graph changed: NetworkX caches the conversion in the view's own cache, which a change to the
+  graph does not clear. The backend now converts a view on every call, and the deferred
+  functions stay in NetworkX on a view (`test_view_follows_its_graph`). Present since v0.8.0.
+- NetworkX backend: a copy of a graph made with `copy.deepcopy` or `pickle` carried the
+  deferral clock of the original and converted on its first deferred call; it now starts its
+  own (`test_copied_graph_starts_its_own_clock`).
+- NetworkX backend: on a graph with a weight the core cannot use (a non-numeric weight, for
+  example) after a weighted backend call, every unweighted call (`single_source_shortest_path`,
+  `bidirectional_shortest_path`, unweighted centrality, ...) compiled the graph's structure again;
+  it is now compiled once per graph version and reused, and the deferred functions count it as a
+  conversion that serves them (`test_delegate_structure_is_compiled_once`). Present since v0.9.0.
+- README: "above these sizes the first call measured faster than NetworkX" was not true of
+  every function; replaced by per-family measurements on 1k–100k-node graphs, with the
+  few-nodes-reached exception stated.
+- `dfs`, `dfs_path` and `detect_cycle` no longer recurse: on a path longer than ~1000 nodes they
+  raised `RecursionError`. The visit order is unchanged (`nx.dfs_preorder_nodes`'s), and both
+  `dfs` modes return it. Swept against NetworkX on two new oracle families of 1500-3000-node
+  graphs (`deep`, `deepundirected`; `tests/oracle.py`).
+- `detect_cycle` finds the cycle two parallel edges form in an undirected `MultiGraph`
+  (found by the new oracle check).
+- Every `lg.*` algorithm raises `UnsupportedInputError` for a graph that is not a NetworkX
+  graph, instead of an `AttributeError` or `TypeError` from inside. A compiled `lg.Graph` is
+  still read by `dijkstra`, `dijkstra_with_path`, `dijkstra_batch` and `bidirectional_dijkstra`;
+  the others now say so (`tests/unit/test_input_contract.py`). `UnsupportedInputError` is a
+  `TypeError` subclass: code that caught the old `AttributeError` must catch it instead.
+- `detect_cycle` no longer reports a cycle through a NaN node (a node unequal to itself).
+
+### Added
+- `scripts/dev/first_call.py`: first-call, policy and cached cost of every backend function
+  against NetworkX on random sources and pairs, and (`--loop`) the cost of N queries in a row.
+- `scripts/dev/bench.py` and `first_call.py` opt their process out of Windows power throttling,
+  which, forced on, made NetworkX 2.1× and a first call (conversion included) 2.2× slower in one
+  run (`2026-12-11_throttling_effect.json`, `scripts/dev/throttling_effect.py`), and record a
+  speed probe at the start and after each algorithm (`bench.py`) or size (`first_call.py`)
+  (`speed_probe_s`, `speed_drift`) so a run whose machine slowed down shows it.
+- Oracle family `selfloopundirected`; `dfs_path` is now checked against the path in NetworkX's
+  DFS tree.
+
 ## [0.9.0] - 2026-12-09
 
 ### Added

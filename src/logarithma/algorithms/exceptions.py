@@ -185,7 +185,6 @@ class DirectedGraphRequiredError(GraphError, TypeError):
         )
 
 
-
 class UnsupportedInputError(GraphError, TypeError):
     """Raised when an input is not of a supported kind (e.g. not a NetworkX
     graph, or a ``weight`` that is not an edge-attribute name).
@@ -201,16 +200,38 @@ class UnsupportedInputError(GraphError, TypeError):
         self.detail = detail
         super().__init__(f"Unsupported {parameter}: {detail}")
 
+
 # ---------------------------------------------------------------------------
 # Validation helpers
 # ---------------------------------------------------------------------------
 
-def validate_graph(graph: Union[nx.Graph, nx.DiGraph], algorithm: str) -> None:
-    """Validate that the graph is non-empty.
+
+def validate_networkx(graph: Any, algorithm: str) -> None:
+    """Validate that ``graph`` is a NetworkX graph (empty allowed).
 
     Raises:
+        UnsupportedInputError: If ``graph`` is not a NetworkX graph, a compiled
+            ``lg.Graph`` included (only the Dijkstra family reads one).
+    """
+    if isinstance(graph, nx.Graph):
+        return
+    if type(graph).__module__ == "logarithma.graph":
+        detail = (f"{algorithm} expects a NetworkX graph, got logarithma.Graph; pass the "
+                  "NetworkX graph it was built from (lg.Graph is read by dijkstra, "
+                  "dijkstra_with_path, dijkstra_batch and bidirectional_dijkstra)")
+    else:
+        detail = f"{algorithm} expects a NetworkX graph, got {type(graph).__name__}"
+    raise UnsupportedInputError("graph", detail)
+
+
+def validate_graph(graph: Union[nx.Graph, nx.DiGraph], algorithm: str) -> None:
+    """Validate that the graph is a non-empty NetworkX graph.
+
+    Raises:
+        UnsupportedInputError: If ``graph`` is not a NetworkX graph.
         EmptyGraphError: If the graph has no nodes.
     """
+    validate_networkx(graph, algorithm)
     if len(graph) == 0:
         raise EmptyGraphError(algorithm)
 
@@ -272,8 +293,6 @@ def validate_directed(
         UnsupportedInputError:      If ``graph`` is not a NetworkX graph.
         DirectedGraphRequiredError: If an undirected graph is given.
     """
-    if not isinstance(graph, nx.Graph):
-        raise UnsupportedInputError(
-            "graph", f"{algorithm} expects a NetworkX graph, got {type(graph).__name__}")
+    validate_networkx(graph, algorithm)
     if not isinstance(graph, nx.DiGraph):
         raise DirectedGraphRequiredError(algorithm)

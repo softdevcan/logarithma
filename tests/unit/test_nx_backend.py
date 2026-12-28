@@ -313,14 +313,277 @@ def test_unweighted_reuses_a_weighted_conversion():
         nx.config.backend_priority.algos = old
 
 
-def test_cheap_functions_wait_for_a_converted_graph():
+class _Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    c = _Clock()
+    monkeypatch.setattr(nx_backend, "_clock", c)
+    return c
+
+
+def test_deferred_set():
+    assert nx_backend.CHEAP <= nx_backend.DEFERRED
+    assert {"bidirectional_dijkstra", "single_target_shortest_path"} <= nx_backend.DEFERRED
+    # not deferred: their first call, conversion included, measured at most 1.12x
+    # NetworkX's (median) and 0.1-1.0x at 100k nodes (2026-12-12_v0.9.1_first_call_final.json)
+    for name in ("dijkstra_path", "dijkstra_path_length", "bellman_ford_path", "predecessor",
+                 "single_source_shortest_path", "single_source_dijkstra"):
+        assert name not in nx_backend.DEFERRED, name
+
+
+_DEFERRED_ARGS = {
+    "bidirectional_dijkstra": (0, 5),
+    "bidirectional_shortest_path": (0, 5),
+    "single_source_shortest_path_length": (0,),
+    "single_target_shortest_path": (5,),
+    "single_target_shortest_path_length": (5,),
+}
+
+
+def test_deferred_args_cover_the_set():
+    assert set(_DEFERRED_ARGS) == nx_backend.DEFERRED
+
+
+@pytest.mark.parametrize("name", sorted(set(_DEFERRED_ARGS) - nx_backend.WAITS_FOR_CONVERSION))
+def test_deferred_functions_convert_after_about_one_conversion(clock, name):
     G = nx.path_graph(nx_backend.SMALL_UNWEIGHTED_GRAPH, create_using=nx.DiGraph)
-    assert nx_backend.should_run("bidirectional_shortest_path", (G, 0, 5), {}) is not True
-    assert nx_backend.should_run("single_source_shortest_path", (G, 0), {}) is True
-    assert nx_backend.should_run("predecessor", (G, 0), {}) is True  # measured faster even with conversion
-    nx.single_source_shortest_path(G, 0, backend="logarithma")  # fills the cache
+    args = (G, *_DEFERRED_ARGS[name])
+    budget = nx_backend._conversion_estimate(G)
+    assert budget > 0
+    assert nx_backend.should_run(name, args, {}) is not True  # starts the clock
+    clock.now += budget / 2
+    assert nx_backend.should_run(name, args, {}) is not True
+    clock.now += budget
+    assert nx_backend.should_run(name, args, {}) is True
+
+
+def test_one_clock_per_graph(clock):
+    G = nx.path_graph(nx_backend.SMALL_UNWEIGHTED_GRAPH, create_using=nx.DiGraph)
+    nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {})
+    clock.now += 2 * nx_backend._conversion_estimate(G)
+    assert nx_backend.should_run("single_target_shortest_path", (G, 5), {}) is True
+
+
+def test_clock_from_another_process_restarts(clock):
+    G = nx.path_graph(nx_backend.SMALL_UNWEIGHTED_GRAPH, create_using=nx.DiGraph)
+    nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {})
+    clock.now -= 500.0  # e.g. a pickled graph: perf_counter has another origin
+    assert nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {}) is not True
+    clock.now += 2 * nx_backend._conversion_estimate(G)
+    assert nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {}) is True
+
+
+def test_conversion_estimate_counts_parallel_edges():
+    c = nx_backend.CONVERT_SECONDS_PER_ITEM
+    simple = nx.DiGraph([(0, 1), (0, 2)])  # 3 nodes, 2 arcs: mean out-degree 2/3
+    multi = nx.MultiDiGraph([(0, 1)] * 5 + [(0, 2)] * 5)  # 3 nodes, 10 arcs
+    assert nx_backend._conversion_estimate(simple) == pytest.approx(c * 3 * (1 + 2 / 3))
+    assert nx_backend._conversion_estimate(multi) == pytest.approx(c * 3 * (1 + 10 / 3))
+
+
+def test_changing_the_graph_restarts_the_clock(clock):
+    G = nx.path_graph(nx_backend.SMALL_UNWEIGHTED_GRAPH, create_using=nx.DiGraph)
+    nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {})
+    clock.now += 10 * nx_backend._conversion_estimate(G)
+    G.add_edge(0, 7)  # NetworkX clears G.__networkx_cache__
+    assert nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {}) is not True
+
+
+def test_deferral_without_a_cache_stays_in_networkx(clock, monkeypatch):
+    G = nx.path_graph(nx_backend.SMALL_UNWEIGHTED_GRAPH, create_using=nx.DiGraph)
+    monkeypatch.setattr(nx.config, "cache_converted_graphs", False)
+    nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {})
+    clock.now += 10 * nx_backend._conversion_estimate(G)
+    assert nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {}) is not True
+
+
+def test_deferral_with_cache_none_stays_in_networkx(clock):
+    G = nx.path_graph(nx_backend.SMALL_UNWEIGHTED_GRAPH, create_using=nx.DiGraph)
+    G.__networkx_cache__ = None
+    nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {})
+    clock.now += 10 * nx_backend._conversion_estimate(G)
+    assert nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {}) is not True
+
+
+def test_conversion_by_another_call_must_fit_the_deferred_one(clock):
+    """A cached conversion serves a deferred call only if nothing more must be built:
+    the reverse arcs (directed backward walks) and the call's weight."""
+    G = nx.gnm_random_graph(nx_backend.SMALL_UNWEIGHTED_GRAPH * 2, 600, seed=1, directed=True)
+    nx.single_source_dijkstra_path_length(G, 0, backend="logarithma")  # converts, no reverse arcs
+    assert nx_backend._converted(G)
+    assert nx_backend.should_run("single_source_shortest_path_length", (G, 0), {}) is True
+    for name in ("bidirectional_dijkstra", "bidirectional_shortest_path"):
+        assert nx_backend.should_run(name, (G, 0, 5), {}) is not True, name
+    assert nx_backend.should_run("single_target_shortest_path", (G, 5), {}) is not True
+    nx.single_target_shortest_path_length(G, 5, backend="logarithma")  # builds the reverse arcs
     assert nx_backend.should_run("bidirectional_shortest_path", (G, 0, 5), {}) is True
+    assert nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {}) is True
+    # another weight needs another conversion
+    assert nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {"weight": "cost"}) is not True
+    assert nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {"weight": None}) is not True
+
+
+@pytest.mark.parametrize("name, args", [
+    ("single_target_shortest_path", (5,)),         # deferred, walks backwards
+    ("single_target_shortest_path_length", (5,)),  # deferred, walks backwards
+    ("single_source_shortest_path_length", (0,)),  # deferred
+    ("single_source_shortest_path", (0,)),         # not deferred
+])
+def test_delegate_structure_is_compiled_once(clock, monkeypatch, name, args):
+    """A weight the core cannot use caches a _Delegate; unweighted calls on it compile
+    the structure once and reuse it (they compiled it again on every call, v0.9.0)."""
+    G = nx.gnm_random_graph(nx_backend.SMALL_UNWEIGHTED_GRAPH * 2, 600, seed=1, directed=True)
+    for u, v in G.edges():
+        G[u][v]["weight"] = 1.0
+    u0, v0 = next(iter(G.edges()))
+    G[u0][v0]["weight"] = "heavy"  # unusable: the weighted call below runs NetworkX's code
+    with pytest.raises(TypeError):
+        nx.single_source_dijkstra_path_length(G, 0, backend="logarithma")
+    assert any(isinstance(g, nx_backend._Delegate)
+               for g in G.__networkx_cache__["backends"]["logarithma"].values())
+    compiles = []
+    compile_ = nx_backend.Graph._compile
+    monkeypatch.setattr(nx_backend.Graph, "_compile",
+                        classmethod(lambda cls, *a, **k: compiles.append(a) or compile_(*a, **k)))
+    def plain(r):  # NetworkX 3.4's single_target_shortest_path_length yields pairs
+        return repr(list(r) if hasattr(r, "__next__") else r)
+
+    ref = plain(getattr(nx, name)(G, *args, backend="networkx"))
+    old = list(nx.config.backend_priority.algos)
+    try:
+        nx.config.backend_priority.algos = ["logarithma"]
+        for _ in range(4):
+            clock.now += 10 * nx_backend._conversion_estimate(G)
+            assert plain(getattr(nx, name)(G, *args)) == ref
+    finally:
+        nx.config.backend_priority.algos = old
+    assert len(compiles) == 1
+    assert nx_backend._ready(G, name, None)
+    cached = list(G.__networkx_cache__["backends"]["logarithma"].values())
+    assert all(isinstance(g, nx_backend._Delegate) for g in cached)  # NetworkX did not convert again
+    assert any(isinstance(g.structure, nx_backend.Graph) for g in cached)
+
+
+def test_delegate_that_cannot_compile_tries_once(monkeypatch):
+    M = nx.MultiGraph()
+    M.add_edge(0, 1)
+    M.add_edge(1, 2)
+    M._adj[0][1].clear()  # the core cannot represent this: NetworkX answers
+    d = nx_backend._Delegate(M)
+    attempts = []
+    compile_ = nx_backend.Graph._compile
+    monkeypatch.setattr(nx_backend.Graph, "_compile",
+                        classmethod(lambda cls, *a, **k: attempts.append(a) or compile_(*a, **k)))
+    for _ in range(3):
+        assert nx_backend._unweighted(d) is d
+    assert d.structure is False and len(attempts) == 1
+
+
+VIEWS = {
+    "reverse_view": nx.reverse_view,
+    "subgraph_view": lambda G: nx.subgraph_view(G),
+    "subgraph": lambda G: G.subgraph(list(G)[:-1]),
+    "edge_subgraph": lambda G: G.edge_subgraph(list(G.edges)[:-1]),
+    "to_undirected": lambda G: G.to_undirected(as_view=True),
+    "view of a view": lambda G: nx.reverse_view(nx.subgraph_view(G)),
+}
+
+
+@pytest.mark.parametrize("make_view", VIEWS.values(), ids=VIEWS.keys())
+@pytest.mark.parametrize("poisoned", [False, True])
+def test_view_follows_its_graph(make_view, poisoned):
+    """NetworkX caches a conversion in a view's own cache, which a change to the
+    underlying graph does not clear: the backend must not answer from it."""
+    G = nx.gnm_random_graph(120, 500, seed=1, directed=True)
+    for u, v in G.edges():
+        G[u][v]["weight"] = (u + v) % 5 + 1
+    if poisoned:  # a weight the core cannot use: the conversion is a _Delegate
+        u0, v0 = next(iter(G.edges()))
+        G[u0][v0]["weight"] = "heavy"
+    V = make_view(G)
+    calls = [("single_source_shortest_path_length", (0,), {}), ("single_source_shortest_path", (0,), {})]
+    if not poisoned:
+        calls.append(("single_source_dijkstra_path_length", (0,), {}))
+    for name, args, kw in calls:
+        getattr(nx, name)(V, *args, backend="logarithma", **kw)  # converts the view
+    G.remove_edges_from(list(G.edges(0)) + list(G.in_edges(0))[:3])
+    G.add_edge(0, 7, weight=1)
+    for name, args, kw in calls:
+        ref = getattr(nx, name)(V, *args, backend="networkx", **kw)
+        assert getattr(nx, name)(V, *args, backend="logarithma", **kw) == ref, name
+
+
+def test_deferred_function_on_a_view_stays_in_networkx(clock):
+    G = nx.path_graph(nx_backend.SMALL_UNWEIGHTED_GRAPH, create_using=nx.DiGraph)
+    V = nx.reverse_view(G)
+    nx_backend.should_run("bidirectional_dijkstra", (V, 5, 0), {})
+    clock.now += 10 * nx_backend._conversion_estimate(V)
+    assert nx_backend.should_run("bidirectional_dijkstra", (V, 5, 0), {}) is not True
+
+
+def test_bidirectional_shortest_path_does_not_convert_by_itself(clock):
+    """Converted, the backend answers it only 0.7-3.1x faster than NetworkX (slower at
+    1k nodes) while a conversion costs 37-1877 of its queries: it waits for a conversion
+    another call made, as in v0.9.0 (2026-12-12_v0.9.1_first_call_final.json)."""
+    G = nx.gnm_random_graph(nx_backend.SMALL_UNWEIGHTED_GRAPH * 2, 600, seed=1, directed=True)
+    nx_backend.should_run("bidirectional_shortest_path", (G, 0, 5), {})
+    clock.now += 100 * nx_backend._conversion_estimate(G)
+    assert nx_backend.should_run("bidirectional_shortest_path", (G, 0, 5), {}) is not True
+    nx.single_target_shortest_path_length(G, 5, backend="logarithma")  # converts, reverse arcs too
+    assert nx_backend.should_run("bidirectional_shortest_path", (G, 0, 5), {}) is True
+
+
+@pytest.mark.parametrize("copy_graph", [copy.deepcopy, lambda G: pickle.loads(pickle.dumps(G))],
+                         ids=["deepcopy", "pickle"])
+def test_copied_graph_starts_its_own_clock(clock, copy_graph):
+    """deepcopy and pickle copy G.__networkx_cache__, the deferral clock included."""
+    G = nx.path_graph(nx_backend.SMALL_UNWEIGHTED_GRAPH, create_using=nx.DiGraph)
+    nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {})
+    clock.now += 2 * nx_backend._conversion_estimate(G)
+    H = copy_graph(G)
+    assert nx_backend.should_run("bidirectional_dijkstra", (H, 0, 5), {}) is not True  # first call on H
+    assert nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {}) is True
+
+
+def test_undirected_conversion_needs_no_reverse_arcs():
+    G = nx.gnm_random_graph(nx_backend.SMALL_UNWEIGHTED_GRAPH * 2, 600, seed=1)
+    nx.single_source_dijkstra_path_length(G, 0, backend="logarithma")
+    assert nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {}) is True
+    assert nx_backend.should_run("single_target_shortest_path", (G, 5), {}) is True
+
+
+def test_converted_or_compiled_graphs_are_not_deferred():
+    G = nx.path_graph(nx_backend.SMALL_UNWEIGHTED_GRAPH, create_using=nx.DiGraph)
     assert nx_backend.should_run("bidirectional_shortest_path", (lg.Graph(G), 0, 5), {}) is True
+    nx.single_source_shortest_path(G, 0, backend="logarithma")  # converts
+    assert nx_backend.should_run("single_source_shortest_path_length", (G, 0), {}) is True
+    nx.single_target_shortest_path(G, 5, backend="logarithma")  # and builds the reverse arcs
+    assert nx_backend.should_run("bidirectional_shortest_path", (G, 0, 5), {}) is True
+    assert nx_backend.should_run("single_target_shortest_path_length", (G, 5), {}) is True
+
+
+def test_deferred_call_matches_networkx_in_both_phases(clock):
+    G = nx.gnm_random_graph(200, 800, seed=5, directed=True)
+    for u, v in G.edges():
+        G[u][v]["weight"] = (u * 7 + v) % 5 + 1
+    old = list(nx.config.backend_priority.algos)
+    try:
+        nx.config.backend_priority.algos = ["logarithma"]
+        ref = repr(nx.bidirectional_dijkstra(G, 0, 9, backend="networkx"))
+        assert repr(nx.bidirectional_dijkstra(G, 0, 9)) == ref  # in NetworkX
+        assert not nx_backend._converted(G)
+        clock.now += 10 * nx_backend._conversion_estimate(G)
+        assert repr(nx.bidirectional_dijkstra(G, 0, 9)) == ref  # converted
+        assert nx_backend._converted(G)
+    finally:
+        nx.config.backend_priority.algos = old
 
 
 def test_unweighted_on_lg_graph_ignores_its_weight():

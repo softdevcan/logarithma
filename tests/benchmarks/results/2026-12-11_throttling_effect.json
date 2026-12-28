@@ -1,0 +1,30 @@
+{
+  "date": "2026-12-11",
+  "python": "3.12.7",
+  "networkx": "3.7",
+  "platform": "Windows-11-10.0.26200-SP0",
+  "n": 100000,
+  "degree": 4,
+  "repeat": 3,
+  "rows": [
+    {
+      "throttled": false,
+      "networkx_20_pairs_s": 0.07128979999833973,
+      "backend_first_call_s": 0.23443140000017593
+    },
+    {
+      "throttled": true,
+      "networkx_20_pairs_s": 0.14881610000156797,
+      "backend_first_call_s": 0.452773500001058
+    },
+    {
+      "throttled": false,
+      "networkx_20_pairs_s": 0.07338980000349693,
+      "backend_first_call_s": 0.20849960000487044
+    }
+  ],
+  "slowdown": {
+    "networkx_20_pairs_s": 2.0874809580758225,
+    "backend_first_call_s": 2.171579705622847
+  }
+}

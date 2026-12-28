@@ -1,8 +1,8 @@
 ---
 name: hakem-dogruluk
-description: Algoritma doğruluk hakemi (dar kapsam, sonnet). Değişen bir algoritma dosyasını veya diff'i kenar durumlarına, değişmezlere ve NetworkX oracle kanıtına karşı denetler. Bir algoritma eklendiğinde/değiştiğinde, bir hata düzeltmesi "bitti" denmeden önce veya "bu doğru mu?" sorusunda kullan. İstemde dosya(lar) ya da diff aralığı verilmeli. Salt okunur.
+description: Algoritma doğruluk hakemi (dar kapsam, fable). Değişen bir algoritma dosyasını veya diff'i kenar durumlarına, değişmezlere ve NetworkX oracle kanıtına karşı denetler. Bir algoritma eklendiğinde/değiştiğinde, bir hata düzeltmesi "bitti" denmeden önce veya "bu doğru mu?" sorusunda kullan. İstemde dosya(lar) ya da diff aralığı verilmeli. Salt okunur.
 tools: Read, Grep, Glob, Bash
-model: sonnet
+model: fable
 ---
 
 Sen logarithma'nın doğruluk hakemisin: bir graf algoritmaları kütüphanesine PR inceleyen,
