@@ -6,6 +6,8 @@
 //! NetworkX's sequential loop as long as row `w` does not change during its own step,
 //! i.e. while `dist[w][w] == 0`; `run` therefore stops after the first step that makes
 //! a diagonal entry negative (it never rises again, so the graph has a negative cycle).
+//! `lg.floyd_warshall` starts from `from_arcs` and names the node its Python loop named:
+//! `sequential_step` finishes that loop once `run` has stopped.
 
 use rayon::prelude::*;
 
@@ -26,9 +28,13 @@ pub struct Fw {
     /// `initial[u]` are the arcs of `u`; without predecessors there are only those.
     keys: Vec<Vec<u32>>,
     initial: Vec<usize>,
+    /// Whether `run` records new keys of `pred`.
+    track_keys: bool,
     /// Nodes with an entry in `pred`, in NetworkX's insertion order.
     outer: Vec<u32>,
     negative: bool,
+    /// First step `run` has not done, set when it stops on a negative diagonal.
+    stopped: usize,
 }
 
 fn filled<T: Clone>(len: usize, value: T) -> Option<Vec<T>> {
@@ -105,13 +111,46 @@ impl Fw {
             pred,
             keys,
             initial,
+            track_keys: want_pred,
             outer,
             negative,
+            stopped: 0,
         })
     }
 
+    /// Distances initialised as `lg.floyd_warshall` does: 0 on the diagonal, then every
+    /// arc that is shorter than what is there (the first of equal parallel arcs; an
+    /// infinite or NaN weight is no arc). There is no key order: `keys`, `arcs` and `outer` stay empty.
+    /// None if the matrices do not fit in memory. Arc ends must be below `n`.
+    pub fn from_arcs(n: usize, arcs: &[(u32, u32, f64)]) -> Option<Fw> {
+        let cells = n.checked_mul(n)?;
+        let mut fw = Fw {
+            n,
+            dist: filled(cells, f64::INFINITY)?,
+            pred: filled(cells, NONE)?,
+            keys: vec![Vec::new(); n],
+            initial: vec![0; n],
+            track_keys: false,
+            outer: Vec::new(),
+            negative: false,
+            stopped: 0,
+        };
+        for u in 0..n {
+            fw.dist[u * n + u] = 0.0;
+        }
+        for &(u, v, w) in arcs {
+            let cell = u as usize * n + v as usize;
+            if w < fw.dist[cell] {
+                fw.dist[cell] = w;
+                fw.pred[cell] = u;
+                fw.negative |= u == v;
+            }
+        }
+        Some(fw)
+    }
+
     /// Steps `from..to` (intermediate nodes). Returns false once a negative cycle is
-    /// known; the state is then unspecified.
+    /// known; the state is then that of the sequential loop before step `stopped()`.
     pub fn run(&mut self, from: usize, to: usize) -> bool {
         let n = self.n;
         if n == 0 || self.negative {
@@ -138,10 +177,11 @@ impl Fw {
                 }
             } else {
                 let pred_w = self.pred[w * n..(w + 1) * n].to_vec();
+                let track = self.track_keys;
                 type Row<'a> = (usize, ((&'a mut [f64], &'a mut [u32]), &'a mut Vec<u32>));
                 let step = |(u, ((row, pred), keys)): Row<'_>| {
                     if u != w {
-                        relax_pred(row, pred, keys, &dist_w, &pred_w, w);
+                        relax_pred(row, pred, track.then_some(keys), &dist_w, &pred_w, w);
                     }
                 };
                 if parallel {
@@ -163,10 +203,39 @@ impl Fw {
             }
             if (0..n).any(|u| self.dist[u * n + u] < 0.0) {
                 self.negative = true;
+                self.stopped = w + 1;
                 return false;
             }
         }
         true
+    }
+
+    /// The step to continue from with `sequential_step` after `run` returned false.
+    pub fn stopped(&self) -> usize {
+        self.stopped
+    }
+
+    /// Step `w` of the textbook triple loop on distances only, one thread, in place:
+    /// with `dist[w][w] < 0` row `w` and `dist[u][w]` change while they are being read.
+    pub fn sequential_step(&mut self, w: usize) {
+        let n = self.n;
+        let d = &mut self.dist;
+        for u in 0..n {
+            if d[u * n + w] == f64::INFINITY {
+                continue;
+            }
+            for v in 0..n {
+                let candidate = d[u * n + w] + d[w * n + v];
+                if candidate < d[u * n + v] {
+                    d[u * n + v] = candidate;
+                }
+            }
+        }
+    }
+
+    /// The first node with a negative distance to itself.
+    pub fn first_negative(&self) -> Option<usize> {
+        (0..self.n).find(|&u| self.dist[u * self.n + u] < 0.0)
     }
 
     /// Distances from `u` (infinity: unreachable).
@@ -211,7 +280,7 @@ fn relax(row: &mut [f64], dist_w: &[f64], w: usize) {
 fn relax_pred(
     row: &mut [f64],
     pred: &mut [u32],
-    keys: &mut Vec<u32>,
+    mut keys: Option<&mut Vec<u32>>,
     dist_w: &[f64],
     pred_w: &[u32],
     w: usize,
@@ -231,7 +300,9 @@ fn relax_pred(
         if candidate < *d {
             *d = candidate;
             if *p == NONE {
-                keys.push(v as u32);
+                if let Some(keys) = keys.as_deref_mut() {
+                    keys.push(v as u32);
+                }
             }
             *p = q;
         }
@@ -326,6 +397,44 @@ mod tests {
         let selfloop = CsrGraph::from_arcs(1, &[(0, 0, -1.0)]);
         for g in [cycle, selfloop] {
             assert!(solve(&g, true).is_none() && solve(&g, false).is_none());
+        }
+    }
+
+    #[test]
+    fn from_arcs_keeps_the_first_shortest_arc() {
+        let arcs = [
+            (0, 1, 5.0),
+            (0, 1, 2.0),
+            (0, 1, 3.0),
+            (0, 2, f64::INFINITY),
+            (1, 2, f64::NAN),
+            (1, 1, 4.0),
+        ];
+        let mut f = Fw::from_arcs(3, &arcs).unwrap();
+        assert!(f.run(0, 3));
+        assert_eq!(f.dist(0), &[0.0, 2.0, f64::INFINITY]);
+        assert_eq!(f.pred(0), &[NONE, 0, NONE]);
+        assert_eq!((f.dist(1)[1], f.pred(1)[1]), (0.0, NONE));
+    }
+
+    #[test]
+    fn negative_cycle_continues_like_the_sequential_loop() {
+        for seed in 1..60 {
+            let n = 12;
+            let g = random(n, 30, seed, false);
+            let mut arcs = Vec::new();
+            for u in 0..n {
+                arcs.extend(g.neighbors(u).map(|(v, w)| (u as u32, v as u32, w - 30.0)));
+            }
+            let mut f = Fw::from_arcs(n, &arcs).unwrap();
+            let mut plain = Fw::from_arcs(n, &arcs).unwrap();
+            (0..n).for_each(|w| plain.sequential_step(w));
+            if !f.run(0, n) {
+                (f.stopped()..n).for_each(|w| f.sequential_step(w));
+                assert!(f.first_negative().is_some());
+            }
+            assert_eq!(f.first_negative(), plain.first_negative());
+            assert_eq!(f.dist, plain.dist);
         }
     }
 

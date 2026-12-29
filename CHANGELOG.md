@@ -21,6 +21,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   graphs where only some edges have the weight, and a few rare cases (float weights of zero on
   self-loops or in multigraphs, undirected views whose two directions differ).
 
+### Changed
+- `lg.floyd_warshall` and `lg.floyd_warshall_path` run on the Rust kernel. Results and errors are
+  those of the Python loop they replace: distances (floats), predecessors among equal-length
+  paths, dict order, the node a `NegativeCycleError` names, and the weights accepted (whatever
+  `float()` takes; NaN edges are ignored). `lg.floyd_warshall` was 35×, 61×, 93× and 115× faster than
+  `nx.floyd_warshall_predecessor_and_distance` in NetworkX's own Python at 50, 100, 200 and 400 nodes
+  (random directed graph, 4 edges per node; `tests/benchmarks/results/2026-12-29_v0.10_lg_floyd_warshall.json`).
+  `lg.johnson`, still pure Python, is now the slower of the two on such sparse graphs too:
+  18× at 1,000 and 15× at 2,000 nodes (`2026-12-29_v0.10_lg_fw_vs_johnson.json`).
+
 ## [0.9.1] - 2026-12-28
 
 ### Fixed

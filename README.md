@@ -254,7 +254,7 @@ print(result['distance'])
 print(result['path'])
 ```
 
-**Floyd-Warshall** — `O(V³)`, all-pairs shortest paths, negative weights
+**Floyd-Warshall** — `O(V³)`, all-pairs shortest paths, negative weights; runs on the Rust core
 
 ```python
 result = lg.floyd_warshall(G)
@@ -276,7 +276,7 @@ path = lg.johnson_path(G, 'A', 'D')
 print(path)   # ['A', 'C', 'D']
 ```
 
-> **When to use:** All-pairs distances on sparse graphs (E ≪ V²), especially with negative weights. Faster than Floyd-Warshall when the graph is sparse.
+> **When to use:** All-pairs distances on sparse graphs (E ≪ V²), especially with negative weights. Asymptotically faster than Floyd-Warshall when the graph is sparse, but `lg.johnson` is pure Python: at 2,000 nodes and 8,000 edges the Rust `lg.floyd_warshall` was still 15× faster (`2026-12-29_v0.10_lg_fw_vs_johnson.json`).
 
 **Breaking the Sorting Barrier SSSP** — directed graphs, non-negative weights (paper's bound:
 `O(m log²/³ n)`)

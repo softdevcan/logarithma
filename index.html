@@ -1245,7 +1245,7 @@ except NotDAGError as e:
           vertices. Best for <strong>dense graphs</strong> (E ≈ V²). Use cases:
           <strong>graph diameter / eccentricity</strong> computation,
           <strong>transitive closure</strong>, <strong>distance matrix</strong> for clustering,
-          and <strong>network analysis</strong> (average path length). For sparse graphs, prefer Johnson's.
+          and <strong>network analysis</strong> (average path length). Runs on the Rust core.
         </div>
       </div>
 
@@ -1320,7 +1320,8 @@ print(path)   # []</code></pre>
         <div class="callout-icon">⚠️</div>
         <div class="callout-body">
           <strong>O(V³) complexity warning:</strong> Floyd-Warshall builds a full V×V distance matrix.
-          For sparse graphs (E ≪ V²), Johnson's algorithm is significantly faster at O(V² log V + VE).
+          Johnson's O(V² log V + VE) grows slower on sparse graphs (E ≪ V²), but <code>lg.johnson</code> is
+          pure Python: at 2,000 nodes and 8,000 edges <code>lg.floyd_warshall</code> was still 15× faster.
         </div>
       </div>
     </section>
@@ -1338,7 +1339,7 @@ print(path)   # []</code></pre>
         <div class="callout-body">
           <strong>When to use:</strong> All-pairs shortest paths on <strong>sparse graphs</strong>
           (E ≪ V²), especially with negative edge weights.
-          At O(V² log V + VE) it outperforms Floyd-Warshall's O(V³) on sparse graphs.
+          At O(V² log V + VE) it grows slower than Floyd-Warshall's O(V³) on sparse graphs (see the note above on speed).
           Use cases: <strong>distance matrices for sparse networks</strong>,
           <strong>all-pairs routing</strong>, and as a building block for
           <strong>graph centrality</strong> computations.

@@ -75,6 +75,11 @@ ALGOS = {
     "bidir_bfs backend (first call)": lambda g, s: (
         g.__networkx_cache__.clear(), nx.bidirectional_shortest_path(g, s, _far(g), backend="logarithma"))[1],
     "bidir_bfs backend (cached)": lambda g, s: nx.bidirectional_shortest_path(g, s, _far(g), backend="logarithma"),
+    # all pairs in O(n^3): small sizes (e.g. --sizes 100 200 400)
+    "nx.floyd_warshall": lambda g, s: nx.floyd_warshall_predecessor_and_distance(g, backend="networkx"),
+    "lg.floyd_warshall": lambda g, s: lg.floyd_warshall(g),
+    "lg.floyd_warshall_path": lambda g, s: lg.floyd_warshall_path(g, s, len(g) - 1),
+    "lg.johnson": lambda g, s: lg.johnson(g),
     # centrality (v0.9): all sources, so use small sizes (e.g. --sizes 1000 2000)
     "nx.betweenness": lambda g, s: nx.betweenness_centrality(g),
     "betweenness backend (first call)": lambda g, s: (

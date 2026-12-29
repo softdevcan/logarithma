@@ -6,7 +6,7 @@
 
 use std::sync::{Mutex, OnceLock};
 
-use pyo3::exceptions::{PyMemoryError, PyOverflowError};
+use pyo3::exceptions::{PyIndexError, PyMemoryError, PyOverflowError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use pyo3::{PyTraverseError, PyVisit};
@@ -14,7 +14,7 @@ use pyo3::{PyTraverseError, PyVisit};
 use crate::bf;
 use crate::bfs;
 use crate::centrality;
-use crate::fw::{self, Fw};
+use crate::fw::{self, Fw, NONE};
 use crate::graph::{CsrBuilder, CsrGraph};
 use crate::sssp::{self, Reached, Run, Scratch};
 
@@ -1087,14 +1087,9 @@ impl PyCsrGraph {
         let mut fw = py
             .detach(|| Fw::new(csr, want_pred, edge_order))
             .ok_or_else(|| PyMemoryError::new_err(format!("{n} x {n} distance matrix")))?;
-        // Ctrl+C is checked between blocks of about 2**28 relaxations (at least one step)
-        let block = ((1usize << 28) / (n * n).max(1)).max(1);
-        for from in (0..n).step_by(block) {
-            if !py.detach(|| fw.run(from, from.saturating_add(block))) {
-                let status = if legacy { "networkx" } else { "cycle" };
-                return Ok((status, None, None));
-            }
-            py.check_signals()?;
+        if !run_fw(py, &mut fw, n)? {
+            let status = if legacy { "networkx" } else { "cycle" };
+            return Ok((status, None, None));
         }
         let nodes: Vec<Bound<'py, PyAny>> = self.nodes.bind(py).iter().collect();
         let as_int = self.int_dist && !(legacy && s.any_missing);
@@ -1171,6 +1166,111 @@ impl PyCsrGraph {
     }
 }
 
+/// Every step of Floyd-Warshall; false on a negative cycle. Ctrl+C is checked between
+/// blocks of about 2**28 relaxations (at least one step).
+fn run_fw(py: Python<'_>, fw: &mut Fw, n: usize) -> PyResult<bool> {
+    let block = ((1usize << 28) / (n * n).max(1)).max(1);
+    for from in (0..n).step_by(block) {
+        if !py.detach(|| fw.run(from, from.saturating_add(block))) {
+            return Ok(false);
+        }
+        py.check_signals()?;
+    }
+    Ok(true)
+}
+
+/// Solved Floyd-Warshall state behind `lg.floyd_warshall` and `lg.floyd_warshall_path`.
+/// Nodes are positions `0..n`; the Python side reads the graph and its weights.
+#[pyclass(module = "logarithma._core", frozen)]
+struct FloydWarshall {
+    fw: Fw,
+    n: usize,
+    /// First node with a negative distance to itself once all steps are done, else None.
+    #[pyo3(get)]
+    negative: Option<usize>,
+}
+
+#[pymethods]
+impl FloydWarshall {
+    #[new]
+    fn new(py: Python<'_>, n: usize, arcs: Vec<(u32, u32, f64)>) -> PyResult<Self> {
+        if arcs.iter().any(|a| a.0.max(a.1) as usize >= n) {
+            return Err(PyIndexError::new_err("arc end out of range"));
+        }
+        let mut fw = py
+            .detach(|| Fw::from_arcs(n, &arcs))
+            .ok_or_else(|| PyMemoryError::new_err(format!("{n} x {n} distance matrix")))?;
+        let mut negative = None;
+        if !run_fw(py, &mut fw, n)? {
+            for w in fw.stopped()..n {
+                py.detach(|| fw.sequential_step(w));
+                py.check_signals()?;
+            }
+            negative = fw.first_negative();
+        }
+        Ok(FloydWarshall { fw, n, negative })
+    }
+
+    /// `({v: distance}, {v: predecessor or None})` from node `u`, keyed by `nodes`.
+    fn row<'py>(
+        &self,
+        py: Python<'py>,
+        nodes: Vec<Bound<'py, PyAny>>,
+        u: usize,
+    ) -> PyResult<(Bound<'py, PyDict>, Bound<'py, PyDict>)> {
+        if nodes.len() != self.n || u >= self.n {
+            return Err(PyIndexError::new_err("node out of range"));
+        }
+        let inf = PyFloat::new(py, f64::INFINITY);
+        self.row_dicts(py, &nodes, u, &inf)
+    }
+
+    /// `({u: {v: distance}}, {u: {v: predecessor or None}})`, keyed by `nodes`.
+    fn rows<'py>(
+        &self,
+        py: Python<'py>,
+        nodes: Vec<Bound<'py, PyAny>>,
+    ) -> PyResult<(Bound<'py, PyDict>, Bound<'py, PyDict>)> {
+        if nodes.len() != self.n {
+            return Err(PyIndexError::new_err("node out of range"));
+        }
+        let inf = PyFloat::new(py, f64::INFINITY);
+        let (dist, pred) = (PyDict::new(py), PyDict::new(py));
+        for (u, node) in nodes.iter().enumerate() {
+            let (d, p) = self.row_dicts(py, &nodes, u, &inf)?;
+            dist.set_item(node, d)?;
+            pred.set_item(node, p)?;
+            py.check_signals()?;
+        }
+        Ok((dist, pred))
+    }
+}
+
+impl FloydWarshall {
+    fn row_dicts<'py>(
+        &self,
+        py: Python<'py>,
+        nodes: &[Bound<'py, PyAny>],
+        u: usize,
+        inf: &Bound<'py, PyFloat>,
+    ) -> PyResult<(Bound<'py, PyDict>, Bound<'py, PyDict>)> {
+        let (dist, pred) = (PyDict::new(py), PyDict::new(py));
+        for ((node, &d), &p) in nodes.iter().zip(self.fw.dist(u)).zip(self.fw.pred(u)) {
+            if d == f64::INFINITY {
+                dist.set_item(node, inf)?;
+            } else {
+                dist.set_item(node, d)?;
+            }
+            if p == NONE {
+                pred.set_item(node, py.None())?;
+            } else {
+                pred.set_item(node, &nodes[p as usize])?;
+            }
+        }
+        Ok((dist, pred))
+    }
+}
+
 /// Health check used by tests and `scripts/dev/check.py` to prove the
 /// extension imports and runs.
 #[pyfunction]
@@ -1183,5 +1283,6 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", crate::VERSION)?;
     m.add_function(wrap_pyfunction!(ping, m)?)?;
     m.add_class::<PyCsrGraph>()?;
+    m.add_class::<FloydWarshall>()?;
     Ok(())
 }
