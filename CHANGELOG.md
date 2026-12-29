@@ -38,8 +38,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `float()` takes; NaN edges are ignored). `lg.floyd_warshall` was 35×, 61×, 93× and 115× faster than
   `nx.floyd_warshall_predecessor_and_distance` in NetworkX's own Python at 50, 100, 200 and 400 nodes
   (random directed graph, 4 edges per node; `tests/benchmarks/results/2026-12-29_v0.10_lg_floyd_warshall.json`).
-  `lg.johnson`, still pure Python, is now the slower of the two on such sparse graphs too:
-  18× at 1,000 and 15× at 2,000 nodes (`2026-12-29_v0.10_lg_fw_vs_johnson.json`).
+- `lg.johnson` and `lg.johnson_path` run in the Rust core, the Dijkstra runs in parallel. Results
+  and errors are those of the Python loops they replace: distances (floats), predecessors among
+  equal-length paths, dict order, the node and cycle in a `NegativeCycleError`, and the weights
+  accepted (whatever `float()` takes). `lg.johnson` was 27–30× faster than v0.9.1 and took
+  0.49–0.69× the time of the Rust `lg.floyd_warshall` (500–2,000 nodes, random directed graph, 4 edges per
+  node, 20 logical CPUs; `tests/benchmarks/results/2026-12-29_v0.10_lg_johnson.json`).
+  With 100 edges per node it was 0.48–0.77× (`2026-12-29_v0.10_lg_johnson_dense.json`).
+  `lg.johnson_path` now runs one Dijkstra instead of one per node: 5 ms at 2,000 nodes, where
+  `lg.johnson` takes 0.45 s.
+  Nodes in the results are always the graph's own node objects: when an edge was added with an
+  equal key of another type (`1.0` for node `1`), predecessors used to show the edge's.
 - `lg.astar` and `lg.astar_with_stats` run in the Rust core; the heuristic stays your Python
   function. The search reads only the neighbour lists it expands, straight from the NetworkX
   graph, without converting it. Time relative to v0.9.1's

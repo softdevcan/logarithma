@@ -1322,8 +1322,8 @@ print(path)   # []</code></pre>
         <div class="callout-icon">⚠️</div>
         <div class="callout-body">
           <strong>O(V³) complexity warning:</strong> Floyd-Warshall builds a full V×V distance matrix.
-          Johnson's O(V² log V + VE) grows slower on sparse graphs (E ≪ V²), but <code>lg.johnson</code> is
-          pure Python: at 2,000 nodes and 8,000 edges <code>lg.floyd_warshall</code> was still 15× faster.
+          Johnson's O(V² log V + VE) grows slower on sparse graphs (E ≪ V²): at 2,000 nodes and 8,000 edges
+          <code>lg.johnson</code> took about half the time of <code>lg.floyd_warshall</code>.
         </div>
       </div>
     </section>

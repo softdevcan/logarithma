@@ -18,6 +18,7 @@ use crate::bfs;
 use crate::centrality;
 use crate::fw::{self, Fw, NONE};
 use crate::graph::{CsrBuilder, CsrGraph};
+use crate::johnson::{Potentials, Reweighted};
 use crate::lazy_astar::{search, Found, Space};
 use crate::sssp::{self, Reached, Run, Scratch};
 
@@ -1306,7 +1307,7 @@ impl FloydWarshall {
             return Err(PyIndexError::new_err("node out of range"));
         }
         let inf = PyFloat::new(py, f64::INFINITY);
-        self.row_dicts(py, &nodes, u, &inf)
+        row_dicts(py, &nodes, self.fw.dist(u), self.fw.pred(u), &inf)
     }
 
     /// `({u: {v: distance}}, {u: {v: predecessor or None}})`, keyed by `nodes`.
@@ -1321,7 +1322,7 @@ impl FloydWarshall {
         let inf = PyFloat::new(py, f64::INFINITY);
         let (dist, pred) = (PyDict::new(py), PyDict::new(py));
         for (u, node) in nodes.iter().enumerate() {
-            let (d, p) = self.row_dicts(py, &nodes, u, &inf)?;
+            let (d, p) = row_dicts(py, &nodes, self.fw.dist(u), self.fw.pred(u), &inf)?;
             dist.set_item(node, d)?;
             pred.set_item(node, p)?;
             py.check_signals()?;
@@ -1330,26 +1331,104 @@ impl FloydWarshall {
     }
 }
 
-impl FloydWarshall {
-    fn row_dicts<'py>(
+/// `({v: distance}, {v: predecessor or None})` of one source, keyed by `nodes`.
+/// `NONE` in `pred`: no predecessor. `inf` is shared by all unreachable nodes.
+fn row_dicts<'py>(
+    py: Python<'py>,
+    nodes: &[Bound<'py, PyAny>],
+    dist_row: &[f64],
+    pred_row: &[u32],
+    inf: &Bound<'py, PyFloat>,
+) -> PyResult<(Bound<'py, PyDict>, Bound<'py, PyDict>)> {
+    let (dist, pred) = (PyDict::new(py), PyDict::new(py));
+    for ((node, &d), &p) in nodes.iter().zip(dist_row).zip(pred_row) {
+        if d == f64::INFINITY {
+            dist.set_item(node, inf)?;
+        } else {
+            dist.set_item(node, d)?;
+        }
+        if p == NONE {
+            pred.set_item(node, py.None())?;
+        } else {
+            pred.set_item(node, &nodes[p as usize])?;
+        }
+    }
+    Ok((dist, pred))
+}
+
+/// Potentials and reweighted arcs behind `lg.johnson` and `lg.johnson_path`. Nodes are
+/// positions `0..n`; the Python side reads the graph and its weights.
+#[pyclass(module = "logarithma._core", frozen)]
+struct Johnson {
+    graph: Reweighted,
+    n: usize,
+    /// `(node, cycle)` of a negative cycle (see `Potentials::negative_cycle`), else None.
+    #[pyo3(get)]
+    negative: Option<(usize, Vec<u32>)>,
+}
+
+#[pymethods]
+impl Johnson {
+    /// `arcs`: at most one per ordered pair, grouped by source in adjacency order.
+    #[new]
+    fn new(py: Python<'_>, n: usize, arcs: Vec<(u32, u32, f64)>) -> PyResult<Self> {
+        if n >= NONE as usize || arcs.iter().any(|a| a.0.max(a.1) as usize >= n) {
+            return Err(PyIndexError::new_err("arc end out of range"));
+        }
+        let (csr, mut pot) = py.detach(|| (CsrGraph::from_arcs(n, &arcs), Potentials::new(n)));
+        // Ctrl+C is checked between blocks of about 2**26 arcs (at least one pass)
+        let block = ((1usize << 26) / (csr.arcs() + n).max(1)).max(1);
+        let mut left = n.saturating_sub(1);
+        while left > 0 {
+            let passes = left.min(block);
+            if !py.detach(|| (0..passes).all(|_| pot.pass(&csr))) {
+                break;
+            }
+            left -= passes;
+            py.check_signals()?;
+        }
+        let (negative, graph) = py.detach(|| {
+            let negative = pot.negative_cycle(&csr);
+            (negative, Reweighted::new(&csr, pot.h))
+        });
+        Ok(Johnson { graph, n, negative })
+    }
+
+    /// `({v: distance}, {v: predecessor or None})` from node `u`, keyed by `nodes`.
+    fn row<'py>(
         &self,
         py: Python<'py>,
-        nodes: &[Bound<'py, PyAny>],
+        nodes: Vec<Bound<'py, PyAny>>,
         u: usize,
-        inf: &Bound<'py, PyFloat>,
     ) -> PyResult<(Bound<'py, PyDict>, Bound<'py, PyDict>)> {
+        if nodes.len() != self.n || u >= self.n {
+            return Err(PyIndexError::new_err("node out of range"));
+        }
+        let row = py.detach(|| self.graph.row(u));
+        let inf = PyFloat::new(py, f64::INFINITY);
+        row_dicts(py, &nodes, &row.dist, &row.pred, &inf)
+    }
+
+    /// `({u: {v: distance}}, {u: {v: predecessor or None}})`, keyed by `nodes`.
+    fn rows<'py>(
+        &self,
+        py: Python<'py>,
+        nodes: Vec<Bound<'py, PyAny>>,
+    ) -> PyResult<(Bound<'py, PyDict>, Bound<'py, PyDict>)> {
+        if nodes.len() != self.n {
+            return Err(PyIndexError::new_err("node out of range"));
+        }
+        let inf = PyFloat::new(py, f64::INFINITY);
         let (dist, pred) = (PyDict::new(py), PyDict::new(py));
-        for ((node, &d), &p) in nodes.iter().zip(self.fw.dist(u)).zip(self.fw.pred(u)) {
-            if d == f64::INFINITY {
-                dist.set_item(node, inf)?;
-            } else {
-                dist.set_item(node, d)?;
+        for from in (0..self.n).step_by(64) {
+            let batch = from..self.n.min(from + 64);
+            let solved = py.detach(|| self.graph.rows(batch.clone()));
+            for (u, row) in batch.zip(&solved) {
+                let (d, p) = row_dicts(py, &nodes, &row.dist, &row.pred, &inf)?;
+                dist.set_item(&nodes[u], d)?;
+                pred.set_item(&nodes[u], p)?;
             }
-            if p == NONE {
-                pred.set_item(node, py.None())?;
-            } else {
-                pred.set_item(node, &nodes[p as usize])?;
-            }
+            py.check_signals()?;
         }
         Ok((dist, pred))
     }
@@ -1558,5 +1637,6 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(lazy_astar, m)?)?;
     m.add_class::<PyCsrGraph>()?;
     m.add_class::<FloydWarshall>()?;
+    m.add_class::<Johnson>()?;
     Ok(())
 }

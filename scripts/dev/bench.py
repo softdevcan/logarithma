@@ -23,8 +23,10 @@ import json
 import math
 import platform
 import random
+import subprocess
 import sys
 import time
+import types
 from pathlib import Path
 
 import networkx as nx
@@ -80,6 +82,8 @@ ALGOS = {
     "lg.floyd_warshall": lambda g, s: lg.floyd_warshall(g),
     "lg.floyd_warshall_path": lambda g, s: lg.floyd_warshall_path(g, s, len(g) - 1),
     "lg.johnson": lambda g, s: lg.johnson(g),
+    "lg.johnson_path": lambda g, s: lg.johnson_path(g, s, len(g) - 1),
+    "lg.johnson v0.9.1": lambda g, s: _released_johnson()(g),  # pure Python; needs the git history
     # centrality (v0.9): all sources, so use small sizes (e.g. --sizes 1000 2000)
     "nx.betweenness": lambda g, s: nx.betweenness_centrality(g),
     "betweenness backend (first call)": lambda g, s: (
@@ -105,6 +109,17 @@ def _compiled(g):
     if key not in _CACHE:
         _CACHE[key] = lg.Graph(g)
     return _CACHE[key]
+
+
+def _released_johnson():
+    """lg.johnson of the v0.9.1 tag."""
+    if "johnson" not in _CACHE:
+        src = subprocess.run(["git", "show", "v0.9.1:src/logarithma/algorithms/shortest_path/johnson.py"],
+                             cwd=ROOT, capture_output=True, check=True).stdout.decode("utf-8")
+        mod = types.ModuleType("johnson_released")
+        exec(compile(src, "johnson.py@v0.9.1", "exec"), mod.__dict__)
+        _CACHE["johnson"] = mod.johnson
+    return _CACHE["johnson"]
 
 
 def _far(g):
