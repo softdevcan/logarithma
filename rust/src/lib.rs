@@ -9,6 +9,7 @@ pub mod bfs;
 pub mod centrality;
 pub mod fw;
 pub mod graph;
+pub mod lazy_astar;
 mod py;
 pub mod sssp;
 

@@ -40,6 +40,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (random directed graph, 4 edges per node; `tests/benchmarks/results/2026-12-29_v0.10_lg_floyd_warshall.json`).
   `lg.johnson`, still pure Python, is now the slower of the two on such sparse graphs too:
   18× at 1,000 and 15× at 2,000 nodes (`2026-12-29_v0.10_lg_fw_vs_johnson.json`).
+- `lg.astar` and `lg.astar_with_stats` run in the Rust core; the heuristic stays your Python
+  function. The search reads only the neighbour lists it expands, straight from the NetworkX
+  graph, without converting it. Time relative to v0.9.1's
+  Python loop: 0.18–0.41× on random pairs, 0.007–0.40× on near ones; relative to
+  `nx.astar_path`: 0.31–0.42× without a heuristic, 0.39–0.79× with one (Euclidean, great-circle;
+  medians over 5 pairs, grids and random geometric graphs of 1k–100k nodes,
+  `tests/benchmarks/results/2026-12-29_v0.10_lg_astar.json`). Paths, counters, errors and heuristic
+  calls are those of the Python loop. `distance` is now always a Python float, so weights and
+  heuristic values must convert to one. Adding a `numpy.float32` weight still rounds to float32, but
+  the running sum is a float64: graphs mixing it with other weights can differ in the last digits.
+  The graph is read through its adjacency, as NetworkX's A* does: a subclass that overrides
+  `neighbors()` or `__getitem__` no longer changes the search.
 - NetworkX backend, priority setting: the time the deferred functions wait before converting a
   graph follows the machine's speed instead of being fixed in seconds. A small conversion, timed
   once per process and only when the decision depends on it (about 1 ms), gives the factor

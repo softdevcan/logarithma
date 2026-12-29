@@ -12,11 +12,17 @@ Test philosophy
 4. Error handling — negative weights and invalid nodes raise ValueError.
 """
 
+import heapq
 import math
+import random
+import threading
+import time
+from fractions import Fraction
 
 import networkx as nx
 import pytest
 
+from logarithma.algorithms.exceptions import NegativeWeightError
 from logarithma.algorithms.shortest_path.astar import (
     astar,
     astar_with_stats,
@@ -392,3 +398,132 @@ def test_multigraph_uses_minimum_parallel_weight():  # fixed 2026-12-09
 
     assert lg.astar(_parallel_edge_multigraph(), 0, 2)["distance"] == 8
     assert lg.astar_with_stats(_parallel_edge_multigraph(), 0, 2)["distance"] == 8
+
+
+# ---------------------------------------------------------------------------
+# 8. The Rust search reads the live graph (rust/src/lazy_astar.rs)
+# ---------------------------------------------------------------------------
+
+def _reference(G, s, t, h):
+    """The Python loop that the Rust search replaced (v0.9.1)."""
+    g, parent, closed, count = {s: 0.0}, {}, set(), 0
+    h(s, t)
+    heap, expanded = [(0.0, 0, s)], 0
+    while heap:
+        _, _, u = heapq.heappop(heap)
+        if u == t:
+            path = [t]
+            while path[-1] != s:
+                path.append(parent[path[-1]])
+            return {"distance": g[t], "path": path[::-1], "nodes_expanded": expanded, "nodes_generated": count + 1}
+        if u in closed:
+            continue
+        closed.add(u)
+        expanded += 1
+        for v in G.neighbors(u):
+            if v in closed:
+                continue
+            w = G[u][v]
+            w = min(d.get("weight", 1) for d in w.values()) if G.is_multigraph() else w.get("weight", 1)
+            if w < 0:
+                raise NegativeWeightError(u, v, w, "astar_with_stats")
+            if g[u] + w < g.get(v, math.inf):
+                g[v], parent[v] = g[u] + w, u
+                count += 1
+                heapq.heappush(heap, (g[v] + h(v, t), count, v))
+    return {"distance": math.inf, "path": [], "nodes_expanded": expanded, "nodes_generated": count + 1}
+
+
+@pytest.mark.parametrize("cls", [nx.Graph, nx.DiGraph, nx.MultiGraph, nx.MultiDiGraph])
+def test_search_matches_the_python_loop(cls):
+    """Same path, cost, counters, errors and heuristic calls, NaN priorities included."""
+    weights = [0, 1, 2, 2.5, True, Fraction(1, 3), 2**53 + 1, math.inf, math.nan, 1, 2, 3]
+    values = [0, 0, 0.5, 1, 2, -1, Fraction(1, 7), math.inf, math.nan]
+    outcomes = set()
+    for seed in range(400):
+        rnd = random.Random(seed)
+        n = rnd.randint(2, 10)
+        G = cls()
+        G.add_nodes_from(range(n))
+        for _ in range(3 * n):
+            w = -1 if seed % 4 == 0 and rnd.random() < 0.1 else rnd.choice(weights)
+            G.add_edge(rnd.randrange(n), rnd.randrange(n), weight=w)
+        G.add_edge(0, 1)
+        if seed % 5 == 0:
+            G = G.subgraph([v for v in G if v != 2 or n == 2])
+        s, t = rnd.choice(list(G)), rnd.choice(list(G))
+        table = [rnd.choice(values if seed % 2 else [0]) for _ in range(n)]
+        runs = []
+        for fn in (_reference, astar_with_stats):
+            calls = []
+            try:
+                out = fn(G, s, t, lambda u, v: calls.append((u, v)) or table[u])
+            except NegativeWeightError as e:
+                out = str(e)
+            runs.append((out, calls))
+        assert runs[0] == runs[1], f"seed {seed}"
+        outcomes.add(runs[0][0] if isinstance(runs[0][0], str) else bool(runs[0][0]["path"]))
+    assert {True, False} <= outcomes and len(outcomes) > 2  # found, unreachable, negative weight
+
+
+def test_negative_weight_behind_the_target_is_not_read():
+    G = nx.DiGraph()
+    G.add_weighted_edges_from([(0, 1, 1), (1, 2, -1)])
+    assert astar(G, 0, 1) == {"distance": 1.0, "path": [0, 1]}
+    with pytest.raises(NegativeWeightError, match="'astar_with_stats' requires") as e:
+        astar_with_stats(G, 0, 2)
+    assert (e.value.u, e.value.v, e.value.weight) == (1, 2, -1)
+
+
+@pytest.mark.parametrize("weight, error", [("x", TypeError), (None, TypeError), (10**400, OverflowError)])
+def test_unusable_weights_raise_like_python(weight, error):
+    G = nx.Graph()
+    G.add_edge(0, 1, weight=weight)
+    with pytest.raises(error):
+        astar(G, 0, 1)
+
+
+def test_heuristic_errors_pass_through():
+    with pytest.raises(KeyError):
+        astar(nx.path_graph(3), 0, 2, lambda u, v: {0: 0}[u])
+    with pytest.raises(TypeError):
+        astar(nx.path_graph(3), 0, 2, lambda u, v: None)
+
+
+def test_heuristic_may_change_the_graph():
+    """Rows are copied before use, so this neither crashes nor loops."""
+    G = nx.path_graph(5)
+
+    def h(u, v):
+        G.add_edge(u, 100 + u)
+        return 0
+
+    assert astar(G, 0, 4, h) == {"distance": 4.0, "path": [0, 1, 2, 3, 4]}
+
+
+def test_other_threads_run_during_a_search_without_heuristic():
+    """No Python code runs in such a search, so it has to let go of the GIL by itself."""
+    G = nx.complete_graph(1500)
+    G.add_node("isolated")
+    ticks, done = [], threading.Event()
+
+    def spin():
+        while not done.is_set():
+            ticks.append(time.perf_counter())
+
+    thread = threading.Thread(target=spin)
+    thread.start()
+    try:
+        start = time.perf_counter()
+        assert astar(G, 0, "isolated")["path"] == []
+        end = time.perf_counter()
+    finally:
+        done.set()
+        thread.join()
+    seen = [start, *(x for x in ticks if start < x < end), end]
+    assert max(b - a for a, b in zip(seen, seen[1:])) < (end - start) / 2
+
+
+def test_path_ends_are_the_arguments():
+    path = astar(nx.path_graph(3), 0.0, 2.0)["path"]
+    assert path == [0, 1, 2] and [type(v) for v in path] == [float, int, float]

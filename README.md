@@ -224,7 +224,7 @@ distances = lg.dijkstra(G, source='A')
 result = lg.dijkstra_with_path(G, source='A', target='D')
 ```
 
-**A\* (A-Star)** — heuristic-guided, optimal with admissible heuristic
+**A\* (A-Star)** — heuristic-guided, optimal with admissible heuristic; runs on the Rust core, the heuristic stays your Python function
 
 ```python
 from logarithma import astar, euclidean_heuristic, manhattan_heuristic, haversine_heuristic
@@ -234,6 +234,10 @@ result = astar(G, 'A', 'C', heuristic=euclidean_heuristic(pos))
 print(result['distance'])  # 5
 print(result['path'])      # ['A', 'B', 'C']
 ```
+
+`lg.astar` reads the NetworkX graph directly, without converting it, so a single query gains too:
+0.31–0.42× `nx.astar_path`'s time without a heuristic, 0.39–0.79× with one
+(grids and random geometric graphs, 1k–100k nodes, `tests/benchmarks/results/2026-12-29_v0.10_lg_astar.json`).
 
 **Bellman-Ford** — `O(V·E)`, supports negative-weight edges and cycle detection
 

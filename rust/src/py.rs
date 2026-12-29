@@ -5,6 +5,7 @@
 //! callers see the same exception types as from the pure-Python code.
 
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use pyo3::exceptions::{PyIndexError, PyMemoryError, PyOverflowError};
 use pyo3::prelude::*;
@@ -17,6 +18,7 @@ use crate::bfs;
 use crate::centrality;
 use crate::fw::{self, Fw, NONE};
 use crate::graph::{CsrBuilder, CsrGraph};
+use crate::lazy_astar::{search, Found, Space};
 use crate::sssp::{self, Reached, Run, Scratch};
 
 /// Build an exception from `logarithma.algorithms.exceptions.<class>(*args)`.
@@ -1353,6 +1355,195 @@ impl FloydWarshall {
     }
 }
 
+/// `x` as f64 if Python's `float + x` is plain f64 addition: exact `float`, `int`, `bool`.
+/// None for other types and for ints out of float range.
+fn plain_number(x: &Bound<'_, PyAny>) -> Option<f64> {
+    if x.is_exact_instance_of::<PyFloat>() {
+        return x.cast::<PyFloat>().ok().map(|f| f.value());
+    }
+    if x.is_exact_instance_of::<PyInt>() || x.is_exact_instance_of::<PyBool>() {
+        return x.extract().ok();
+    }
+    None
+}
+
+/// Python's `g + x`, with its errors.
+fn py_add(g: f64, x: &Bound<'_, PyAny>) -> PyResult<f64> {
+    match plain_number(x) {
+        Some(x) => Ok(g + x),
+        None => PyFloat::new(x.py(), g).add(x)?.extract(),
+    }
+}
+
+/// A live NetworkX graph as `lg.astar` sees it. Rows are copied before use, so a heuristic
+/// or a `__hash__` that changes the graph cannot invalidate an iterator.
+struct NxSpace<'py> {
+    py: Python<'py>,
+    adj: Bound<'py, PyAny>,
+    multigraph: bool,
+    wkey: Bound<'py, PyString>,
+    target: Bound<'py, PyAny>,
+    heuristic: Option<Bound<'py, PyAny>>,
+    algorithm: Bound<'py, PyString>,
+    /// node -> id
+    index: Bound<'py, PyDict>,
+    /// id -> node, as the row that last improved it spells it (1, 1.0 and True are one node)
+    nodes: Vec<Bound<'py, PyAny>>,
+    current: u32,
+    row: Items<'py>,
+    ids: Vec<u32>,
+    keyed: Items<'py>,
+    /// Python's `min`, looked up at the first parallel edges
+    min: Option<Bound<'py, PyAny>>,
+    /// when other threads last had a chance to run
+    yielded: Instant,
+}
+
+impl<'py> NxSpace<'py> {
+    fn id(&mut self, node: &Bound<'py, PyAny>) -> PyResult<u32> {
+        if let Some(id) = self.index.get_item(node)? {
+            return id.extract();
+        }
+        let id = u32::try_from(self.nodes.len())?;
+        self.index.set_item(node, id)?;
+        self.nodes.push(node.clone());
+        Ok(id)
+    }
+
+    /// `data.get("weight", 1)`; None: the attribute is missing.
+    fn raw_weight(&self, data: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyAny>>> {
+        if data.is_exact_instance_of::<PyDict>() {
+            return data.cast::<PyDict>()?.get_item(&self.wkey);
+        }
+        data.call_method1("get", (&self.wkey, 1)).map(Some)
+    }
+
+    /// Weight of row entry `i`, the first minimum over parallel edges like Python's `min`.
+    fn weight(&mut self, i: usize) -> PyResult<Bound<'py, PyAny>> {
+        let one = || PyInt::new(self.py, 1).into_any();
+        let data = self.row[i].1.clone();
+        if !self.multigraph {
+            return Ok(self.raw_weight(&data)?.unwrap_or_else(one));
+        }
+        let mut keyed = std::mem::take(&mut self.keyed);
+        items_into(&data, &mut keyed)?;
+        if let [(_, d)] = keyed.as_slice() {
+            let w = self.raw_weight(d)?.unwrap_or_else(one);
+            self.keyed = keyed;
+            return Ok(w);
+        }
+        let all = PyList::empty(self.py);
+        for (_, d) in &keyed {
+            all.append(self.raw_weight(d)?.unwrap_or_else(one))?;
+        }
+        self.keyed = keyed;
+        let min = match &self.min {
+            Some(min) => min,
+            None => {
+                let min = self.py.import("builtins")?.getattr("min")?;
+                self.min.insert(min)
+            }
+        };
+        min.call1((all,))
+    }
+}
+
+impl Space for NxSpace<'_> {
+    type Error = PyErr;
+
+    fn row(&mut self, u: u32, out: &mut Vec<u32>) -> PyResult<()> {
+        // Without a Python heuristic no bytecode runs, so nothing else lets go of the GIL.
+        // Not more often: a waiting thread is only sure to get it after asking for it, which
+        // it does 5 ms (Windows: up to a 16 ms timer tick) after the last release.
+        if self.yielded.elapsed() >= Duration::from_millis(20) {
+            self.py.detach(|| ());
+            self.py.check_signals()?;
+            self.yielded = Instant::now();
+        }
+        self.current = u;
+        let nbrs = self.adj.get_item(&self.nodes[u as usize])?;
+        let mut row = std::mem::take(&mut self.row);
+        items_into(&nbrs, &mut row)?;
+        out.clear();
+        for (v, _) in &row {
+            out.push(self.id(v)?);
+        }
+        self.row = row;
+        self.ids.clone_from(out);
+        Ok(())
+    }
+
+    fn extend(&mut self, i: usize, g: f64) -> PyResult<f64> {
+        let w = self.weight(i)?;
+        let negative = match plain_number(&w) {
+            Some(x) => x < 0.0,
+            None => w.lt(0)?,
+        };
+        if negative {
+            let (u, v) = (&self.nodes[self.current as usize], &self.row[i].0);
+            let args = vec![u.clone(), v.clone(), w, self.algorithm.clone().into_any()];
+            return Err(lg_error(self.py, "NegativeWeightError", args));
+        }
+        py_add(g, &w)
+    }
+
+    fn priority(&mut self, i: usize, g: f64) -> PyResult<f64> {
+        let v = &self.row[i].0;
+        self.nodes[self.ids[i] as usize] = v.clone();
+        match &self.heuristic {
+            None => Ok(g),
+            Some(h) => py_add(g, &h.call1((v, &self.target))?),
+        }
+    }
+}
+
+/// `lg.astar`: `(distance, path, nodes expanded, nodes generated)`; unreachable: `(inf, [], ..)`.
+/// The caller has checked that both nodes are in `graph`. `heuristic` None: zero.
+#[pyfunction]
+fn lazy_astar<'py>(
+    py: Python<'py>,
+    graph: Bound<'py, PyAny>,
+    source: Bound<'py, PyAny>,
+    target: Bound<'py, PyAny>,
+    heuristic: Option<Bound<'py, PyAny>>,
+    algorithm: Bound<'py, PyString>,
+) -> PyResult<(f64, Bound<'py, PyList>, usize, usize)> {
+    if let Some(h) = &heuristic {
+        h.call1((&source, &target))?; // decides nothing, but callers may count or raise
+    }
+    let mut space = NxSpace {
+        py,
+        adj: graph.getattr("_adj")?,
+        multigraph: graph.call_method0("is_multigraph")?.extract()?,
+        wkey: PyString::new(py, "weight"),
+        target: target.clone(),
+        heuristic,
+        algorithm,
+        index: PyDict::new(py),
+        nodes: Vec::new(),
+        current: 0,
+        row: Items::new(),
+        ids: Vec::new(),
+        keyed: Items::new(),
+        min: None,
+        yielded: Instant::now(),
+    };
+    let (s, t) = (space.id(&source)?, space.id(&target)?);
+    let Found {
+        path,
+        expanded,
+        generated,
+    } = search(&mut space, s, t)?;
+    let Some((dist, ids)) = path else {
+        return Ok((f64::INFINITY, PyList::empty(py), expanded, generated));
+    };
+    // the ends are the caller's own objects
+    space.nodes[t as usize] = target;
+    space.nodes[s as usize] = source;
+    let path = PyList::new(py, ids.iter().map(|&v| &space.nodes[v as usize]))?;
+    Ok((dist, path, expanded, generated))
+}
+
 /// Health check used by tests and `scripts/dev/check.py` to prove the
 /// extension imports and runs.
 #[pyfunction]
@@ -1364,6 +1555,7 @@ fn ping() -> &'static str {
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", crate::VERSION)?;
     m.add_function(wrap_pyfunction!(ping, m)?)?;
+    m.add_function(wrap_pyfunction!(lazy_astar, m)?)?;
     m.add_class::<PyCsrGraph>()?;
     m.add_class::<FloydWarshall>()?;
     Ok(())
