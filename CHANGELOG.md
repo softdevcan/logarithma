@@ -31,6 +31,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `lg.johnson`, still pure Python, is now the slower of the two on such sparse graphs too:
   18× at 1,000 and 15× at 2,000 nodes (`2026-12-29_v0.10_lg_fw_vs_johnson.json`).
 
+### Fixed
+- `lg.floyd_warshall_path`, `lg.bellman_ford_path` and `reconstruct_path` (Floyd-Warshall) never
+  returned when float rounding of weights of very different size closed a cycle of predecessors
+  (`s→a 1, a→b 1e17, b→a -1e17`: 1 + 1e17 - 1e17 is 0 in float64). They now raise
+  `NegativeCycleError`, as `nx.bellman_ford_path` raises `NetworkXUnbounded` on that graph.
+
 ## [0.9.1] - 2026-12-28
 
 ### Fixed

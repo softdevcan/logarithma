@@ -199,6 +199,10 @@ def reconstruct_path(
     Returns:
         List of nodes on the shortest path, or ``[]`` if unreachable.
 
+    Raises:
+        NegativeCycleError: If the predecessors form a cycle: rounding of weights of very
+                            different size made going round it shorten a distance.
+
     Example:
         >>> result = floyd_warshall(G)
         >>> path = reconstruct_path(result['predecessors'], 'A', 'D')
@@ -210,6 +214,10 @@ def reconstruct_path(
     current = target
     while current != source:
         path.append(current)
+        if len(path) > len(predecessors[source]):
+            # float64 rounding closed a cycle of predecessors (1 + 1e17 - 1e17 is 0, less
+            # than 1): in these sums, going round the cycle shortened a distance
+            raise NegativeCycleError(source)
         current = predecessors[source][current]
         if current is None:
             return []

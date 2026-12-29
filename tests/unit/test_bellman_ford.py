@@ -350,3 +350,16 @@ class TestBellmanFordStress:
                 # v0.8: dijkstra omits unreachable nodes (NetworkX semantics)
                 expected = dijk.get(node, float('inf'))
                 assert bf['distances'][node] == pytest.approx(expected, rel=1e-9)
+
+
+@pytest.mark.parametrize("order", ["sab", "sba", "abs", "bas"])
+def test_predecessor_cycle_from_rounding_raises(order):
+    """1 + 1e17 - 1e17 is 0.0 < 1: the zero cycle a-b "shortens" s-a in float64 and the
+    predecessors of a and b point at each other. The path walk never ended (up to v0.9.1)."""
+    G = nx.DiGraph()
+    G.add_nodes_from(order)
+    G.add_edge('s', 'a', weight=1.0)
+    G.add_edge('a', 'b', weight=1e17)
+    G.add_edge('b', 'a', weight=-1e17)
+    with pytest.raises(NegativeCycleError):
+        bellman_ford_path(G, 's', 'a')

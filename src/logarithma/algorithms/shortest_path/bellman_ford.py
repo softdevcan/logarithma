@@ -245,6 +245,10 @@ def _reconstruct_path(
         path.append(current)
         if current == source:
             break
+        if len(path) > len(pred):
+            # float64 rounding closed a cycle of predecessors (1 + 1e17 - 1e17 is 0, less
+            # than 1): in these sums, going round the cycle shortened a distance
+            raise NegativeCycleError(source)
         current = pred[current]
     else:
         # Predecessor chain did not reach source — graph is disconnected

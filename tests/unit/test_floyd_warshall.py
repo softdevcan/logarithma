@@ -447,3 +447,22 @@ def test_parallel_kernel_same_as_python_loop():
     for i, (_, _, data) in enumerate(G.edges(data=True)):
         data['weight'] = i % 7
     _assert_same(G)
+
+
+@pytest.mark.parametrize("order", ["sab", "abs", "sba", "bas"])
+def test_predecessor_cycle_from_rounding_raises(order):
+    """1 + 1e17 - 1e17 is 0.0 < 1: the zero cycle a-b "shortens" s-a in float64 and the
+    predecessors of a and b point at each other. The path walk never ended (up to v0.9.1).
+    With b before a, step b comes before s reaches b and no such cycle forms."""
+    G = nx.DiGraph()
+    G.add_nodes_from(order)
+    G.add_edge('s', 'a', weight=1.0)
+    G.add_edge('a', 'b', weight=1e17)
+    G.add_edge('b', 'a', weight=-1e17)
+    if order.index('b') < order.index('a'):
+        assert floyd_warshall_path(G, 's', 'a') == ['s', 'a']
+        return
+    with pytest.raises(NegativeCycleError):
+        floyd_warshall_path(G, 's', 'a')
+    with pytest.raises(NegativeCycleError):
+        reconstruct_path(floyd_warshall(G)['predecessors'], 's', 'a')
