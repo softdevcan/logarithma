@@ -236,7 +236,7 @@ print(result['path'])      # ['A', 'B', 'C']
 ```
 
 `lg.astar` reads the NetworkX graph directly, without converting it, so a single query gains too:
-0.31–0.42× `nx.astar_path`'s time without a heuristic, 0.39–0.79× with one
+0.30–0.41× `nx.astar_path`'s time without a heuristic, 0.37–0.81× with one
 (grids and random geometric graphs, 1k–100k nodes, `tests/benchmarks/results/2026-12-29_v0.10_lg_astar.json`).
 
 **Bellman-Ford** — `O(V·E)`, supports negative-weight edges and cycle detection

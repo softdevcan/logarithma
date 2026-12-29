@@ -1,8 +1,9 @@
 //! A* behind `lg.astar`: reads a node's row only when the search expands it, so a query costs
 //! what it explores and never a conversion of the whole graph (`astar.rs` needs a `CsrGraph`).
 //!
-//! Plain Rust, no PyO3: the graph, its weights and the heuristic sit behind `Space`. Every
-//! expanded node is closed for good, also when the heuristic is inconsistent.
+//! Plain Rust, no PyO3: the graph, its weights and the heuristic sit behind `Space`. An
+//! expanded node is expanded again when a cheaper way to it turns up, which only an
+//! inconsistent heuristic causes.
 
 /// Nodes are ids that the implementation hands out as it meets them.
 pub trait Space {
@@ -23,10 +24,10 @@ pub struct Found {
     pub generated: usize,
 }
 
-/// `(priority, push counter, node)`
-type Entry = (f64, u64, u32);
+/// `(priority, record)`; records are numbered in push order.
+type Entry = (f64, usize);
 
-/// Python's tuple comparison; the counter is unique, so nodes are never compared.
+/// Python's tuple comparison: earlier pushes win ties.
 fn less(a: &Entry, b: &Entry) -> bool {
     if a.0 == b.0 {
         a.1 < b.1
@@ -81,72 +82,88 @@ impl Heap {
     }
 }
 
+/// One queue entry: `node` reached at cost `g` from the record `from`. Each keeps its own way
+/// back, so the path returned always has the cost returned, even if a node on it was
+/// improved later (possible when the heuristic overestimates).
+struct Record {
+    g: f64,
+    from: usize,
+    node: u32,
+}
+
 #[derive(Clone, Copy)]
 struct Node {
     g: f64,
-    parent: u32,
-    closed: bool,
+    expanded: bool,
 }
 
 const NEW: Node = Node {
     g: f64::INFINITY,
-    parent: u32::MAX,
-    closed: false,
+    expanded: false,
 };
 
-/// Cheapest path from `s` to `t` (optimal if the heuristic is consistent).
+/// Cheapest path from `s` to `t`; optimal if the heuristic never overestimates.
 pub fn search<S: Space>(space: &mut S, s: u32, t: u32) -> Result<Found, S::Error> {
     let mut nodes = vec![NEW; s.max(t) as usize + 1];
     nodes[s as usize].g = 0.0;
+    let mut records = vec![Record {
+        g: 0.0,
+        from: 0,
+        node: s,
+    }];
     let mut heap = Heap::default();
-    heap.push((0.0, 0, s)); // alone in the queue: its priority does not matter
-    let (mut expanded, mut generated) = (0, 1);
+    heap.push((0.0, 0)); // alone in the queue: its priority does not matter
+    let mut expanded = 0;
     let mut row = Vec::new();
-    while let Some((_, _, u)) = heap.pop() {
-        let Node { g, closed, .. } = nodes[u as usize];
+    while let Some((_, id)) = heap.pop() {
+        let Record { g, node: u, .. } = records[id];
+        if g > nodes[u as usize].g {
+            continue; // a cheaper way to `u` was queued since
+        }
         if u == t {
             let mut path = vec![t];
-            let mut node = t;
-            while node != s {
-                // parents are closed before their children, so this ends at `s`
-                node = nodes[node as usize].parent;
-                path.push(node);
+            let mut at = id;
+            while at != 0 {
+                at = records[at].from; // always an earlier record
+                path.push(records[at].node);
             }
             path.reverse();
             return Ok(Found {
                 path: Some((g, path)),
                 expanded,
-                generated,
+                generated: records.len(),
             });
         }
-        if closed {
-            continue;
-        }
-        nodes[u as usize].closed = true;
+        nodes[u as usize].expanded = true;
         expanded += 1;
         space.row(u, &mut row)?;
         for (i, &v) in row.iter().enumerate() {
-            let v = v as usize;
-            if v >= nodes.len() {
-                nodes.resize(v + 1, NEW);
+            let seen = v as usize;
+            if seen >= nodes.len() {
+                nodes.resize(seen + 1, NEW);
             }
-            if nodes[v].closed {
-                continue;
+            if nodes[seen].expanded && nodes[seen].g <= g {
+                continue; // no weight can improve it: do not read one
             }
-            let new_g = space.extend(i, g)?;
-            if new_g < nodes[v].g {
-                nodes[v].g = new_g;
-                nodes[v].parent = u;
-                let priority = space.priority(i, new_g)?;
-                heap.push((priority, generated as u64, v as u32));
-                generated += 1;
+            let mut new_g = space.extend(i, g)?;
+            if new_g < g {
+                new_g = g; // float32 weights round the sum, but no arc may shorten a path
+            }
+            if new_g < nodes[seen].g {
+                nodes[seen].g = new_g;
+                heap.push((space.priority(i, new_g)?, records.len()));
+                records.push(Record {
+                    g: new_g,
+                    from: id,
+                    node: v,
+                });
             }
         }
     }
     Ok(Found {
         path: None,
         expanded,
-        generated,
+        generated: records.len(),
     })
 }
 
@@ -222,24 +239,56 @@ mod tests {
     }
 
     #[test]
-    fn closed_nodes_stay_closed() {
-        // inconsistent: 2 is expanded at cost 4 before 1 offers it at cost 2
+    fn inconsistent_heuristic_reopens_nodes() {
+        // h never overestimates, but 2 is expanded at cost 4 before 1 offers it at cost 2
         let arcs = [(0, 1, 1.0), (0, 2, 4.0), (1, 2, 1.0), (2, 3, 9.0)];
         let mut g = lists(4, &arcs);
         g.h[1] = 5.0;
         assert_eq!(
             search(&mut g, 0, 3).unwrap().path,
-            Some((13.0, vec![0, 2, 3]))
+            Some((11.0, vec![0, 1, 2, 3]))
         );
+        assert_eq!(g.read, [0, 2, 1, 2]);
+    }
+
+    #[test]
+    fn overestimating_heuristic_keeps_path_and_cost_together() {
+        // 3 is popped through 2 at cost 4 while the cheaper way to 2 still waits in the queue
+        let arcs = [(0, 1, 1.0), (0, 2, 4.0), (1, 2, 1.0), (2, 3, 9.0)];
+        let mut g = lists(4, &arcs);
+        g.h = vec![0.0, 12.0, 20.0, 0.0];
+        let (cost, path) = search(&mut g, 0, 3).unwrap().path.unwrap();
+        let arc = |p: &[u32]| arcs.iter().find(|a| (a.0, a.1) == (p[0], p[1])).unwrap().2;
+        assert_eq!(path.windows(2).map(arc).sum::<f64>(), cost);
+    }
+
+    #[test]
+    fn sums_rounded_down_do_not_loop() {
+        struct Float32(Lists);
+        impl Space for Float32 {
+            type Error = (u32, u32);
+            fn row(&mut self, u: u32, out: &mut Vec<u32>) -> Result<(), Self::Error> {
+                self.0.row(u, out)
+            }
+            fn extend(&mut self, i: usize, g: f64) -> Result<f64, Self::Error> {
+                self.0.extend(i, g).map(|x| f64::from(x as f32))
+            }
+            fn priority(&mut self, _: usize, g: f64) -> Result<f64, Self::Error> {
+                Ok(g)
+            }
+        }
+        let arcs = [(0, 1, 0.1), (1, 2, 0.0), (2, 1, 0.0), (2, 3, 0.0)];
+        let found = search(&mut Float32(lists(4, &arcs)), 0, 3).unwrap();
+        assert_eq!(found.path.unwrap().1, [0, 1, 2, 3]);
     }
 
     #[test]
     fn heap_pops_in_order_and_ties_by_counter() {
         let mut heap = Heap::default();
         for (i, p) in [3.0, 1.0, 2.0, 1.0, 0.0, 3.0].into_iter().enumerate() {
-            heap.push((p, i as u64, 0));
+            heap.push((p, i));
         }
-        let order: Vec<u64> = std::iter::from_fn(|| heap.pop()).map(|e| e.1).collect();
+        let order: Vec<usize> = std::iter::from_fn(|| heap.pop()).map(|e| e.1).collect();
         assert_eq!(order, [4, 1, 3, 2, 0, 5]);
     }
 }

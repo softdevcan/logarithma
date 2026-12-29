@@ -385,6 +385,15 @@ def _backend(name, kwargs_of):
     return run
 
 
+def _astar_admissible(g, s, t):
+    """lg.astar with a heuristic that never overestimates but is mostly inconsistent."""
+    rnd = random.Random(len(g))
+    left = nx.single_source_dijkstra_path_length(g.reverse() if g.is_directed() else g, t)
+    h = {v: rnd.choice([0, 0.5, 0.9]) * left.get(v, 100) for v in g}
+    r = lg.astar(g, s, t, lambda u, _: h[u])
+    return r["path"], r["distance"]
+
+
 def _astar_kwargs(g, s, seed):
     """Random target, heuristic (mostly inadmissible: reopened nodes, ties) and cutoff."""
     from fractions import Fraction
@@ -427,6 +436,7 @@ CHECKS: Dict[str, Check] = {
               [f for f in FAMILIES if f != "undirected"]),
         Check("astar", _p2p(lambda g, s, t: (lambda r: (r["path"], r["distance"]))(lg.astar(g, s, t))),
               NONNEG),
+        Check("astar[admissible]", _p2p(_astar_admissible), NONNEG),
         Check("bidirectional_dijkstra",
               _p2p(lambda g, s, t: (lambda r: (r["path"], r["distance"]))(lg.bidirectional_dijkstra(g, s, t))),
               NONNEG),

@@ -405,33 +405,31 @@ def test_multigraph_uses_minimum_parallel_weight():  # fixed 2026-12-09
 # ---------------------------------------------------------------------------
 
 def _reference(G, s, t, h):
-    """The Python loop that the Rust search replaced (v0.9.1)."""
-    g, parent, closed, count = {s: 0.0}, {}, set(), 0
+    """The search as a Python loop: same queue, same order of reads and heuristic calls."""
+    best, expanded, count, steps = {s: 0.0}, set(), 0, 0
     h(s, t)
-    heap, expanded = [(0.0, 0, s)], 0
+    heap = [(0.0, 0, 0.0, [s])]
     while heap:
-        _, _, u = heapq.heappop(heap)
-        if u == t:
-            path = [t]
-            while path[-1] != s:
-                path.append(parent[path[-1]])
-            return {"distance": g[t], "path": path[::-1], "nodes_expanded": expanded, "nodes_generated": count + 1}
-        if u in closed:
+        _, _, g, path = heapq.heappop(heap)
+        u = path[-1]
+        if g > best[u]:
             continue
-        closed.add(u)
-        expanded += 1
+        if u == t:
+            return {"distance": g, "path": path, "nodes_expanded": steps, "nodes_generated": count + 1}
+        expanded.add(u)
+        steps += 1
         for v in G.neighbors(u):
-            if v in closed:
+            if v in expanded and best[v] <= g:
                 continue
             w = G[u][v]
             w = min(d.get("weight", 1) for d in w.values()) if G.is_multigraph() else w.get("weight", 1)
             if w < 0:
                 raise NegativeWeightError(u, v, w, "astar_with_stats")
-            if g[u] + w < g.get(v, math.inf):
-                g[v], parent[v] = g[u] + w, u
+            if g + w < best.get(v, math.inf):
+                best[v] = g + w
                 count += 1
-                heapq.heappush(heap, (g[v] + h(v, t), count, v))
-    return {"distance": math.inf, "path": [], "nodes_expanded": expanded, "nodes_generated": count + 1}
+                heapq.heappush(heap, (best[v] + h(v, t), count, best[v], [*path, v]))
+    return {"distance": math.inf, "path": [], "nodes_expanded": steps, "nodes_generated": count + 1}
 
 
 @pytest.mark.parametrize("cls", [nx.Graph, nx.DiGraph, nx.MultiGraph, nx.MultiDiGraph])
@@ -527,3 +525,50 @@ def test_other_threads_run_during_a_search_without_heuristic():
 def test_path_ends_are_the_arguments():
     path = astar(nx.path_graph(3), 0.0, 2.0)["path"]
     assert path == [0, 1, 2] and [type(v) for v in path] == [float, int, float]
+
+
+# ---------------------------------------------------------------------------
+# 9. Admissible but inconsistent heuristics (fixed 2026-12-29)
+# ---------------------------------------------------------------------------
+
+def _inconsistent():
+    """h(1) = 5 is below the true 10, yet node 2 is expanded at cost 4 before cost 2 is found."""
+    G = nx.DiGraph()
+    G.add_weighted_edges_from([(0, 1, 1), (0, 2, 4), (1, 2, 1), (2, 3, 9)])
+    return G, lambda u, _: 5 if u == 1 else 0
+
+
+def test_admissible_inconsistent_heuristic_is_optimal():
+    G, h = _inconsistent()
+    assert astar(G, 0, 3, h) == {"distance": 11.0, "path": [0, 1, 2, 3]}
+    stats = astar_with_stats(G, 0, 3, h)
+    assert (stats["distance"], stats["nodes_expanded"]) == (11.0, 4)  # node 2 twice
+
+
+def test_plot_trace_follows_astar():
+    from logarithma.visualization.shortest_path_viz import _astar_trace
+
+    G, h = _inconsistent()
+    path, closed, waiting, _, distance = _astar_trace(G, 0, 3, h)
+    assert (path, distance, closed, waiting) == ([0, 1, 2, 3], 11.0, {0, 1, 2}, set())
+
+    assert _astar_trace(_parallel_edge_multigraph(), 0, 2, None)[4] == 8
+    G = nx.Graph()  # reopening nodes around a negative edge would never end
+    G.add_edge(0, 1, weight=-1)
+    G.add_node(2)
+    with pytest.raises(NegativeWeightError, match="plot_astar_search"):
+        _astar_trace(G, 0, 2, None)
+
+
+def test_distance_is_the_cost_of_the_path():
+    """Also when the heuristic overestimates and a node on the path is improved later."""
+    for seed in range(500):
+        rnd = random.Random(seed)
+        G = nx.gnp_random_graph(9, 0.4, seed=seed, directed=True)
+        for _, _, data in G.edges(data=True):
+            data["weight"] = rnd.randint(0, 9)
+        table = [rnd.randint(0, 25) for _ in G]
+        r = astar(G, 0, 8, lambda u, _: table[u])
+        if r["path"]:
+            assert r["distance"] == nx.path_weight(G, r["path"], "weight")
+            assert len(set(r["path"])) == len(r["path"])

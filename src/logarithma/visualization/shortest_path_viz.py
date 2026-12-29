@@ -28,6 +28,9 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Union
 
 import networkx as nx
 
+from logarithma.algorithms._weights import edge_weight
+from logarithma.algorithms.exceptions import validate_weight
+
 try:
     import matplotlib.pyplot as plt
     import matplotlib.patches as mpatches
@@ -80,43 +83,48 @@ def _astar_trace(
 
     g_score: Dict[Any, float] = {node: float('inf') for node in graph.nodes()}
     g_score[source] = 0.0
-    came_from: Dict[Any, Optional[Any]] = {}
 
+    # Entries: (f, tie-break counter, g, trail); a trail is (node, trail of its predecessor).
+    # As in lg.astar, a node is expanded again when a cheaper way to it turns up.
     counter = 0
-    open_heap: List[Tuple[float, int, Any]] = [(h(source, target), counter, source)]
+    open_heap: List[Tuple[float, int, float, Any]] = [(h(source, target), counter, 0.0, (source, None))]
     closed_set: Set[Any] = set()
+    expanded: Set[Any] = set()  # closed at least once; reopened nodes leave closed_set only
     open_set_nodes: Set[Any] = {source}
 
     while open_heap:
-        f, _, current = heapq.heappop(open_heap)
+        _, _, g, trail = heapq.heappop(open_heap)
+        current = trail[0]
+        if g > g_score[current]:
+            continue
         open_set_nodes.discard(current)
 
         if current == target:
             # Reconstruct path
             path: List[Any] = []
-            node = target
-            while node != source:
-                path.append(node)
-                node = came_from[node]
-            path.append(source)
+            while trail is not None:
+                path.append(trail[0])
+                trail = trail[1]
             path.reverse()
-            return path, closed_set, open_set_nodes, g_score, g_score[target]
+            return path, closed_set, open_set_nodes, g_score, g
 
-        if current in closed_set:
-            continue
         closed_set.add(current)
+        expanded.add(current)
 
         for neighbor in graph.neighbors(current):
-            if neighbor in closed_set:
+            if neighbor in expanded and g_score[neighbor] <= g:
                 continue
-            weight = graph[current][neighbor].get('weight', 1)
-            tentative_g = g_score[current] + weight
+            weight = edge_weight(graph, current, neighbor)
+            validate_weight(current, neighbor, weight, "plot_astar_search")
+            tentative_g = float(g + weight)
+            if tentative_g < g:  # a float32 weight rounded the sum down
+                tentative_g = g
             if tentative_g < g_score[neighbor]:
                 g_score[neighbor] = tentative_g
-                came_from[neighbor] = current
+                closed_set.discard(neighbor)
                 f_new = tentative_g + h(neighbor, target)
                 counter += 1
-                heapq.heappush(open_heap, (f_new, counter, neighbor))
+                heapq.heappush(open_heap, (f_new, counter, tentative_g, (neighbor, trail)))
                 open_set_nodes.add(neighbor)
 
     return [], closed_set, open_set_nodes, g_score, float('inf')
@@ -259,6 +267,7 @@ def plot_astar_search(
 
     Raises:
         ImportError: If matplotlib is not installed.
+        NegativeWeightError: If the search meets a negative edge weight.
 
     Example:
         >>> import networkx as nx

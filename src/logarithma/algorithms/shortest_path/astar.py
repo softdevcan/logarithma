@@ -18,7 +18,9 @@ Space Complexity: O(V) — open set can hold all vertices in the worst case.
 
 Optimality conditions:
     - Admissibility:  h(n) ≤ true_cost(n, target)  → guarantees optimal solution
-    - Consistency:    h(n) ≤ w(n,m) + h(m)          → no reopening of nodes needed
+    - Consistency:    h(n) ≤ w(n,m) + h(m)          → no node is expanded twice
+    An admissible but inconsistent heuristic still gives the optimal path; nodes are then
+    expanded again when a cheaper way to them turns up, which can take much longer.
 
 The search runs in the Rust core (``rust/src/lazy_astar.rs``); the heuristic stays a Python
 function. Only the neighbour lists of expanded nodes are read, so a query does not pay for
@@ -203,7 +205,8 @@ def astar_with_stats(
     quality analysis.
 
     Returns the same result as :func:`astar` plus:
-        'nodes_expanded': int — number of nodes extracted from the open set.
+        'nodes_expanded': int — number of expansions; a node counts again each time an
+                          inconsistent heuristic makes the search reopen it.
         'nodes_generated': int — total nodes pushed onto the open set.
 
     The ratio ``nodes_expanded / |V|`` measures heuristic effectiveness:

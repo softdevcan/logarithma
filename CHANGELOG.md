@@ -43,13 +43,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `lg.astar` and `lg.astar_with_stats` run in the Rust core; the heuristic stays your Python
   function. The search reads only the neighbour lists it expands, straight from the NetworkX
   graph, without converting it. Time relative to v0.9.1's
-  Python loop: 0.18–0.41× on random pairs, 0.007–0.40× on near ones; relative to
-  `nx.astar_path`: 0.31–0.42× without a heuristic, 0.39–0.79× with one (Euclidean, great-circle;
+  Python loop: 0.19–0.44× on random pairs, 0.007–0.41× on near ones; relative to
+  `nx.astar_path`: 0.30–0.41× without a heuristic, 0.37–0.81× with one (Euclidean, great-circle;
   medians over 5 pairs, grids and random geometric graphs of 1k–100k nodes,
   `tests/benchmarks/results/2026-12-29_v0.10_lg_astar.json`). Paths, counters, errors and heuristic
-  calls are those of the Python loop. `distance` is now always a Python float, so weights and
+  calls are those of the Python loop, except for the fix under Fixed. `distance` is now always a Python float, so weights and
   heuristic values must convert to one. Adding a `numpy.float32` weight still rounds to float32, but
-  the running sum is a float64: graphs mixing it with other weights can differ in the last digits.
+  the running sum is a float64 and never decreases: graphs mixing it with other weights can differ
+  in the last digits.
   The graph is read through its adjacency, as NetworkX's A* does: a subclass that overrides
   `neighbors()` or `__getitem__` no longer changes the search.
 - NetworkX backend, priority setting: the time the deferred functions wait before converting a
@@ -59,6 +60,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   down 3.1× and conversions 2.5–3.5× (`2026-12-29_v0.10_conversion_probe.json`).
 
 ### Fixed
+- `lg.astar` and `lg.astar_with_stats` could return a path that was not the shortest although the
+  heuristic never overestimated, when it was inconsistent (`h(u) > w(u, v) + h(v)` on some edge):
+  an expanded node was never looked at again. On `0→1 1, 0→2 4, 1→2 1, 2→3 9` with `h(1) = 5` and 0
+  elsewhere they returned 13 instead of 11. Such a node is now expanded again when a cheaper way to
+  it turns up; `nodes_expanded` counts each time, and a very inconsistent heuristic can make the search
+  much longer. A negative weight on an edge back to an expanded node can now be noticed
+  (`NegativeWeightError`). `plot_astar_search` follows the same search; it now raises
+  `NegativeWeightError` too and reads a multigraph's parallel edges as their minimum weight.
 - `lg.floyd_warshall_path`, `lg.bellman_ford_path` and `reconstruct_path` (Floyd-Warshall) never
   returned when float rounding of weights of very different size closed a cycle of predecessors
   (`s→a 1, a→b 1e17, b→a -1e17`: 1 + 1e17 - 1e17 is 0 in float64). They now raise
