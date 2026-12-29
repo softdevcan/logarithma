@@ -151,7 +151,8 @@ def provenance() -> dict:
     except (OSError, subprocess.CalledProcessError):
         sha, dirty = None, None
     return {"git": sha, "git_dirty": dirty, "deferred": sorted(nx_backend.DEFERRED),
-            "convert_seconds_per_item": nx_backend.CONVERT_SECONDS_PER_ITEM}
+            "convert_seconds_per_item": nx_backend.CONVERT_SECONDS_PER_ITEM,
+            "slowness": nx_backend._slowness()}
 
 
 def clear(g):

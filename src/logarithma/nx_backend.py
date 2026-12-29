@@ -161,11 +161,14 @@ _NEEDS_PRED = frozenset({"bidirectional_dijkstra", "bidirectional_shortest_path"
 #: deferred functions, first call minus a later call measured 0.08-0.50 us per
 #: (nodes + arcs) in the median, growing with n (2026-12-12_v0.9.1_first_call_final.json,
 #: raw and cached columns); 0.2 us is low by up to 2.5x at 100k nodes, which converts
-#: early, and high by up to 2.5x at 1k (single_source_shortest_path_length), which converts late.  The estimate is in seconds of
-#: the machine measured: on a slower one, or in a process the OS slows down (Windows power
-#: throttling made a first call 2.2x slower in one run, 2026-12-11_throttling_effect.json),
-#: it is lower still, and the worst case of a query loop is expected to grow with it.
+#: early, and high by up to 2.5x at 1k (single_source_shortest_path_length), which converts late.  Seconds of the
+#: machine measured; _slowness() scales them to the machine and process that run.
 CONVERT_SECONDS_PER_ITEM = 0.2e-6
+#: Seconds the probe conversion of _slowness() takes on the machine
+#: CONVERT_SECONDS_PER_ITEM was measured on (2026-12-29_v0.10_conversion_probe.json).
+PROBE_SECONDS = 50e-6
+#: Bounds of _slowness(): a disturbed probe must not switch the deferral off or make it endless.
+SLOWNESS_RANGE = (0.25, 8.0)
 #: ``G.__networkx_cache__`` key of the deferral clock; NetworkX clears the cache, and so
 #: the clock, whenever G changes through its methods.
 _DEFER_KEY = "logarithma.deferred"
@@ -372,11 +375,47 @@ def _defer(G: nx.Graph) -> bool:
     if started is None or len(started) != 3 or started[2] != owner or now < started[0]:
         cache[_DEFER_KEY] = (now, _conversion_estimate(G), owner)
         return True
-    return now - started[0] < started[1]
+    waited, estimate = now - started[0], started[1]
+    low, high = SLOWNESS_RANGE
+    if waited < low * estimate:
+        return True
+    if waited >= high * estimate:
+        return False
+    return waited < _slowness() * estimate  # probes only when the answer depends on it
+
+
+_slowness_seen: Any = None
+
+
+def _probe_seconds() -> float:
+    """Best of 10 conversions of a fixed graph (100 nodes, 400 arcs)."""
+    G = nx.DiGraph()
+    G.add_nodes_from(range(100))
+    G.add_edges_from((u, (u * 7 + k * 13 + 1) % 100, {"weight": k + 1.0})
+                     for u in range(100) for k in range(4))
+    times = []
+    for _ in range(10):
+        t = time.perf_counter()
+        Graph._compile(G, "weight", True)
+        times.append(time.perf_counter() - t)
+    return min(times)
+
+
+def _slowness() -> float:
+    """How much slower than the machine behind CONVERT_SECONDS_PER_ITEM this process
+    converts (below 1: faster).  Probed once per process, about 1 ms there: a slowdown
+    that starts later (Windows throttles background processes) is not seen, and a probe on
+    a CPU that was idle until then can read high, which converts later."""
+    global _slowness_seen
+    if _slowness_seen is None:
+        low, high = SLOWNESS_RANGE
+        _slowness_seen = min(high, max(low, _probe_seconds() / PROBE_SECONDS))
+    return _slowness_seen
 
 
 def _conversion_estimate(G: nx.Graph) -> float:
-    """Seconds a conversion of G is expected to take (degree sampled: O(1) nodes).
+    """Seconds a conversion of G is expected to take on the machine CONVERT_SECONDS_PER_ITEM
+    was measured on (degree sampled: O(1) nodes).
 
     The sample is the first 32 nodes in G's order: a graph whose first nodes are much
     sparser or denser than the rest is estimated low or high, which only moves the

@@ -150,11 +150,12 @@ more) (`2026-12-28_v0.9.1_query_loop_final.json`, speed probe within 1.22×; rep
 `python scripts/dev/first_call.py --loop --loop-n 1 2 5 20 100 250 1000 --loop-cap 2 --repeat 3
 --save --name v0.9.1_query_loop_final`).
 
-The deferral time is a fixed estimate in seconds (`CONVERT_SECONDS_PER_ITEM`), calibrated on the
-machine above: on a slower or faster machine, or in a process the operating system slows down
-(Windows power throttling made a first call about 2× slower in one run,
-`2026-12-11_throttling_effect.json`), the graph converts relatively earlier or later and the
-worst case of a query loop is expected to grow. With `nx.config.cache_converted_graphs = False`
+The deferral time is an estimate in seconds (`CONVERT_SECONDS_PER_ITEM`, measured on the machine
+above) scaled to the machine that runs: when the decision depends on it, the backend converts a
+100-node graph a few times, once per process (about 1 ms on the machine above), and compares.
+With Windows power throttling as the slower machine, that probe took 3.1× longer and real
+conversions 2.5–3.5× (1k to 100k nodes, `2026-12-29_v0.10_conversion_probe.json`). A slowdown that
+starts after the probe is not seen. With `nx.config.cache_converted_graphs = False`
 these functions always run in NetworkX, since every call would pay the conversion again. After
 another backend call has converted the graph, `single_source_shortest_path_length` takes
 0.16–0.25× NetworkX's time. The four that walk the graph backwards also need the reverse arcs,

@@ -328,6 +328,7 @@ class _Clock:
 def clock(monkeypatch):
     c = _Clock()
     monkeypatch.setattr(nx_backend, "_clock", c)
+    monkeypatch.setattr(nx_backend, "_slowness_seen", 1.0)  # not this machine's speed
     return c
 
 
@@ -365,6 +366,42 @@ def test_deferred_functions_convert_after_about_one_conversion(clock, name):
     assert nx_backend.should_run(name, args, {}) is not True
     clock.now += budget
     assert nx_backend.should_run(name, args, {}) is True
+
+
+@pytest.mark.parametrize("slowness", [0.5, 1.0, 3.0])
+def test_deferral_scales_with_the_machine(clock, monkeypatch, slowness):
+    monkeypatch.setattr(nx_backend, "_slowness_seen", None)
+    monkeypatch.setattr(nx_backend, "_probe_seconds", lambda: slowness * nx_backend.PROBE_SECONDS)
+    G = nx.path_graph(nx_backend.SMALL_UNWEIGHTED_GRAPH, create_using=nx.DiGraph)
+    budget = slowness * nx_backend._conversion_estimate(G)
+    call = ("bidirectional_dijkstra", (G, 0, 5), {})
+    assert nx_backend.should_run(*call) is not True  # starts the clock
+    clock.now += 0.9 * budget
+    assert nx_backend.should_run(*call) is not True
+    clock.now += 0.2 * budget
+    assert nx_backend.should_run(*call) is True
+
+
+def test_probe_runs_once_and_only_when_it_decides(clock, monkeypatch):
+    probes = []
+    monkeypatch.setattr(nx_backend, "_slowness_seen", None)
+    monkeypatch.setattr(nx_backend, "_probe_seconds", lambda: probes.append(1) or 1e9)
+    low, high = nx_backend.SLOWNESS_RANGE
+
+    def ask(waits):  # in units of the estimate, since the first call
+        G = nx.path_graph(nx_backend.SMALL_UNWEIGHTED_GRAPH, create_using=nx.DiGraph)
+        nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {})
+        clock.now += waits * nx_backend._conversion_estimate(G)
+        return nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {}) is True
+
+    assert not ask(0.9 * low) and ask(1.1 * high)
+    assert not probes
+    assert not ask(0.9 * high) and not ask(0.5 * high)  # an absurd probe counts as `high`
+    assert len(probes) == 1
+
+
+def test_probe_measures_this_machine():
+    assert 0 < nx_backend._probe_seconds() < 1
 
 
 def test_one_clock_per_graph(clock):

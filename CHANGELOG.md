@@ -30,6 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (random directed graph, 4 edges per node; `tests/benchmarks/results/2026-12-29_v0.10_lg_floyd_warshall.json`).
   `lg.johnson`, still pure Python, is now the slower of the two on such sparse graphs too:
   18× at 1,000 and 15× at 2,000 nodes (`2026-12-29_v0.10_lg_fw_vs_johnson.json`).
+- NetworkX backend, priority setting: the time the deferred functions wait before converting a
+  graph follows the machine's speed instead of being fixed in seconds. A small conversion, timed
+  once per process and only when the decision depends on it (about 1 ms), gives the factor
+  (limited to 0.25–8). With Windows power throttling as the slower machine the probe slowed
+  down 3.1× and conversions 2.5–3.5× (`2026-12-29_v0.10_conversion_probe.json`).
 
 ### Fixed
 - `lg.floyd_warshall_path`, `lg.bellman_ford_path` and `reconstruct_path` (Floyd-Warshall) never
