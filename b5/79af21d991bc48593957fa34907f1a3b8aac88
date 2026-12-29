@@ -1,0 +1,42 @@
+rust/src/fw.rs
+  s_668756648b4722::t_5c4c68ba1e1e01 9-10,36-37,117,121-122,124-125,141-151,153,206,213-238,403-437
+  s_668756648b4722::t_6c3c4dd988955e 31-32,114,123,126-140,180,184,283,303-305
+README.md
+  s_668756648b4722::t_3ea757cfbb140f 257,279
+src/logarithma/algorithms/shortest_path/floyd_warshall.py
+  s_668756648b4722::t_5c4c68ba1e1e01 33-34,58,119-127,132-137,139-142,175-176,178-179,182
+rust/src/py.rs
+  s_668756648b4722::t_5c4c68ba1e1e01 9,17,1090-1092,1169-1273
+  s_668756648b4722::t_275e5285b88b19 1286
+tests/benchmarks/results/2026-12-29_v0.10_lg_fw_vs_johnson.json
+  s_668756648b4722::t_f081bc81f5013a 1-48
+llms.txt
+  s_668756648b4722::t_3ea757cfbb140f 27
+rust/CLAUDE.md
+  s_668756648b4722::t_3ea757cfbb140f 13-14
+tests/unit/test_floyd_warshall.py
+  s_668756648b4722::t_275e5285b88b19 316-449
+CHANGELOG.md
+  s_668756648b4722::t_3ea757cfbb140f 24-27,29-32
+tests/benchmarks/results/2026-12-29_v0.10_lg_floyd_warshall.json
+  s_668756648b4722::t_f081bc81f5013a 10-14,24-27,32-35,38-43,47-50,53-58,61-75,77-80,83-88,91
+  s_668756648b4722::t_7513e98a9a766b 1-9,15-23,28-31,36-37,44-46,51-52,59-60,76,81-82,89-90,92
+scripts/dev/bench.py
+  s_668756648b4722::t_f081bc81f5013a 78-82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.8",
+  "base_commit_sha": "b579af21d991bc48593957fa34907f1a3b8aac88",
+  "prompts": {},
+  "sessions": {
+    "s_668756648b4722": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8610cf30-887f-4e4f-a214-db3c58d59b18",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "softdevcan <akyildirimcan@gmail.com>"
+    }
+  }
+}
