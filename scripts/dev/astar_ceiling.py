@@ -14,6 +14,10 @@ A Rust kernel would still call the heuristic as often as NetworkX does, so for e
     ceiling_first  = (convert + h) / nx   best case for the first call
 
 Both are lower bounds on the ratio (kernel time taken as 0); above 1 a Rust A* cannot win.
+Since v0.10 the backend has that kernel, so its own time / nx is measured too:
+
+    first     nx.astar_path(backend="logarithma") on a graph not yet converted
+    cached    the same call once the conversion is cached
 Graphs: a grid with 8 neighbours and random geometric graphs, weights = length x U(1, 1.3)
 in the heuristic's own metric (great-circle for haversine), so every heuristic is admissible; pairs: random and near (about 10 hops apart).
 """
@@ -94,6 +98,7 @@ def main() -> None:
     ap.add_argument("--sizes", nargs="+", type=int, default=[1000, 10000, 100000])
     ap.add_argument("--pairs", type=int, default=7)
     ap.add_argument("--repeat", type=int, default=3)
+    ap.add_argument("--name", default="astar_ceiling")
     ap.add_argument("--save", action="store_true")
     a = ap.parse_args()
     throttling = no_power_throttling()
@@ -125,7 +130,15 @@ def main() -> None:
                         took = best(run, a.repeat)
                         in_h = max(0.0, best(lambda: replay(h, calls), a.repeat)
                                    - best(lambda: bare(calls), a.repeat)) if calls else 0.0
-                        got.append({"nx_s": took, "h_s": in_h, "calls": len(calls),
+                        def ours():
+                            return nx.astar_path(G, s, t, heuristic=h, backend="logarithma")
+                        firsts = []
+                        for _ in range(a.repeat):
+                            G.__networkx_cache__.clear()
+                            firsts.append(best(ours, 1))
+                        cached = best(ours, a.repeat)
+                        got.append({"first": min(firsts) / took, "cached": cached / took,
+                                    "nx_s": took, "h_s": in_h, "calls": len(calls),
                                     "ceiling_cached": in_h / took, "ceiling_first": (convert + in_h) / took})
                     row = {"graph": make.__name__, "n": len(G), "m": G.number_of_edges(), "heuristic": name,
                            "pairs": kind, "convert_s": convert,
@@ -133,14 +146,15 @@ def main() -> None:
                     rows.append(row)
                     print(f"{make.__name__:9s} n={len(G):6d} {name:23s} {kind:6s} nx={row['nx_s'] * 1e3:9.3f} ms  "
                           f"calls={row['calls']:7.0f}  cached>={row['ceiling_cached']:.2f}x  "
-                          f"first>={row['ceiling_first']:.2f}x", flush=True)
+                          f"first>={row['ceiling_first']:.2f}x  measured cached={row['cached']:.2f}x first={row['first']:.2f}x",
+                          flush=True)
         probes[f"after {n}"] = speed_probe()
     report = {"date": dt.date.today().isoformat(), "python": platform.python_version(), "networkx": nx.__version__,
               "cpu_count": os.cpu_count(), "platform": platform.platform(), "power_throttling": throttling,
               "speed_probe_s": probes, "speed_drift": probe_drift(probes), "pairs": a.pairs, "repeat": a.repeat,
-              "note": "medians over the pairs, each column on its own; ratios are lower bounds", "rows": rows}
+              "note": "medians over the pairs, each column on its own; ceiling_* are lower bounds", "rows": rows}
     if a.save:
-        f = ROOT / "tests" / "benchmarks" / "results" / f"{report['date']}_v0.10_astar_ceiling.json"
+        f = ROOT / "tests" / "benchmarks" / "results" / f"{report['date']}_v0.10_{a.name}.json"
         f.write_text(json.dumps(report, indent=2), encoding="utf-8")
         print(f"saved {f.relative_to(ROOT)}")
 

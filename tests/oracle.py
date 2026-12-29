@@ -385,6 +385,20 @@ def _backend(name, kwargs_of):
     return run
 
 
+def _astar_kwargs(g, s, seed):
+    """Random target, heuristic (mostly inadmissible: reopened nodes, ties) and cutoff."""
+    from fractions import Fraction
+
+    rnd = random.Random(seed)
+    kind = seed % 7
+    pick = [None, lambda: rnd.randint(0, 3), lambda: rnd.uniform(0, 12), lambda: rnd.choice([0, 1.5, INF, True]),
+            lambda: rnd.randint(-4, 4), lambda: rnd.choice([0, 1, 2, 1.0] * 10 + [Fraction(1, 2)]),
+            lambda: rnd.choice([0.0, 2.0] * 20 + [float("nan")])][kind]
+    values = pick and {v: pick() for v in g}
+    return {"source": s, "target": rnd.choice(list(g)), "heuristic": values and (lambda u, v: values[u]),
+            "cutoff": rnd.choice([None, None, 0, 3, 7.5])}
+
+
 #: (k, t) pairs the forced breaking_barrier_sssp checks run with.
 BB_FORCED_KT = [(1, 1), (2, 1), (2, 2), (3, 2), (4, 3)]
 
@@ -452,6 +466,8 @@ CHECKS: Dict[str, Check] = {
         Check("nx:floyd_warshall_predecessor_and_distance",
               _backend("floyd_warshall_predecessor_and_distance",
                        lambda g, s, seed: {"weight": None} if seed % 5 == 0 else {})),
+        Check("nx:astar_path", _backend("astar_path", _astar_kwargs)),
+        Check("nx:astar_path_length", _backend("astar_path_length", _astar_kwargs)),
         Check("nx:negative_edge_cycle", _backend("negative_edge_cycle", lambda g, s, seed: {})),
     ]
 }

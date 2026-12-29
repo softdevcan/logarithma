@@ -21,6 +21,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   graphs where only some edges have the weight, and a few rare cases (float weights of zero on
   self-loops or in multigraphs, undirected views whose two directions differ).
 
+- NetworkX backend: `astar_path` and `astar_path_length`, with NetworkX's results, errors and
+  heuristic calls (same order, each made once). The heuristic stays your Python function. On a
+  graph already converted a query took 0.04–0.10× NetworkX's time without a heuristic and
+  0.10–0.65× with one (Euclidean, great-circle; medians over 5 pairs, grids and random geometric
+  graphs of 1k–100k nodes). A first call with a heuristic would take 1.4–3× on random pairs from 10k nodes
+  on, and up to 884× on near ones, so with the priority setting both functions stay in NetworkX until about one
+  conversion's time has passed, like `bidirectional_dijkstra`
+  (`tests/benchmarks/results/2026-12-29_v0.10_astar_backend.json`). Heuristic values that float64
+  arithmetic does not reproduce (NaN, Fraction, ints beyond 2**53, ...) hand the query to NetworkX.
+
 ### Changed
 - `lg.floyd_warshall` and `lg.floyd_warshall_path` run on the Rust kernel. Results and errors are
   those of the Python loop they replace: distances (floats), predecessors among equal-length

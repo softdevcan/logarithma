@@ -39,6 +39,8 @@ _FUNCTIONS = (
     "johnson",
     "floyd_warshall",
     "floyd_warshall_predecessor_and_distance",
+    "astar_path",
+    "astar_path_length",
     "betweenness_centrality",
     "closeness_centrality",
 )

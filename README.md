@@ -8,7 +8,7 @@
 
 **Use logarithma when your NetworkX code spends time in shortest paths or centrality.** Install
 it and set `NETWORKX_BACKEND_PRIORITY=logarithma`: the same NetworkX calls (Dijkstra, BFS and
-Bellman-Ford families, Johnson, Floyd-Warshall, betweenness and closeness centrality) run on a Rust core and
+Bellman-Ford families, Johnson, Floyd-Warshall, A*, betweenness and closeness centrality) run on a Rust core and
 return the same distances, the same path among equal-length paths, the same floats and the same
 exceptions — NetworkX's own shortest-path, betweenness and closeness test suites pass on it.
 
@@ -108,6 +108,12 @@ Supported (NetworkX ≥ 3.4; tested on 3.4, 3.5, 3.6 and 3.7):
   `floyd_warshall_predecessor_and_distance`. First call, conversion included: 0.24–0.25×
   NetworkX's time at 12 nodes, 0.02–0.03× at 64, 0.008–0.012× at 200
   (`tests/benchmarks/results/2026-12-28_v0.10_floyd_warshall.json`, one run).
+- A*: `astar_path`, `astar_path_length`; the heuristic stays your Python function. On a graph
+  already converted: 0.04–0.10× NetworkX's time without a heuristic, 0.10–0.65× with one
+  (`tests/benchmarks/results/2026-12-29_v0.10_astar_backend.json`, one run). A single query on a
+  fresh graph is usually faster in NetworkX, so the priority setting converts only after
+  repeated queries. The heuristic must not change the graph while it runs: the backend reads its
+  converted copy.
 - Centrality: `betweenness_centrality` (all options: `k`/`seed` sampling, `endpoints`,
   `normalized`, `weight`) and `closeness_centrality` (`u`, `distance`, `wf_improved`) — the same
   floats bit for bit, computed in parallel on all cores (limit with `RAYON_NUM_THREADS=<n>`).

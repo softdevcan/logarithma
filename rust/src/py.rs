@@ -11,6 +11,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use pyo3::{PyTraverseError, PyVisit};
 
+use crate::astar::{self, Outcome};
 use crate::bf;
 use crate::bfs;
 use crate::centrality;
@@ -44,6 +45,13 @@ type FwResult<'py> = (
     &'static str,
     Option<Bound<'py, PyDict>>,
     Option<Bound<'py, PyDict>>,
+);
+
+/// `(status, (path, its arc weights), heuristic values)` of A*.
+type AstarResult<'py> = (
+    &'static str,
+    Option<(Bound<'py, PyList>, Bound<'py, PyList>)>,
+    Vec<Bound<'py, PyAny>>,
 );
 
 /// `(levels, paths)` of a BFS, each present only when requested.
@@ -151,6 +159,29 @@ fn weight_value(raw: &Bound<'_, PyAny>) -> Result<(f64, Kind), &'static str> {
         Ok(w) => Ok((w, Kind::Other)),
         Err(e) if e.is_instance_of::<PyOverflowError>(raw.py()) => Err("out of float64 range"),
         Err(_) => Err("not a real number"),
+    }
+}
+
+/// A heuristic's value as f64 when Python's arithmetic with it is f64 arithmetic: exact
+/// `float`, `int`/`bool` up to 2**53, `numpy.float64` (`np_float64`: its type, looked up once).
+fn heuristic_value<'py>(
+    raw: &Bound<'py, PyAny>,
+    np_float64: &mut Option<Bound<'py, PyAny>>,
+) -> PyResult<Option<f64>> {
+    match weight_value(raw) {
+        Ok((x, Kind::Other)) => {
+            if np_float64.is_none() {
+                let modules = raw.py().import("sys")?.getattr("modules")?;
+                *np_float64 = match modules.cast::<PyDict>()?.get_item("numpy")? {
+                    Some(numpy) => numpy.getattr_opt("float64")?,
+                    None => None,
+                };
+            }
+            let known = np_float64.as_ref().is_some_and(|t| raw.get_type().is(t));
+            Ok(known.then_some(x))
+        }
+        Ok((x, _)) => Ok(Some(x)),
+        Err(_) => Ok(None),
     }
 }
 
@@ -1145,6 +1176,57 @@ impl PyCsrGraph {
             py.check_signals()?;
         }
         Ok(("ok", Some(dist), Some(pred)))
+    }
+
+    /// NetworkX `astar_path`: `("ok", (path, weights of its arcs), [])`, `("nopath", None,
+    /// [])`, or `("networkx", None, calls)` when a heuristic value or a priority is not
+    /// reproducible in f64. `calls`: what `heuristic` returned, in order, so that NetworkX
+    /// can be run without calling it again for these. `heuristic` None: zero.
+    fn astar<'py>(
+        &self,
+        py: Python<'py>,
+        source: Bound<'py, PyAny>,
+        target: Bound<'py, PyAny>,
+        heuristic: Option<Bound<'py, PyAny>>,
+        cutoff: Option<f64>,
+    ) -> PyResult<AstarResult<'py>> {
+        let (s, t) = (self.index_of(py, &source)?, self.index_of(py, &target)?);
+        let (csr, int) = (&self.csr, self.int_dist);
+        let mut sc = self.take_scratch();
+        let mut calls = Vec::new();
+        let out = match &heuristic {
+            None => {
+                py.detach(|| astar::astar_in(csr, &mut sc, s, t, cutoff, int, |_| Ok(Some(0.0))))
+            }
+            Some(h) => {
+                let nodes = self.nodes.bind(py);
+                let mut np_float64 = None;
+                astar::astar_in(csr, &mut sc, s, t, cutoff, int, |v| {
+                    if calls.len() % 1024 == 1023 {
+                        py.check_signals()?; // a heuristic written in C never checks
+                    }
+                    let raw = h.call1((nodes.get_item(v)?, &target))?;
+                    let value = heuristic_value(&raw, &mut np_float64);
+                    calls.push(raw);
+                    value
+                })
+            }
+        };
+        self.give_scratch(sc);
+        let ids = match out? {
+            Outcome::Path(ids) => ids,
+            Outcome::NoPath => return Ok(("nopath", None, vec![])),
+            Outcome::Unsupported => return Ok(("networkx", None, calls)),
+        };
+        let weights = PyList::empty(py);
+        for arc in ids.windows(2) {
+            let w = csr
+                .neighbors(arc[0] as usize)
+                .find(|&(v, _)| v == arc[1] as usize)
+                .map_or(f64::NAN, |(_, w)| w);
+            weights.append(self.dist_obj(py, w, false)?)?;
+        }
+        Ok(("ok", Some((self.node_path(py, &ids)?, weights)), vec![]))
     }
 
     /// Bidirectional BFS (NetworkX `bidirectional_shortest_path`): the path, or

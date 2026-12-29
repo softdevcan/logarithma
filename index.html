@@ -623,7 +623,8 @@ lg.dijkstra_batch(g, ['s', 'a'])         # many sources in parallel</code></pre>
         (<code>bellman_ford_*</code>, <code>single_source_bellman_ford*</code>,
         <code>all_pairs_bellman_ford_path[_length]</code>, <code>negative_edge_cycle</code>,
         <code>find_negative_cycle</code>, <code>johnson</code>); <code>floyd_warshall</code> and
-        <code>floyd_warshall_predecessor_and_distance</code>; <code>betweenness_centrality</code>
+        <code>floyd_warshall_predecessor_and_distance</code>; <code>astar_path[_length]</code>
+        (the heuristic stays a Python function); <code>betweenness_centrality</code>
         and <code>closeness_centrality</code> (bit-identical floats, parallel; limit threads with
         <code>RAYON_NUM_THREADS</code>). Generic entry points such as <code>nx.shortest_path</code>
         reach the backend only through the priority setting. Run by NetworkX itself: negative
@@ -631,7 +632,7 @@ lg.dijkstra_batch(g, ['s', 'a'])         # many sources in parallel</code></pre>
         numeric weights, small graphs (under 64 nodes; 96 for unweighted functions, 16 for
         centrality, 8 for Floyd-Warshall), weight functions; for Floyd-Warshall also bool weights
         and, on NetworkX 3.4–3.6, negative cycles and graphs where only some edges have the weight. With the priority setting,
-        <code>bidirectional_dijkstra</code>,
+        <code>bidirectional_dijkstra</code>, <code>astar_path[_length]</code>,
         <code>single_source_shortest_path_length</code> and
         <code>single_target_shortest_path[_length]</code> stay in NetworkX on a graph not yet
         converted for the call until about one conversion's wall-clock time has passed, then

@@ -115,12 +115,17 @@ FLOYD_WARSHALL = (
     "floyd_warshall",
     "floyd_warshall_predecessor_and_distance",
 )
+#: NetworkX astar.py: the heuristic stays a Python function.
+ASTAR = (
+    "astar_path",
+    "astar_path_length",
+)
 #: Shortest-path centralities (weight=None / distance=None: BFS, weights ignored).
 CENTRALITY = (
     "betweenness_centrality",
     "closeness_centrality",
 )
-FUNCTIONS = DIJKSTRA + UNWEIGHTED + BELLMAN_FORD + FLOYD_WARSHALL + CENTRALITY
+FUNCTIONS = DIJKSTRA + UNWEIGHTED + BELLMAN_FORD + FLOYD_WARSHALL + ASTAR + CENTRALITY
 #: Parameter that names the edge attribute, when it is not ``weight``.
 _ATTR_PARAM = {"closeness_centrality": "distance"}
 #: Memory for one parallel batch of betweenness sources (each holds O(nodes reached),
@@ -146,7 +151,9 @@ CHEAP = frozenset({"bidirectional_shortest_path", "single_source_shortest_path_l
 #: 2.7x the better of "always NetworkX" and "convert first".
 #: Measured: tests/benchmarks/results/2026-12-12_v0.9.1_first_call_final.json (raw =
 #: conversion included) and 2026-12-28_v0.9.1_query_loop_final.json.
-DEFERRED = CHEAP | {"bidirectional_dijkstra", "single_target_shortest_path"}
+#: A*: with a heuristic, a conversion plus the heuristic's own calls already exceed NetworkX's
+#: time on a first call (2026-12-29_v0.10_astar_ceiling.json, ceiling_first).
+DEFERRED = CHEAP | {"bidirectional_dijkstra", "single_target_shortest_path", *ASTAR}
 #: Deferred functions that never convert a graph themselves: converted, the backend
 #: answers bidirectional_shortest_path only 0.32-1.40x NetworkX's time (cached column,
 #: slower at 1k nodes) while a conversion costs 37-1877 of its queries (raw column of
@@ -234,6 +241,12 @@ def convert_from_nx(
         attr = _UNIT
     if not isinstance(attr, str):
         raise NotImplementedError("logarithma backend: weight must be an attribute name")
+    if preserve_node_attrs:
+        # A* with a heuristic: NetworkX asks for the node attributes too and does not take
+        # a conversion made without them; this backend keeps none, so any will do
+        g = _cached_conversion(G, attr)
+        if g is not None:
+            return g
     try:
         g = Graph._compile(G, attr)
     except InvalidWeightError:
@@ -243,6 +256,19 @@ def convert_from_nx(
         return _Delegate(G)
     g._source = weakref.ref(G)
     return g
+
+
+def _cached_conversion(G: nx.Graph, attr: str) -> Any:
+    """The conversion of G for weight ``attr`` that NetworkX's cache holds, or None."""
+    if _is_view(G) or not getattr(nx.config, "cache_converted_graphs", True):
+        return None
+    cache = getattr(G, "__networkx_cache__", None) or {}
+    for g in cache.get("backends", {}).get(BACKEND, {}).values():
+        if isinstance(g, Graph):
+            for c in (g, *_OTHER_WEIGHTS.get(g, {}).values()):
+                if c.weight == attr:
+                    return c
+    return None
 
 
 class _Delegate:
@@ -475,7 +501,7 @@ def _source_graph(G: Any) -> nx.Graph:
 
 
 def _networkx(name: str, G: Any, *args: Any, **kwargs: Any) -> Any:
-    if name in DIJKSTRA + BELLMAN_FORD + FLOYD_WARSHALL and isinstance(G, Graph) and G.weight == _UNIT:
+    if name in DIJKSTRA + BELLMAN_FORD + FLOYD_WARSHALL + ASTAR and isinstance(G, Graph) and G.weight == _UNIT:
         kwargs["weight"] = None
     return getattr(nx, name)(_source_graph(G), *args, backend="networkx", **kwargs)
 
@@ -947,6 +973,54 @@ def floyd_warshall_predecessor_and_distance(G, weight="weight"):
 
 def floyd_warshall(G, weight="weight"):
     return _floyd_warshall("floyd_warshall", G, weight, False)
+
+
+# ---------------------------------------------------------------------------
+# A* (NetworkX: astar.py)
+# ---------------------------------------------------------------------------
+
+
+def _replay(calls: list, heuristic: Any) -> Any:
+    """``heuristic``, answering its first calls from ``calls``: NetworkX makes the same
+    calls in the same order, so the user's function runs once for each."""
+    known = iter(calls)
+
+    def h(u, v):
+        for value in known:
+            return value
+        return heuristic(u, v)
+
+    return h
+
+
+def _astar(name, G, source, target, heuristic, weight, cutoff):
+    """``(path, weights of its arcs)``, or None and the result of NetworkX's own code."""
+    calls: list = []
+    if not _delegated(G) and _plain(cutoff) and not (type(cutoff) is int and abs(cutoff) > 2**53):
+        if name == "astar_path_length" and (source not in G or target not in G):
+            raise nx.NodeNotFound(f"Either source {source} or target {target} is not in G")
+        for role, node in (("Source", source), ("Target", target)):
+            if node not in G:
+                raise nx.NodeNotFound(f"{role} {node} is not in G")
+        limit = float(cutoff) if cutoff else None  # NetworkX: `if cutoff and ...`
+        status, found, calls = G._core.astar(source, target, heuristic, limit)
+        if status == "ok":
+            return found, None
+        if status == "nopath":
+            raise nx.NetworkXNoPath(f"Node {target} not reachable from {source}")
+    if calls:
+        heuristic = _replay(calls, heuristic)
+    return None, _networkx(name, G, source, target, heuristic, weight=weight, cutoff=cutoff)
+
+
+def astar_path(G, source, target, heuristic=None, weight="weight", *, cutoff=None):
+    found, result = _astar("astar_path", G, source, target, heuristic, weight, cutoff)
+    return result if found is None else found[0]
+
+
+def astar_path_length(G, source, target, heuristic=None, weight="weight", *, cutoff=None):
+    found, result = _astar("astar_path_length", G, source, target, heuristic, weight, cutoff)
+    return result if found is None else sum(found[1])
 
 
 # ---------------------------------------------------------------------------
