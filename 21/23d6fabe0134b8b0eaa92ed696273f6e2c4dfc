@@ -1,0 +1,51 @@
+scripts/dev/lg_bidirectional.py
+  s_668756648b4722::t_3af5335e2a89e2 1-2,4-25,27-37,43-81,83-93
+  s_668756648b4722::t_d9842e3b7a8c6d 3,26,38-42,82
+index.html
+  s_668756648b4722::t_d9842e3b7a8c6d 927-930
+src/logarithma/algorithms/shortest_path/bidirectional_dijkstra.py
+  s_668756648b4722::t_f25347720109a6 13-16,25-26,28,46,54-55,58-60,71-80,82-83
+README.md
+  s_668756648b4722::t_d9842e3b7a8c6d 268-269
+rust/src/lib.rs
+  s_668756648b4722::t_f25347720109a6 15
+src/logarithma/graph.py
+  s_668756648b4722::t_f25347720109a6 54,107,118
+src/logarithma/algorithms/shortest_path/_compiled.py
+  s_668756648b4722::t_d9842e3b7a8c6d 58
+rust/src/py.rs
+  s_668756648b4722::t_d4cee5cb72d175 24,1804
+  s_668756648b4722::t_f25347720109a6 229-265,289-291,1547-1548,1552,1554,1560-1570,1581-1614,1626,1658,1660-1662,1675,1683-1684,1714,1720,1730-1732,1736-1803,1805-1815,1828
+tests/unit/test_bidirectional_dijkstra.py
+  s_668756648b4722::t_d9842e3b7a8c6d 16-17,226-286
+CHANGELOG.md
+  s_668756648b4722::t_d9842e3b7a8c6d 63-66,73
+  s_668756648b4722::t_6de91863ba9976 67-72
+rust/CLAUDE.md
+  s_668756648b4722::t_d9842e3b7a8c6d 18-19
+tests/benchmarks/results/2026-12-30_v0.10_lg_bidirectional.json
+  s_668756648b4722::t_3af5335e2a89e2 1-8,13,15,17-24,31-37,44-50,57-63,70-76,83-89,96-102,109-115,122-128,135-137
+  s_668756648b4722::t_d9842e3b7a8c6d 9-12,14,16,25-30,38-43,51-56,64-69,77-82,90-95,103-108,116-121,129-134
+src/logarithma/algorithms/exceptions.py
+  s_668756648b4722::t_6d9d9449ebf94c 235
+rust/src/sssp.rs
+  s_668756648b4722::t_f25347720109a6 33,36,42
+rust/src/lazy_bidirectional.rs
+  s_668756648b4722::t_f25347720109a6 1-204
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.8",
+  "base_commit_sha": "2123d6fabe0134b8b0eaa92ed696273f6e2c4dfc",
+  "prompts": {},
+  "sessions": {
+    "s_668756648b4722": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8610cf30-887f-4e4f-a214-db3c58d59b18",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "softdevcan <akyildirimcan@gmail.com>"
+    }
+  }
+}
