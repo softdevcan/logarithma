@@ -5,6 +5,7 @@
 
 pub mod astar;
 pub mod bf;
+pub mod bf_passes;
 pub mod bfs;
 pub mod centrality;
 pub mod fw;

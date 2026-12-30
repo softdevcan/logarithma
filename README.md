@@ -239,7 +239,7 @@ print(result['path'])      # ['A', 'B', 'C']
 0.30–0.41× `nx.astar_path`'s time without a heuristic, 0.37–0.81× with one
 (grids and random geometric graphs, 1k–100k nodes, `tests/benchmarks/results/2026-12-29_v0.10_lg_astar.json`).
 
-**Bellman-Ford** — `O(V·E)`, supports negative-weight edges and cycle detection
+**Bellman-Ford** — `O(V·E)`, supports negative-weight edges and cycle detection; runs on the Rust core
 
 ```python
 from logarithma import bellman_ford, bellman_ford_path, NegativeCycleError

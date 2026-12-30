@@ -49,6 +49,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `lg.johnson` takes 0.45 s.
   Nodes in the results are always the graph's own node objects: when an edge was added with an
   equal key of another type (`1.0` for node `1`), predecessors used to show the edge's.
+- `lg.bellman_ford` and `lg.bellman_ford_path` run in the Rust core. Results and errors are those
+  of the Python loop they replace: distances, predecessors among equal-length paths, dict order,
+  the cycle in a `NegativeCycleError`, and a weight that cannot be added to a float (`"3"`,
+  `None`) raises only if the search reaches its edge. `lg.bellman_ford` took 0.18–0.31× the time of
+  v0.9.1 and 0.23–0.52× that of `nx.bellman_ford_predecessor_and_distance` in NetworkX's own Python
+  (100–100,000 nodes, random directed graph, 4 edges per node, no negative weights;
+  `tests/benchmarks/results/2026-12-30_v0.10_lg_bellman_ford.json`). Differences: with several such
+  weights another one may be reported first, and in a graph that also has a negative cycle the
+  weight's error can come instead of the `NegativeCycleError`; distances are always Python floats, and
+  `numpy.float32` weights are summed in float64 instead of being rounded at each step; nodes are
+  the graph's own node objects, as in `lg.johnson`.
 - `lg.astar` and `lg.astar_with_stats` run in the Rust core; the heuristic stays your Python
   function. The search reads only the neighbour lists it expands, straight from the NetworkX
   graph, without converting it. Time relative to v0.9.1's

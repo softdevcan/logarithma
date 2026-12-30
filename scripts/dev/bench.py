@@ -40,6 +40,9 @@ ALGOS = {
     "dijkstra": lambda g, s: lg.dijkstra(g, s),
     "breaking_barrier_sssp": lambda g, s: lg.breaking_barrier_sssp(g, s),
     "bellman_ford": lambda g, s: lg.bellman_ford(g, s),
+    "lg.bellman_ford_path": lambda g, s: lg.bellman_ford_path(g, s, len(g) - 1),
+    "lg.bellman_ford v0.9.1": lambda g, s: _released("bellman_ford")(g, s),  # pure Python; needs the git history
+    "nx.bellman_ford": lambda g, s: nx.bellman_ford_predecessor_and_distance(g, s, backend="networkx"),
     "bfs": lambda g, s: lg.bfs(g, s),
     "nx.dijkstra": lambda g, s: nx.single_source_dijkstra_path_length(g, s),
     "graph_conversion": lambda g, s: lg.Graph.from_networkx(g),
@@ -83,7 +86,7 @@ ALGOS = {
     "lg.floyd_warshall_path": lambda g, s: lg.floyd_warshall_path(g, s, len(g) - 1),
     "lg.johnson": lambda g, s: lg.johnson(g),
     "lg.johnson_path": lambda g, s: lg.johnson_path(g, s, len(g) - 1),
-    "lg.johnson v0.9.1": lambda g, s: _released_johnson()(g),  # pure Python; needs the git history
+    "lg.johnson v0.9.1": lambda g, s: _released("johnson")(g),  # pure Python; needs the git history
     # centrality (v0.9): all sources, so use small sizes (e.g. --sizes 1000 2000)
     "nx.betweenness": lambda g, s: nx.betweenness_centrality(g),
     "betweenness backend (first call)": lambda g, s: (
@@ -111,15 +114,16 @@ def _compiled(g):
     return _CACHE[key]
 
 
-def _released_johnson():
-    """lg.johnson of the v0.9.1 tag."""
-    if "johnson" not in _CACHE:
-        src = subprocess.run(["git", "show", "v0.9.1:src/logarithma/algorithms/shortest_path/johnson.py"],
+def _released(name):
+    """lg.<name> of the v0.9.1 tag, for functions in shortest_path/<name>.py."""
+    key = ("released", name)
+    if key not in _CACHE:
+        src = subprocess.run(["git", "show", f"v0.9.1:src/logarithma/algorithms/shortest_path/{name}.py"],
                              cwd=ROOT, capture_output=True, check=True).stdout.decode("utf-8")
-        mod = types.ModuleType("johnson_released")
-        exec(compile(src, "johnson.py@v0.9.1", "exec"), mod.__dict__)
-        _CACHE["johnson"] = mod.johnson
-    return _CACHE["johnson"]
+        mod = types.ModuleType(f"{name}_released")
+        exec(compile(src, f"{name}.py@v0.9.1", "exec"), mod.__dict__)
+        _CACHE[key] = getattr(mod, name)
+    return _CACHE[key]
 
 
 def _far(g):

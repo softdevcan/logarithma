@@ -14,6 +14,7 @@ use pyo3::{PyTraverseError, PyVisit};
 
 use crate::astar::{self, Outcome};
 use crate::bf;
+use crate::bf_passes::Passes;
 use crate::bfs;
 use crate::centrality;
 use crate::fw::{self, Fw, NONE};
@@ -1356,6 +1357,85 @@ fn row_dicts<'py>(
     Ok((dist, pred))
 }
 
+/// Finished single-source run behind `lg.bellman_ford` and `lg.bellman_ford_path`. Nodes
+/// are positions `0..n`; the Python side reads the graph and its weights.
+#[pyclass(module = "logarithma._core", frozen)]
+struct BellmanFord {
+    run: Passes,
+    source: u32,
+    /// Negative cycle (see `Passes::negative_cycle`), else None.
+    #[pyo3(get)]
+    cycle: Option<Vec<u32>>,
+}
+
+#[pymethods]
+impl BellmanFord {
+    /// `both_ways`: every edge is an arc `u -> v` followed by `v -> u`.
+    #[new]
+    fn new(
+        py: Python<'_>,
+        n: usize,
+        source: u32,
+        edges: Vec<(u32, u32, f64)>,
+        both_ways: bool,
+    ) -> PyResult<Self> {
+        if n >= NONE as usize
+            || source as usize >= n
+            || edges.iter().any(|a| a.0.max(a.1) as usize >= n)
+        {
+            return Err(PyIndexError::new_err("node out of range"));
+        }
+        let (arcs, mut run) = py.detach(|| {
+            let arcs = if both_ways {
+                let both = |(u, v, w)| [(u, v, w), (v, u, w)];
+                edges.into_iter().flat_map(both).collect()
+            } else {
+                edges
+            };
+            (arcs, Passes::new(n, source as usize))
+        });
+        // Ctrl+C is checked between blocks of about 2**26 arcs (at least one pass)
+        let block = ((1usize << 26) / arcs.len().max(1)).max(1);
+        let mut left = n - 1;
+        while left > 0 {
+            let passes = left.min(block);
+            if !py.detach(|| (0..passes).all(|_| run.pass(&arcs))) {
+                break;
+            }
+            left -= passes;
+            py.check_signals()?;
+        }
+        let cycle = py.detach(|| run.negative_cycle(&arcs));
+        Ok(BellmanFord { run, source, cycle })
+    }
+
+    /// Distance of node `v`; infinity if not reached.
+    fn distance(&self, v: usize) -> PyResult<f64> {
+        let d = self.run.dist.get(v).copied();
+        d.ok_or_else(|| PyIndexError::new_err("node out of range"))
+    }
+
+    /// Positions of the nodes on the path to a reached node `v`; None if the
+    /// predecessors form a cycle (see `Passes::path`).
+    fn path(&self, v: u32) -> PyResult<Option<Vec<u32>>> {
+        self.distance(v as usize)?;
+        Ok(self.run.path(self.source, v))
+    }
+
+    /// `({v: distance}, {v: predecessor or None})`, keyed by `nodes`.
+    fn row<'py>(
+        &self,
+        py: Python<'py>,
+        nodes: Vec<Bound<'py, PyAny>>,
+    ) -> PyResult<(Bound<'py, PyDict>, Bound<'py, PyDict>)> {
+        if nodes.len() != self.run.dist.len() {
+            return Err(PyIndexError::new_err("node out of range"));
+        }
+        let inf = PyFloat::new(py, f64::INFINITY);
+        row_dicts(py, &nodes, &self.run.dist, &self.run.pred, &inf)
+    }
+}
+
 /// Potentials and reweighted arcs behind `lg.johnson` and `lg.johnson_path`. Nodes are
 /// positions `0..n`; the Python side reads the graph and its weights.
 #[pyclass(module = "logarithma._core", frozen)]
@@ -1638,5 +1718,6 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyCsrGraph>()?;
     m.add_class::<FloydWarshall>()?;
     m.add_class::<Johnson>()?;
+    m.add_class::<BellmanFord>()?;
     Ok(())
 }
