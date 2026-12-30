@@ -1,0 +1,40 @@
+rust/src/bf_passes.rs
+  s_668756648b4722::t_99a6ac16097b32 1-145
+llms.txt
+  s_668756648b4722::t_87e4a2daa15c50 27
+rust/src/py.rs
+  s_668756648b4722::t_99a6ac16097b32 17,1360-1438,1721
+scripts/dev/bench.py
+  s_668756648b4722::t_900041d50778c0 43-45,89,117-121,123-126
+tests/unit/test_bellman_ford.py
+  s_668756648b4722::t_900041d50778c0 368-414,434-436
+  s_668756648b4722::t_87e4a2daa15c50 424-431
+rust/src/lib.rs
+  s_668756648b4722::t_99a6ac16097b32 8
+rust/CLAUDE.md
+  s_668756648b4722::t_87e4a2daa15c50 15,18
+src/logarithma/algorithms/shortest_path/bellman_ford.py
+  s_668756648b4722::t_99a6ac16097b32 29-30,54,58,130-132,169-172,174-179,186,189-217
+tests/benchmarks/results/2026-12-30_v0.10_lg_bellman_ford.json
+  s_668756648b4722::t_900041d50778c0 1-92
+CHANGELOG.md
+  s_668756648b4722::t_87e4a2daa15c50 52-58,61-62
+README.md
+  s_668756648b4722::t_87e4a2daa15c50 242
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.8",
+  "base_commit_sha": "4a9f83cbc8176eb53219171d0b59f8c1b4adc10a",
+  "prompts": {},
+  "sessions": {
+    "s_668756648b4722": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8610cf30-887f-4e4f-a214-db3c58d59b18",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "softdevcan <akyildirimcan@gmail.com>"
+    }
+  }
+}
