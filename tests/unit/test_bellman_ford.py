@@ -350,3 +350,87 @@ class TestBellmanFordStress:
                 # v0.8: dijkstra omits unreachable nodes (NetworkX semantics)
                 expected = dijk.get(node, float('inf'))
                 assert bf['distances'][node] == pytest.approx(expected, rel=1e-9)
+
+
+@pytest.mark.parametrize("order", ["sab", "sba", "abs", "bas"])
+def test_predecessor_cycle_from_rounding_raises(order):
+    """1 + 1e17 - 1e17 is 0.0 < 1: the zero cycle a-b "shortens" s-a in float64 and the
+    predecessors of a and b point at each other. The path walk never ended (up to v0.9.1)."""
+    G = nx.DiGraph()
+    G.add_nodes_from(order)
+    G.add_edge('s', 'a', weight=1.0)
+    G.add_edge('a', 'b', weight=1e17)
+    G.add_edge('b', 'a', weight=-1e17)
+    with pytest.raises(NegativeCycleError):
+        bellman_ford_path(G, 's', 'a')
+
+
+# ---------------------------------------------------------------------------
+# 7. Rust core: what the Python loop it replaced did
+# ---------------------------------------------------------------------------
+
+def test_values_types_and_order():
+    G = nx.DiGraph()
+    G.add_nodes_from(["d", "c", "b", "a", "z"])
+    G.add_weighted_edges_from([("a", "b", 1), ("a", "c", 1), ("c", "d", 1), ("b", "d", 1)])
+    r = bellman_ford(G, "a")
+    assert list(r["distances"]) == list(r["predecessors"]) == list(G)
+    assert r["distances"] == {"d": 2.0, "c": 1.0, "b": 1.0, "a": 0.0, "z": float("inf")}
+    assert all(type(d) is float for d in r["distances"].values())
+    # a -> d is 2 through b and through c: the edge c -> d comes first in G.edges
+    assert r["predecessors"] == {"d": "c", "c": "a", "b": "a", "a": None, "z": None}
+
+
+def test_undirected_edges_are_read_both_ways_in_edge_order():
+    # both ways round the square cost 2; 0-1 is the first edge, so 1 reaches 2 first
+    r = bellman_ford(nx.cycle_graph(4), 0)
+    assert r["predecessors"] == {0: None, 1: 0, 2: 1, 3: 0}
+
+
+def test_multigraph_uses_the_shortest_parallel_edge():
+    G = nx.MultiDiGraph([(0, 1, {"weight": 5}), (0, 1, {"weight": -2}), (0, 1, {})])
+    assert bellman_ford(G, 0)["distances"][1] == -2
+
+
+@pytest.mark.parametrize("fn", [bellman_ford, lambda G, s: bellman_ford_path(G, s, s)])
+def test_negative_cycle_names_source_and_cycle(fn):
+    G = nx.DiGraph()
+    G.add_weighted_edges_from([(9, 1, 1), (1, 2, 1), (2, 3, -3), (3, 1, 1)])
+    with pytest.raises(NegativeCycleError) as e:
+        fn(G, 9)
+    cycle = e.value.cycle
+    assert cycle[0] == cycle[-1] and sorted(cycle[1:]) == [1, 2, 3]
+    assert all(G.has_edge(u, v) for u, v in zip(cycle, cycle[1:]))
+
+
+@pytest.mark.parametrize("weight, error", [("3", TypeError), (None, TypeError), (10**400, OverflowError)])
+@pytest.mark.parametrize("cls", [nx.DiGraph, nx.Graph])
+def test_unusable_weight_raises_only_where_the_search_reads_it(weight, error, cls):
+    G = cls()
+    G.add_edge("s", "t", weight=2)
+    G.add_edge("x", "y", weight=weight)
+    assert bellman_ford_path(G, "s", "t") == {"distance": 2.0, "path": ["s", "t"]}
+    for source in ("x", "y") if cls is nx.Graph else ("x",):
+        with pytest.raises(error):
+            bellman_ford(G, source)
+
+
+def test_unusable_weight_is_reported_before_a_negative_cycle():
+    G = nx.MultiDiGraph([(0, 0, {"weight": -1}), (0, 0, {"weight": "3"})])
+    with pytest.raises(TypeError):
+        bellman_ford(G, 0)
+
+
+def test_numpy_weights_give_python_floats():
+    np = pytest.importorskip("numpy")
+    G = nx.path_graph(4, create_using=nx.DiGraph)
+    nx.set_edge_attributes(G, np.float32(0.1), "weight")
+    d = bellman_ford(G, 0)["distances"]
+    w = float(np.float32(0.1))
+    assert d == {0: 0.0, 1: w, 2: w + w, 3: w + w + w}
+    assert all(type(x) is float for x in d.values())
+
+
+def test_nan_edges_are_ignored():
+    G = nx.DiGraph([(0, 1, {"weight": float("nan")}), (0, 2, {"weight": 1}), (2, 1, {"weight": 1})])
+    assert bellman_ford_path(G, 0, 1) == {"distance": 2.0, "path": [0, 2, 1]}

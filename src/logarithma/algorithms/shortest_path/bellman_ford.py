@@ -26,6 +26,8 @@ Why |V| - 1 iterations?
 Time Complexity:  O(V · E)
 Space Complexity: O(V)
 
+The passes run in the Rust core (``rust/src/bf_passes.rs``).
+
 Use cases
 ---------
 - Directed graphs with negative edge weights (e.g. financial arbitrage detection)
@@ -49,10 +51,11 @@ Ford, L. R. (1956). "Network flow theory."
     RAND Corporation Report P-923.
 """
 
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Tuple, Union
 
 import networkx as nx
 
+from logarithma import _core
 from logarithma.algorithms.exceptions import (
     NegativeCycleError,
     validate_graph,
@@ -124,43 +127,9 @@ def bellman_ford(
     validate_graph(graph, "bellman_ford")
     validate_source(graph, source)
 
-    nodes = list(graph.nodes())
-    n = len(nodes)
-
-    # --- Initialisation ---
-    dist: Dict[Any, float] = {v: float('inf') for v in nodes}
-    dist[source] = 0.0
-    pred: Dict[Any, Optional[Any]] = {v: None for v in nodes}
-
-    # Build a flat edge list once — O(E) work, avoids repeated graph traversal.
-    # For undirected graphs each edge (u, v) yields two directed entries.
-    edges: List[Tuple[Any, Any, float]] = _build_edge_list(graph)
-
-    # --- Relaxation: (|V| - 1) passes ---
-    for _ in range(n - 1):
-        updated = False
-        for u, v, w in edges:
-            if dist[u] != float('inf') and dist[u] + w < dist[v]:
-                dist[v] = dist[u] + w
-                pred[v] = u
-                updated = True
-        # Early termination: if no update occurred, optimum already reached
-        if not updated:
-            break
-
-    # --- Negative-cycle detection: one additional pass ---
-    cycle_entry = None
-    for u, v, w in edges:
-        if dist[u] != float('inf') and dist[u] + w < dist[v]:
-            cycle_entry = v
-            pred[v] = u          # update predecessor for cycle reconstruction
-            break
-
-    if cycle_entry is not None:
-        cycle = _reconstruct_negative_cycle(pred, cycle_entry, n)
-        raise NegativeCycleError(source, cycle=cycle)
-
-    return {'distances': dist, 'predecessors': pred}
+    nodes, _, solved = _solve(graph, source)
+    distances, predecessors = solved.row(nodes)
+    return {'distances': distances, 'predecessors': predecessors}
 
 
 def bellman_ford_path(
@@ -197,89 +166,52 @@ def bellman_ford_path(
     validate_source(graph, source)
     validate_target(graph, target)
 
-    result = bellman_ford(graph, source)
-    dist = result['distances']
-    pred = result['predecessors']
+    nodes, idx, solved = _solve(graph, source)
+    distance = solved.distance(idx[target])
+    if distance == float('inf'):
+        return {'distance': distance, 'path': []}
 
-    if dist[target] == float('inf'):
-        return {'distance': float('inf'), 'path': []}
-
-    path = _reconstruct_path(pred, source, target)
-    return {'distance': dist[target], 'path': path}
+    path = solved.path(idx[target])
+    if path is None:
+        # float64 rounding closed a cycle of predecessors (1 + 1e17 - 1e17 is 0, less
+        # than 1): in these sums, going round the cycle shortened a distance
+        raise NegativeCycleError(source)
+    return {'distance': distance, 'path': [nodes[i] for i in path]}
 
 
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
 
-def _build_edge_list(
+def _solve(
     graph: Union[nx.Graph, nx.DiGraph],
-) -> List[Tuple[Any, Any, float]]:
-    """
-    Return a flat list of (u, v, weight) for all directed edges.
-
-    For undirected graphs, each edge is expanded into two directed entries
-    to correctly handle relaxation in both directions.
-    """
-    edges = []
-    if isinstance(graph, nx.DiGraph):
-        for u, v, data in graph.edges(data=True):
-            edges.append((u, v, data.get('weight', 1)))
-    else:
-        for u, v, data in graph.edges(data=True):
-            w = data.get('weight', 1)
-            edges.append((u, v, w))
-            edges.append((v, u, w))
-    return edges
-
-
-def _reconstruct_path(
-    pred: Dict[Any, Optional[Any]],
     source: Any,
-    target: Any,
-) -> List[Any]:
-    """Walk the predecessor map from target back to source."""
-    path = []
-    current = target
-    while current is not None:
-        path.append(current)
-        if current == source:
-            break
-        current = pred[current]
-    else:
-        # Predecessor chain did not reach source — graph is disconnected
-        return []
-    path.reverse()
-    return path if path[0] == source else []
+) -> Tuple[List[Any], Dict[Any, int], "_core.BellmanFord"]:
+    """Read the edges and run the Rust kernel: ``(nodes, node -> position, solved)``."""
+    nodes = list(graph.nodes())
+    idx = {node: i for i, node in enumerate(nodes)}
+    both_ways = not isinstance(graph, nx.DiGraph)
+    unusable: List[Tuple[int, Exception]] = []
+    # Read here, not with lg.Graph: that rejects NaN weights and ints beyond 2**53, and
+    # drops the edge order that decides between equal-length paths.
+    # 0.0 + w: a weight is what can be added to a float distance (so not the string "3").
+    try:
+        edges = [(idx[u], idx[v], float(0.0 + w))
+                 for u, v, w in graph.edges(data='weight', default=1)]
+    except Exception:
+        edges = []
+        for u, v, w in graph.edges(data='weight', default=1):
+            try:
+                w = float(0.0 + w)
+            except Exception as error:
+                unusable += [(idx[u], error), (idx[v], error)] if both_ways else [(idx[u], error)]
+                w = float('nan')  # never shortens a distance
+            edges.append((idx[u], idx[v], w))
 
-
-def _reconstruct_negative_cycle(
-    pred: Dict[Any, Optional[Any]],
-    entry: Any,
-    n: int,
-) -> List[Any]:
-    """
-    Reconstruct a negative cycle starting from the *entry* node.
-
-    Strategy: follow the predecessor chain for n steps to guarantee we land
-    inside the cycle, then trace the cycle.
-    """
-    # Walk n steps back to ensure we are inside the cycle
-    visited = entry
-    for _ in range(n):
-        visited = pred[visited]
-
-    # Now trace the cycle
-    cycle = []
-    current = visited
-    while True:
-        cycle.append(current)
-        current = pred[current]
-        if current == visited:
-            cycle.append(current)
-            break
-        if len(cycle) > n:          # safeguard against infinite loops
-            break
-
-    cycle.reverse()
-    return cycle
+    solved = _core.BellmanFord(len(nodes), idx[source], edges, both_ways)
+    for u, error in unusable:  # an error only where the search reads the weight
+        if solved.distance(u) != float('inf'):
+            raise error
+    if solved.cycle is not None:
+        raise NegativeCycleError(source, cycle=[nodes[i] for i in solved.cycle])
+    return nodes, idx, solved

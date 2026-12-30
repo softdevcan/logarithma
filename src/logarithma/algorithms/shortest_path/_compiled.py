@@ -34,7 +34,6 @@ def prepare(
     weight: str,
     algorithm: str,
     *,
-    with_pred: bool = False,
     nonnegative: bool = True,
 ) -> Graph:
     """Compile ``graph`` (or reuse an ``lg.Graph``) and validate it for ``algorithm``.
@@ -56,7 +55,7 @@ def prepare(
             )
         g = graph
     else:
-        g = Graph._compile(graph, weight, with_pred)
+        g = Graph._compile(graph, weight)
     if len(g) == 0:
         raise EmptyGraphError(algorithm)
     if nonnegative:

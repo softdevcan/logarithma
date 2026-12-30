@@ -389,3 +389,87 @@ def test_mixed_node_types_on_equal_distances():
 
     G = nx.DiGraph([(0, "a", {"weight": 1}), (0, 2, {"weight": 1})])
     assert lg.johnson(G)["distances"][0] == {0: 0, "a": 1, 2: 1}
+
+
+# ---------------------------------------------------------------------------
+# Rust core: what the Python loop it replaced did
+# ---------------------------------------------------------------------------
+
+def test_values_types_and_order():
+    G = nx.DiGraph()
+    G.add_nodes_from(["d", "c", "b", "a"])
+    G.add_weighted_edges_from([("a", "b", 1), ("a", "c", 1), ("c", "d", 1), ("b", "d", 1)])
+    r = johnson(G)
+    assert r["distances"]["a"] == {"d": 2.0, "c": 1.0, "b": 1.0, "a": 0.0}
+    assert all(type(x) is float for row in r["distances"].values() for x in row.values())
+    for table in r.values():
+        assert list(table) == list(G)
+        assert all(list(row) == list(G) for row in table.values())
+    # a -> d is 2 through b and through c: b comes first in the adjacency of a
+    assert r["predecessors"]["a"] == {"d": "b", "c": "a", "b": "a", "a": None}
+    assert r["predecessors"]["d"] == {"d": None, "c": None, "b": None, "a": None}
+
+
+@pytest.mark.parametrize("fn", [johnson, lambda G: johnson_path(G, 9, 9)])
+def test_negative_cycle_names_node_and_cycle(fn):
+    G = nx.DiGraph()
+    G.add_weighted_edges_from([(9, 1, 1), (1, 2, 1), (2, 3, -3), (3, 1, 1)])
+    with pytest.raises(NegativeCycleError) as e:
+        fn(G)
+    assert (e.value.source, e.value.cycle) == (2, [3, 1, 2, 3])
+
+
+def test_negative_self_loop_and_undirected_edge():
+    G = nx.DiGraph()
+    G.add_edge(0, 0, weight=-1)
+    with pytest.raises(NegativeCycleError):
+        johnson(G)
+    with pytest.raises(NegativeCycleError):
+        johnson(nx.Graph([(0, 1, {"weight": -1})]))
+
+
+def test_weights_are_whatever_float_takes():
+    G = nx.DiGraph()
+    G.add_weighted_edges_from([(0, 1, "3"), (1, 2, True), (0, 2, float("nan")), (2, 3, float("inf"))])
+    assert johnson(G)["distances"][0] == {0: 0.0, 1: 3.0, 2: 4.0, 3: math.inf}
+    G.add_edge(0, 1, weight=None)
+    with pytest.raises(TypeError):
+        johnson(G)
+
+
+def test_path_with_unknown_nodes_is_empty():
+    G = make_directed()
+    assert johnson_path(G, "A", "nope") == johnson_path(G, "nope", "A") == []
+
+
+def test_path_when_rounding_loses_small_weights():
+    # 1 + 1e17 - 1e17 is 0: Floyd-Warshall's predecessors form a cycle here, Johnson's cannot
+    G = nx.DiGraph()
+    G.add_weighted_edges_from([("s", "a", 1), ("a", "b", 1e17), ("b", "a", -1e17)])
+    assert johnson_path(G, "s", "a") == ["s", "a"]
+
+
+@pytest.mark.parametrize("negative", [False, True])
+def test_parallel_batches_match_dijkstra(negative):
+    # 150 nodes: three batches of sources, each large enough for several threads
+    G = nx.gnm_random_graph(150, 900, seed=3, directed=True)
+    shift = {v: (v * 37) % 50 if negative else 0 for v in G}
+    for u, v, data in G.edges(data=True):
+        data["w0"] = (u * 7 + v * 13) % 20
+        data["weight"] = data["w0"] + shift[u] - shift[v]
+    r = johnson(G)
+    for s in G:
+        want = nx.single_source_dijkstra_path_length(G, s, weight="w0", backend="networkx")
+        assert r["distances"][s] == {v: want[v] + shift[s] - shift[v] if v in want else math.inf for v in G}
+        path = reconstruct_path(r["predecessors"], s, 149)
+        assert path == johnson_path(G, s, 149)
+        if path:
+            assert nx.path_weight(G, path, "weight") == r["distances"][s][149]
+
+
+def test_results_hold_the_graphs_own_node_objects():
+    G = nx.DiGraph()
+    G.add_nodes_from([0, 1, 2])
+    G.add_edge(0, 1.0, weight=1)  # node 1, spelled as a float
+    G.add_edge(1, 2, weight=1)
+    assert type(johnson(G)["predecessors"][0][2]) is int

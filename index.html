@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Logarithma — Faster shortest paths and centrality for NetworkX, with identical results.</title>
-  <meta name="description" content="Faster shortest paths and centrality for NetworkX, with identical results. logarithma is a Rust-core NetworkX backend for the Dijkstra, BFS and Bellman-Ford families and betweenness/closeness centrality: same distances, paths, floats and exceptions." />
+  <meta name="description" content="Faster shortest paths and centrality for NetworkX, with identical results. logarithma is a Rust-core NetworkX backend for the Dijkstra, BFS and Bellman-Ford families, Floyd-Warshall and betweenness/closeness centrality: same distances, paths, floats and exceptions." />
 
   <!-- Prism.js syntax highlighting -->
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css" />
@@ -622,14 +622,17 @@ lg.dijkstra_batch(g, ['s', 'a'])         # many sources in parallel</code></pre>
         <code>bidirectional_shortest_path</code>, <code>predecessor</code>); the Bellman-Ford family
         (<code>bellman_ford_*</code>, <code>single_source_bellman_ford*</code>,
         <code>all_pairs_bellman_ford_path[_length]</code>, <code>negative_edge_cycle</code>,
-        <code>find_negative_cycle</code>, <code>johnson</code>); <code>betweenness_centrality</code>
+        <code>find_negative_cycle</code>, <code>johnson</code>); <code>floyd_warshall</code> and
+        <code>floyd_warshall_predecessor_and_distance</code>; <code>astar_path[_length]</code>
+        (the heuristic stays a Python function); <code>betweenness_centrality</code>
         and <code>closeness_centrality</code> (bit-identical floats, parallel; limit threads with
         <code>RAYON_NUM_THREADS</code>). Generic entry points such as <code>nx.shortest_path</code>
         reach the backend only through the priority setting. Run by NetworkX itself: negative
         weights in the Dijkstra family and weighted centrality, mixed int/float or non-native
         numeric weights, small graphs (under 64 nodes; 96 for unweighted functions, 16 for
-        centrality), weight functions. With the priority setting,
-        <code>bidirectional_dijkstra</code>,
+        centrality, 8 for Floyd-Warshall), weight functions; for Floyd-Warshall also bool weights
+        and, on NetworkX 3.4–3.6, negative cycles and graphs where only some edges have the weight. With the priority setting,
+        <code>bidirectional_dijkstra</code>, <code>astar_path[_length]</code>,
         <code>single_source_shortest_path_length</code> and
         <code>single_target_shortest_path[_length]</code> stay in NetworkX on a graph not yet
         converted for the call until about one conversion's wall-clock time has passed, then
@@ -714,7 +717,8 @@ for node, path in result['paths'].items():
       <p>
         Heuristic-guided shortest path algorithm. Uses an admissible heuristic
         <code>h(n)</code> to direct the search toward the goal, expanding far fewer nodes
-        than Dijkstra for point-to-point queries.
+        than Dijkstra for point-to-point queries. The search runs on the Rust core; the heuristic
+        stays your Python function.
       </p>
       <div class="callout callout-info">
         <div class="callout-icon">🎯</div>
@@ -920,6 +924,10 @@ except NegativeCycleError:
       </div>
 
       <h3>bidirectional_dijkstra(graph, source, target)</h3>
+      <p>
+        A NetworkX graph is read only where the search goes, without converting it, and weights are
+        checked only there. For many queries on one graph, pass an <code>lg.Graph</code>.
+      </p>
       <div class="code-block">
         <div class="code-header">
           <span class="code-lang">python</span>
@@ -1243,7 +1251,7 @@ except NotDAGError as e:
           vertices. Best for <strong>dense graphs</strong> (E ≈ V²). Use cases:
           <strong>graph diameter / eccentricity</strong> computation,
           <strong>transitive closure</strong>, <strong>distance matrix</strong> for clustering,
-          and <strong>network analysis</strong> (average path length). For sparse graphs, prefer Johnson's.
+          and <strong>network analysis</strong> (average path length). Runs on the Rust core.
         </div>
       </div>
 
@@ -1318,7 +1326,8 @@ print(path)   # []</code></pre>
         <div class="callout-icon">⚠️</div>
         <div class="callout-body">
           <strong>O(V³) complexity warning:</strong> Floyd-Warshall builds a full V×V distance matrix.
-          For sparse graphs (E ≪ V²), Johnson's algorithm is significantly faster at O(V² log V + VE).
+          Johnson's O(V² log V + VE) grows slower on sparse graphs (E ≪ V²): at 2,000 nodes and 8,000 edges
+          <code>lg.johnson</code> took about half the time of <code>lg.floyd_warshall</code>.
         </div>
       </div>
     </section>
@@ -1336,7 +1345,7 @@ print(path)   # []</code></pre>
         <div class="callout-body">
           <strong>When to use:</strong> All-pairs shortest paths on <strong>sparse graphs</strong>
           (E ≪ V²), especially with negative edge weights.
-          At O(V² log V + VE) it outperforms Floyd-Warshall's O(V³) on sparse graphs.
+          At O(V² log V + VE) it grows slower than Floyd-Warshall's O(V³) on sparse graphs (see the note above on speed).
           Use cases: <strong>distance matrices for sparse networks</strong>,
           <strong>all-pairs routing</strong>, and as a building block for
           <strong>graph centrality</strong> computations.

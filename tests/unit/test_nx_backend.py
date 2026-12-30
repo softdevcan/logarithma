@@ -8,6 +8,7 @@ import copy
 import gc
 import math
 import pickle
+import re
 import subprocess
 import sys
 from fractions import Fraction
@@ -42,7 +43,9 @@ def _both(name, *args, **kwargs):
         try:
             r = getattr(nx, name)(*args, backend=backend, **kwargs)
             # repr: same values AND same types (int vs float) as NetworkX
-            out.append(("ok", repr(list(r) if hasattr(r, "__next__") else r)))
+            # (default factories of defaultdicts print an address: removed)
+            out.append(("ok", re.sub(r"<function .*? at 0x[0-9A-Fa-f]+>", "<function>",
+                                     repr(list(r) if hasattr(r, "__next__") else r))))
         except Exception as e:  # compare type and message
             out.append(("err", type(e), str(e)))
     return out
@@ -325,6 +328,7 @@ class _Clock:
 def clock(monkeypatch):
     c = _Clock()
     monkeypatch.setattr(nx_backend, "_clock", c)
+    monkeypatch.setattr(nx_backend, "_slowness_seen", 1.0)  # not this machine's speed
     return c
 
 
@@ -339,6 +343,8 @@ def test_deferred_set():
 
 
 _DEFERRED_ARGS = {
+    "astar_path": (0, 5),
+    "astar_path_length": (0, 5),
     "bidirectional_dijkstra": (0, 5),
     "bidirectional_shortest_path": (0, 5),
     "single_source_shortest_path_length": (0,),
@@ -362,6 +368,42 @@ def test_deferred_functions_convert_after_about_one_conversion(clock, name):
     assert nx_backend.should_run(name, args, {}) is not True
     clock.now += budget
     assert nx_backend.should_run(name, args, {}) is True
+
+
+@pytest.mark.parametrize("slowness", [0.5, 1.0, 3.0])
+def test_deferral_scales_with_the_machine(clock, monkeypatch, slowness):
+    monkeypatch.setattr(nx_backend, "_slowness_seen", None)
+    monkeypatch.setattr(nx_backend, "_probe_seconds", lambda: slowness * nx_backend.PROBE_SECONDS)
+    G = nx.path_graph(nx_backend.SMALL_UNWEIGHTED_GRAPH, create_using=nx.DiGraph)
+    budget = slowness * nx_backend._conversion_estimate(G)
+    call = ("bidirectional_dijkstra", (G, 0, 5), {})
+    assert nx_backend.should_run(*call) is not True  # starts the clock
+    clock.now += 0.9 * budget
+    assert nx_backend.should_run(*call) is not True
+    clock.now += 0.2 * budget
+    assert nx_backend.should_run(*call) is True
+
+
+def test_probe_runs_once_and_only_when_it_decides(clock, monkeypatch):
+    probes = []
+    monkeypatch.setattr(nx_backend, "_slowness_seen", None)
+    monkeypatch.setattr(nx_backend, "_probe_seconds", lambda: probes.append(1) or 1e9)
+    low, high = nx_backend.SLOWNESS_RANGE
+
+    def ask(waits):  # in units of the estimate, since the first call
+        G = nx.path_graph(nx_backend.SMALL_UNWEIGHTED_GRAPH, create_using=nx.DiGraph)
+        nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {})
+        clock.now += waits * nx_backend._conversion_estimate(G)
+        return nx_backend.should_run("bidirectional_dijkstra", (G, 0, 5), {}) is True
+
+    assert not ask(0.9 * low) and ask(1.1 * high)
+    assert not probes
+    assert not ask(0.9 * high) and not ask(0.5 * high)  # an absurd probe counts as `high`
+    assert len(probes) == 1
+
+
+def test_probe_measures_this_machine():
+    assert 0 < nx_backend._probe_seconds() < 1
 
 
 def test_one_clock_per_graph(clock):
@@ -801,6 +843,89 @@ def test_bellman_ford_errors_match_networkx():
             assert ref == got, (G, name, args)
 
 
+# -- Floyd-Warshall (NetworkX shortest_paths/dense.py) -----------------------
+
+FW = ["floyd_warshall", "floyd_warshall_predecessor_and_distance"]
+
+
+@pytest.mark.parametrize("seed", range(150))
+def test_floyd_warshall_random_graphs(seed):
+    G, _, _ = _negative_graph(seed)
+    if seed % 3 == 0:  # some weights missing
+        for i, (_, _, d) in enumerate(G.edges(data=True)):
+            if i % 4 == 0:
+                del d["weight"]
+    for name in FW:
+        for kwargs in ({}, {"weight": None}, {"weight": "no such attribute"}):
+            ref, got = _both(name, G, **kwargs)
+            assert ref == got, (name, kwargs)
+
+
+def _floyd_warshall_edge_cases():
+    inf = float("inf")
+    row_order = nx.Graph()
+    row_order.add_nodes_from([0, 1, 2, 3])
+    row_order.add_weighted_edges_from([(2, 1, 1), (2, 0, 1), (3, 2, 1), (0, 3, 5)])
+    one_way_weights = nx.DiGraph([(0, 1, {"weight": 1}), (1, 0, {"weight": 2}), (1, 2, {"weight": 4})])
+    parallel = nx.MultiDiGraph()
+    parallel.add_weighted_edges_from([(0, 1, 0.0), (0, 1, -0.0), (1, 2, 3.0), (1, 2, 2.0)])
+    return {
+        "empty": nx.DiGraph(),
+        "one node": nx.empty_graph(1),
+        "no edges": nx.empty_graph(4, create_using=nx.DiGraph),
+        "bool weights": nx.DiGraph([(0, 1, {"weight": True}), (1, 2, {"weight": False})]),
+        "negative zero": nx.DiGraph([(0, 1, {"weight": -0.0}), (1, 2, {"weight": 0.0})]),
+        "infinite weight": nx.DiGraph([(0, 1, {"weight": inf}), (1, 2, {"weight": 1.0}), (0, 3, {"weight": 1.0}),
+                                       (3, 1, {"weight": 1.0})]),
+        "minus infinity": nx.DiGraph([(0, 1, {"weight": -inf}), (1, 2, {"weight": 1.0})]),
+        "self-loops": nx.DiGraph([(0, 0, {"weight": 3.0}), (1, 1, {"weight": 0.0}), (0, 1, {"weight": 1.0})]),
+        "negative self-loop": nx.DiGraph([(0, 1, {"weight": 1}), (1, 1, {"weight": -1})]),
+        "undirected negative edge": nx.Graph([(0, 1, {"weight": -1})]),
+        "undirected row order": row_order,
+        "parallel edges": parallel,
+        # found by hakem-dogruluk 2026-12-28: NetworkX < 3.7 gives both directions one weight
+        "undirected view of unequal arcs": one_way_weights.to_undirected(as_view=True),
+        "mixed int and float": nx.DiGraph([(0, 1, {"weight": 1}), (1, 2, {"weight": 0.5})]),
+        "beyond 2**53": nx.DiGraph([(0, 1, {"weight": 2**53 + 1}), (1, 2, {"weight": 1})]),
+        "fractions": nx.DiGraph([(0, 1, {"weight": Fraction(1, 3)})]),
+        "not a number": nx.DiGraph([(0, 1, {"weight": "x"}), (1, 2, {"weight": 1})]),
+    }
+
+
+@pytest.mark.parametrize("name", FW)
+@pytest.mark.parametrize("case", list(_floyd_warshall_edge_cases()))
+def test_floyd_warshall_edge_cases(case, name):
+    ref, got = _both(name, _floyd_warshall_edge_cases()[case])
+    assert ref == got
+
+
+@pytest.mark.parametrize("case", ["ties", "negative arcs", "late negative cycle"])
+def test_floyd_warshall_parallel_kernel_matches_networkx(case):
+    # the core updates rows in parallel from 256 nodes on; the graphs above run on one thread
+    G = nx.gnm_random_graph(260, 1000, seed=3, directed=True)
+    for u, v, d in G.edges(data=True):
+        d["weight"] = (u * 7 + v) % 4 + 1  # many equal-length paths
+        if case == "negative arcs":
+            d["weight"] += v - u  # shifted by a node potential: no negative cycle
+    if case == "late negative cycle":
+        G.add_weighted_edges_from([(258, 259, 1), (259, 258, -2)])
+    ref, got = _both("floyd_warshall_predecessor_and_distance", G)
+    assert ref == got
+
+
+def test_floyd_warshall_small_graph_threshold():
+    n = nx_backend.SMALL_FLOYD_WARSHALL_GRAPH
+    for name in FW:
+        assert nx_backend.should_run(name, (nx.path_graph(n),), {}) is True
+        assert nx_backend.should_run(name, (nx.path_graph(n - 1),), {}) is not True
+
+
+def test_floyd_warshall_rows_default_to_infinity():
+    dist = nx.floyd_warshall(nx.path_graph(3), backend="logarithma")
+    assert type(dist) is dict and dist[0]["missing"] == float("inf")
+    assert pickle.loads(pickle.dumps(dist)) == dist
+
+
 # -- a cached weighted conversion must not answer a weight=None call ----------
 
 WEIGHT_ORDER_CALLS = [
@@ -814,6 +939,8 @@ WEIGHT_ORDER_CALLS = [
     ("single_source_bellman_ford_path", (0,)), ("single_source_bellman_ford_path_length", (0,)),
     ("all_pairs_bellman_ford_path_length", ()), ("all_pairs_bellman_ford_path", ()),
     ("negative_edge_cycle", ()), ("find_negative_cycle", (0,)), ("johnson", ()),
+    ("floyd_warshall", ()), ("floyd_warshall_predecessor_and_distance", ()),
+    ("astar_path", (0, 3)), ("astar_path_length", (0, 3)),
     ("betweenness_centrality", ()), ("closeness_centrality", ()),
 ]
 
@@ -899,3 +1026,123 @@ def test_small_graph_thresholds_per_family():  # values measured: see their comm
         args = (0, 1) if name.endswith("_length") else (0,) if name == "single_source_shortest_path" else ()
         assert nx_backend.should_run(name, (nx.path_graph(small - 1), *args), {}) is not True, name
         assert nx_backend.should_run(name, (nx.path_graph(small), *args), {}) is True, name
+
+
+# -- A* -----------------------------------------------------------------------
+
+ASTAR = ["astar_path", "astar_path_length"]
+
+
+def _astar_graph(kind=float, seed=2):
+    G = nx.gnm_random_graph(40, 160, seed=seed, directed=True)
+    for u, v, d in G.edges(data=True):
+        d["weight"] = kind((u * 7 + v) % 5 + 1)
+    return G
+
+
+def _np_float64(x):
+    return pytest.importorskip("numpy").float64(x)
+
+
+@pytest.mark.parametrize("name", ASTAR)
+@pytest.mark.parametrize("kind", [int, float])
+@pytest.mark.parametrize("value", [
+    lambda x: x, lambda x: x + 0.1, bool, lambda x: -x, lambda x: float("inf") if x % 3 else x,
+    lambda x: float("-inf") if x == 4 else x, lambda x: float("nan") if x == 4 else x,
+    lambda x: Fraction(x, 3), lambda x: 2**53 + x, lambda x: 2**60 + x, lambda x: 10**400,
+    lambda x: 1e308 * x, _np_float64, lambda x: "a" if x == 4 else x, lambda x: None],
+    ids=["int", "float", "bool", "negative", "inf", "-inf", "nan", "Fraction", "2**53", "2**60",
+         "10**400", "1e308", "np.float64", "str", "None"])
+def test_astar_heuristic_values_and_calls(name, kind, value):
+    """Same result or error as NetworkX, and the same heuristic calls, each made once."""
+    G = _astar_graph(kind)
+    for target in (3, 17, 39):
+        seen = []
+        ref, got = [], []
+        for out, backend in ((ref, "networkx"), (got, "logarithma")):
+            calls = []
+
+            def h(u, v):
+                calls.append((u, v))
+                return value(u * 5 % 7)
+
+            try:
+                out.append(repr(getattr(nx, name)(G, 0, target, h, backend=backend)))
+            except Exception as e:
+                out.append((type(e), str(e)))
+            seen.append(calls)
+        assert ref == got
+        assert seen[0] == seen[1]
+
+
+@pytest.mark.parametrize("name", ASTAR)
+@pytest.mark.parametrize("cutoff", [None, 0, 0.0, 3, 5.5, True, -1, 2**60, float("nan"), float("inf"), Fraction(9, 2)])
+def test_astar_cutoff(name, cutoff):
+    for G in (_astar_graph(int), _astar_graph(float)):
+        for target in range(0, 40, 6):
+            ref, got = _both(name, G, 0, target, lambda u, v: u % 3, cutoff=cutoff)
+            assert ref == got
+
+
+@pytest.mark.parametrize("name", ASTAR)
+def test_astar_errors(name):
+    G = nx.DiGraph([(0, 1, {"weight": 2})])
+    G.add_node(9)
+    for args in [(0, 9), ("x", 0), (0, "x"), ("x", "y"), ([], 0), (0, [])]:
+        ref, got = _both(name, G, *args)
+        assert ref == got and ref[0] == "err"
+    G.add_edge(1, 9, weight="heavy")  # the whole graph is handed to NetworkX
+    for args in [(0, 1), (0, 9), ("x", 0)]:
+        ref, got = _both(name, G, *args)
+        assert ref == got
+
+
+def test_astar_length_sums_like_python():
+    G = nx.path_graph(30, create_using=nx.DiGraph)  # sum() compensates float rounding since 3.12
+    for u, v, d in G.edges(data=True):
+        d["weight"] = 0.1
+    ref, got = _both("astar_path_length", G, 0, 29)
+    assert ref == got
+
+
+def test_astar_reuses_a_conversion_and_drops_it_on_change(monkeypatch):
+    """With a heuristic NetworkX looks for a conversion that keeps node attributes."""
+    G = _astar_graph()
+    nx.single_source_dijkstra_path_length(G, 0, backend="logarithma")
+    compiles = []
+    compile_ = nx_backend.Graph._compile
+    monkeypatch.setattr(nx_backend.Graph, "_compile",
+                        classmethod(lambda cls, *a, **k: compiles.append(a) or compile_(*a, **k)))
+    for h in (None, lambda u, v: 0):
+        assert nx_backend._ready(G, "astar_path", "weight")
+        nx.astar_path(G, 0, 17, h, backend="logarithma")
+    assert not compiles
+    G.add_edge(0, 17, weight=0.001)
+    assert nx.astar_path(G, 0, 17, lambda u, v: 0, backend="logarithma") == [0, 17]
+    assert len(compiles) == 1
+
+
+def test_astar_heuristic_may_use_the_backend_on_the_same_graph():
+    G = _astar_graph()
+
+    def h(u, v):
+        return nx.dijkstra_path_length(G, u, v, backend="logarithma") / 2
+
+    assert nx.astar_path(G, 0, 17, h, backend="logarithma") == nx.astar_path(G, 0, 17, h, backend="networkx")
+
+
+def test_astar_weight_function_runs_networkx():
+    G = _astar_graph()
+    assert nx_backend.can_run("astar_path", (G, 0, 17), {"weight": lambda u, v, d: 1}) is not True
+
+
+def test_astar_int_priorities_at_2_53():
+    # 2**53 + 1 rounds to 2**53 in float64: a tie there, not in Python (found by hakem-rust 2026-12-29)
+    G = nx.DiGraph()
+    G.add_weighted_edges_from([("s", "a", 1), ("s", "b", 0), ("a", "t", 1), ("b", "t", 5)])
+    for big in (2**53, -(2**53), 2**53 - 1):
+        h = {"a": big, "b": big, "s": 0, "t": 0}
+        ref, got = _both("astar_path", G, "s", "t", lambda u, v: h[u])
+        assert ref == got
+    ref, got = _both("astar_path", nx.Graph([(0, 1)]), 0, 1, lambda u, v: 2**53, cutoff=2**53)
+    assert ref == got and ref[1] is nx.NetworkXNoPath

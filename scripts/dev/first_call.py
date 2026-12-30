@@ -67,6 +67,8 @@ KIND = {
     "multi_source_dijkstra_path_length": "ms",
     "multi_source_dijkstra_path": "ms",
     "multi_source_dijkstra": "ms",
+    "astar_path": "st",
+    "astar_path_length": "st",
     "dijkstra_path_length": "st",
     "dijkstra_path": "st",
     "bidirectional_dijkstra": "st",
@@ -92,6 +94,8 @@ KIND = {
     "negative_edge_cycle": "all",
     "find_negative_cycle": "s",
     "johnson": "all",
+    "floyd_warshall": "all",
+    "floyd_warshall_predecessor_and_distance": "all",
     "betweenness_centrality": "all",
     "closeness_centrality": "all",
 }
@@ -149,7 +153,8 @@ def provenance() -> dict:
     except (OSError, subprocess.CalledProcessError):
         sha, dirty = None, None
     return {"git": sha, "git_dirty": dirty, "deferred": sorted(nx_backend.DEFERRED),
-            "convert_seconds_per_item": nx_backend.CONVERT_SECONDS_PER_ITEM}
+            "convert_seconds_per_item": nx_backend.CONVERT_SECONDS_PER_ITEM,
+            "slowness": nx_backend._slowness()}
 
 
 def clear(g):

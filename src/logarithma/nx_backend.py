@@ -1,6 +1,6 @@
 """
 NetworkX backend: run NetworkX's shortest-path and centrality functions on the
-Rust core (Dijkstra, unweighted and Bellman-Ford families, johnson,
+Rust core (Dijkstra, unweighted and Bellman-Ford families, johnson, Floyd-Warshall,
 betweenness_centrality, closeness_centrality; the list is ``FUNCTIONS``).
 
     nx.single_source_dijkstra_path_length(G, s, backend="logarithma")
@@ -15,7 +15,7 @@ NetworkX implementation of the same function:
   priority list NetworkX then runs it; with ``backend="logarithma"`` NetworkX
   raises NotImplementedError, as for any backend);
 * negative weights (Dijkstra family and weighted centrality; the Bellman-Ford
-  family and johnson run them natively), NaN / non-numeric weights, weights of other numeric types
+  family, johnson and Floyd-Warshall run them natively), NaN / non-numeric weights, weights of other numeric types
   (Fraction, Decimal, numpy scalars), integer weights beyond 2**53 or whose path
   sums could exceed it, graphs mixing int and float weights (a missing weight
   counts as the int 1)                         -> the call runs NetworkX's own
@@ -29,7 +29,8 @@ Distances have NetworkX's types: ints when every weight is an int (missing
 weights count as 1), floats when every weight is a float, and a source's
 distance is the int 0.
 Graphs with fewer than ``SMALL_GRAPH`` nodes (``SMALL_UNWEIGHTED_GRAPH`` for the
-unweighted family, ``SMALL_CENTRALITY_GRAPH`` for centrality) are left to NetworkX
+unweighted family, ``SMALL_CENTRALITY_GRAPH`` for centrality,
+``SMALL_FLOYD_WARSHALL_GRAPH`` for Floyd-Warshall) are left to NetworkX
 (the thresholds and their measurements are documented where they are defined), and
 so are the ``DEFERRED`` functions on a graph without a conversion that serves them,
 until about one conversion's wall-clock time has passed since the first such call on
@@ -109,12 +110,22 @@ BELLMAN_FORD = (
     "find_negative_cycle",
     "johnson",
 )
+#: NetworkX dense.py: all pairs in O(n^3) (negative weights allowed).
+FLOYD_WARSHALL = (
+    "floyd_warshall",
+    "floyd_warshall_predecessor_and_distance",
+)
+#: NetworkX astar.py: the heuristic stays a Python function.
+ASTAR = (
+    "astar_path",
+    "astar_path_length",
+)
 #: Shortest-path centralities (weight=None / distance=None: BFS, weights ignored).
 CENTRALITY = (
     "betweenness_centrality",
     "closeness_centrality",
 )
-FUNCTIONS = DIJKSTRA + UNWEIGHTED + BELLMAN_FORD + CENTRALITY
+FUNCTIONS = DIJKSTRA + UNWEIGHTED + BELLMAN_FORD + FLOYD_WARSHALL + ASTAR + CENTRALITY
 #: Parameter that names the edge attribute, when it is not ``weight``.
 _ATTR_PARAM = {"closeness_centrality": "distance"}
 #: Memory for one parallel batch of betweenness sources (each holds O(nodes reached),
@@ -140,7 +151,9 @@ CHEAP = frozenset({"bidirectional_shortest_path", "single_source_shortest_path_l
 #: 2.7x the better of "always NetworkX" and "convert first".
 #: Measured: tests/benchmarks/results/2026-12-12_v0.9.1_first_call_final.json (raw =
 #: conversion included) and 2026-12-28_v0.9.1_query_loop_final.json.
-DEFERRED = CHEAP | {"bidirectional_dijkstra", "single_target_shortest_path"}
+#: A*: with a heuristic, a conversion plus the heuristic's own calls already exceed NetworkX's
+#: time on a first call (2026-12-29_v0.10_astar_ceiling.json, ceiling_first).
+DEFERRED = CHEAP | {"bidirectional_dijkstra", "single_target_shortest_path", *ASTAR}
 #: Deferred functions that never convert a graph themselves: converted, the backend
 #: answers bidirectional_shortest_path only 0.32-1.40x NetworkX's time (cached column,
 #: slower at 1k nodes) while a conversion costs 37-1877 of its queries (raw column of
@@ -155,11 +168,14 @@ _NEEDS_PRED = frozenset({"bidirectional_dijkstra", "bidirectional_shortest_path"
 #: deferred functions, first call minus a later call measured 0.08-0.50 us per
 #: (nodes + arcs) in the median, growing with n (2026-12-12_v0.9.1_first_call_final.json,
 #: raw and cached columns); 0.2 us is low by up to 2.5x at 100k nodes, which converts
-#: early, and high by up to 2.5x at 1k (single_source_shortest_path_length), which converts late.  The estimate is in seconds of
-#: the machine measured: on a slower one, or in a process the OS slows down (Windows power
-#: throttling made a first call 2.2x slower in one run, 2026-12-11_throttling_effect.json),
-#: it is lower still, and the worst case of a query loop is expected to grow with it.
+#: early, and high by up to 2.5x at 1k (single_source_shortest_path_length), which converts late.  Seconds of the
+#: machine measured; _slowness() scales them to the machine and process that run.
 CONVERT_SECONDS_PER_ITEM = 0.2e-6
+#: Seconds the probe conversion of _slowness() takes on the machine
+#: CONVERT_SECONDS_PER_ITEM was measured on (2026-12-29_v0.10_conversion_probe.json).
+PROBE_SECONDS = 50e-6
+#: Bounds of _slowness(): a disturbed probe must not switch the deferral off or make it endless.
+SLOWNESS_RANGE = (0.25, 8.0)
 #: ``G.__networkx_cache__`` key of the deferral clock; NetworkX clears the cache, and so
 #: the clock, whenever G changes through its methods.
 _DEFER_KEY = "logarithma.deferred"
@@ -173,6 +189,9 @@ SMALL_GRAPH = 64
 #: Same for the unweighted family: single_source_shortest_path's first call
 #: measured 1.11x NetworkX's time at 64 nodes and 0.92x at 96 (same file).
 SMALL_UNWEIGHTED_GRAPH = 96
+#: Same for Floyd-Warshall, whose work grows with n^3: the first call measured 0.49-0.58x
+#: NetworkX's time at 8 nodes, the smallest size measured (tests/benchmarks/results/2026-12-28_v0.10_floyd_warshall.json).
+SMALL_FLOYD_WARSHALL_GRAPH = 8
 #: Weight attribute name used when NetworkX asks for unit weights (``weight=None``).
 _UNIT = "\x00logarithma-unit-weight"
 
@@ -192,6 +211,9 @@ def _nx_version() -> Tuple[int, int]:
 _NX36 = _nx_version() >= (3, 6)
 #: NetworkX < 3.5: single_target_shortest_path_length returns an iterator of pairs.
 _NX35 = _nx_version() >= (3, 5)
+#: NetworkX < 3.7: Floyd-Warshall does not detect negative cycles, reads a missing
+#: weight as the float 1.0 and inserts dict keys in ``G.edges`` order.
+_NX37 = _nx_version() >= (3, 7)
 
 
 # ---------------------------------------------------------------------------
@@ -219,6 +241,12 @@ def convert_from_nx(
         attr = _UNIT
     if not isinstance(attr, str):
         raise NotImplementedError("logarithma backend: weight must be an attribute name")
+    if preserve_node_attrs:
+        # A* with a heuristic: NetworkX asks for the node attributes too and does not take
+        # a conversion made without them; this backend keeps none, so any will do
+        g = _cached_conversion(G, attr)
+        if g is not None:
+            return g
     try:
         g = Graph._compile(G, attr)
     except InvalidWeightError:
@@ -228,6 +256,19 @@ def convert_from_nx(
         return _Delegate(G)
     g._source = weakref.ref(G)
     return g
+
+
+def _cached_conversion(G: nx.Graph, attr: str) -> Any:
+    """The conversion of G for weight ``attr`` that NetworkX's cache holds, or None."""
+    if _is_view(G) or not getattr(nx.config, "cache_converted_graphs", True):
+        return None
+    cache = getattr(G, "__networkx_cache__", None) or {}
+    for g in cache.get("backends", {}).get(BACKEND, {}).values():
+        if isinstance(g, Graph):
+            for c in (g, *_OTHER_WEIGHTS.get(g, {}).values()):
+                if c.weight == attr:
+                    return c
+    return None
 
 
 class _Delegate:
@@ -309,7 +350,8 @@ def should_run(name: str, args: tuple, kwargs: dict) -> Any:
     G = args[0] if args else kwargs.get("G")
     if isinstance(G, nx.Graph):
         small = (SMALL_CENTRALITY_GRAPH if name in CENTRALITY
-                 else SMALL_UNWEIGHTED_GRAPH if name in UNWEIGHTED else SMALL_GRAPH)
+                 else SMALL_UNWEIGHTED_GRAPH if name in UNWEIGHTED
+                 else SMALL_FLOYD_WARSHALL_GRAPH if name in FLOYD_WARSHALL else SMALL_GRAPH)
         if len(G) < small:
             return f"graph has fewer than {small} nodes: NetworkX is faster without conversion"
         if name in DEFERRED:
@@ -359,11 +401,47 @@ def _defer(G: nx.Graph) -> bool:
     if started is None or len(started) != 3 or started[2] != owner or now < started[0]:
         cache[_DEFER_KEY] = (now, _conversion_estimate(G), owner)
         return True
-    return now - started[0] < started[1]
+    waited, estimate = now - started[0], started[1]
+    low, high = SLOWNESS_RANGE
+    if waited < low * estimate:
+        return True
+    if waited >= high * estimate:
+        return False
+    return waited < _slowness() * estimate  # probes only when the answer depends on it
+
+
+_slowness_seen: Any = None
+
+
+def _probe_seconds() -> float:
+    """Best of 10 conversions of a fixed graph (100 nodes, 400 arcs)."""
+    G = nx.DiGraph()
+    G.add_nodes_from(range(100))
+    G.add_edges_from((u, (u * 7 + k * 13 + 1) % 100, {"weight": k + 1.0})
+                     for u in range(100) for k in range(4))
+    times = []
+    for _ in range(10):
+        t = time.perf_counter()
+        Graph._compile(G, "weight", True)
+        times.append(time.perf_counter() - t)
+    return min(times)
+
+
+def _slowness() -> float:
+    """How much slower than the machine behind CONVERT_SECONDS_PER_ITEM this process
+    converts (below 1: faster).  Probed once per process, about 1 ms there: a slowdown
+    that starts later (Windows throttles background processes) is not seen, and a probe on
+    a CPU that was idle until then can read high, which converts later."""
+    global _slowness_seen
+    if _slowness_seen is None:
+        low, high = SLOWNESS_RANGE
+        _slowness_seen = min(high, max(low, _probe_seconds() / PROBE_SECONDS))
+    return _slowness_seen
 
 
 def _conversion_estimate(G: nx.Graph) -> float:
-    """Seconds a conversion of G is expected to take (degree sampled: O(1) nodes).
+    """Seconds a conversion of G is expected to take on the machine CONVERT_SECONDS_PER_ITEM
+    was measured on (degree sampled: O(1) nodes).
 
     The sample is the first 32 nodes in G's order: a graph whose first nodes are much
     sparser or denser than the rest is estimated low or high, which only moves the
@@ -423,7 +501,7 @@ def _source_graph(G: Any) -> nx.Graph:
 
 
 def _networkx(name: str, G: Any, *args: Any, **kwargs: Any) -> Any:
-    if (name in DIJKSTRA or name in BELLMAN_FORD) and isinstance(G, Graph) and G.weight == _UNIT:
+    if name in DIJKSTRA + BELLMAN_FORD + FLOYD_WARSHALL + ASTAR and isinstance(G, Graph) and G.weight == _UNIT:
         kwargs["weight"] = None
     return getattr(nx, name)(_source_graph(G), *args, backend="networkx", **kwargs)
 
@@ -866,6 +944,83 @@ def johnson(G, weight="weight"):
     if status == "negative":  # a reweighted arc rounds below 0: NetworkX's Dijkstra decides
         return _networkx("johnson", G, weight=weight)
     return paths
+
+
+# ---------------------------------------------------------------------------
+# Floyd-Warshall (NetworkX: dense.py)
+# ---------------------------------------------------------------------------
+
+
+def _inf() -> float:
+    """Default of the rows of ``dist``, which NetworkX returns as defaultdicts."""
+    return float("inf")
+
+
+def _floyd_warshall(name, G, weight, want_pred):
+    if _inexact(G):
+        return _networkx(name, G, weight=weight)
+    status, dist, pred = G._core.floyd_warshall(_inf, want_pred, not _NX37)
+    if status == "cycle":
+        raise nx.NetworkXUnbounded(_UNBOUNDED)
+    if status == "networkx":
+        return _networkx(name, G, weight=weight)
+    return (pred, dist) if want_pred else dist
+
+
+def floyd_warshall_predecessor_and_distance(G, weight="weight"):
+    return _floyd_warshall("floyd_warshall_predecessor_and_distance", G, weight, True)
+
+
+def floyd_warshall(G, weight="weight"):
+    return _floyd_warshall("floyd_warshall", G, weight, False)
+
+
+# ---------------------------------------------------------------------------
+# A* (NetworkX: astar.py)
+# ---------------------------------------------------------------------------
+
+
+def _replay(calls: list, heuristic: Any) -> Any:
+    """``heuristic``, answering its first calls from ``calls``: NetworkX makes the same
+    calls in the same order, so the user's function runs once for each."""
+    known = iter(calls)
+
+    def h(u, v):
+        for value in known:
+            return value
+        return heuristic(u, v)
+
+    return h
+
+
+def _astar(name, G, source, target, heuristic, weight, cutoff):
+    """``(path, weights of its arcs)``, or None and the result of NetworkX's own code."""
+    calls: list = []
+    if not _delegated(G) and _plain(cutoff) and not (type(cutoff) is int and abs(cutoff) > 2**53):
+        if name == "astar_path_length" and (source not in G or target not in G):
+            raise nx.NodeNotFound(f"Either source {source} or target {target} is not in G")
+        for role, node in (("Source", source), ("Target", target)):
+            if node not in G:
+                raise nx.NodeNotFound(f"{role} {node} is not in G")
+        limit = float(cutoff) if cutoff else None  # NetworkX: `if cutoff and ...`
+        status, found, calls = G._core.astar(source, target, heuristic, limit)
+        if status == "ok":
+            return found, None
+        if status == "nopath":
+            raise nx.NetworkXNoPath(f"Node {target} not reachable from {source}")
+    if calls:
+        heuristic = _replay(calls, heuristic)
+    return None, _networkx(name, G, source, target, heuristic, weight=weight, cutoff=cutoff)
+
+
+def astar_path(G, source, target, heuristic=None, weight="weight", *, cutoff=None):
+    found, result = _astar("astar_path", G, source, target, heuristic, weight, cutoff)
+    return result if found is None else found[0]
+
+
+def astar_path_length(G, source, target, heuristic=None, weight="weight", *, cutoff=None):
+    found, result = _astar("astar_path_length", G, source, target, heuristic, weight, cutoff)
+    return result if found is None else sum(found[1])
 
 
 # ---------------------------------------------------------------------------

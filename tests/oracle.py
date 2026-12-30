@@ -39,6 +39,7 @@ from __future__ import annotations
 import argparse
 import math
 import random
+import re
 import sys
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Tuple
@@ -364,6 +365,11 @@ def _topo(method):
     return run
 
 
+def result_repr(r) -> str:
+    """repr of a NetworkX result: iterators drained, addresses of default factories removed."""
+    return re.sub(r"<function .*? at 0x[0-9A-Fa-f]+>", "<function>", repr(list(r) if hasattr(r, "__next__") else r))
+
+
 def _backend(name, kwargs_of):
     """NetworkX backend vs NetworkX itself: same repr (values, types, order) or same error."""
     def run(g, s, seed):
@@ -372,11 +378,34 @@ def _backend(name, kwargs_of):
         for backend in ("networkx", "logarithma"):
             try:
                 r = getattr(nx, name)(g, backend=backend, **kwargs)
-                out.append(repr(list(r) if hasattr(r, "__next__") else r))
+                out.append(result_repr(r))
             except Exception as e:  # noqa: BLE001 - compare the error itself
                 out.append(f"{type(e).__name__}: {e}")
         return None if out[0] == out[1] else f"backend {out[1][:200]} != networkx {out[0][:200]}"
     return run
+
+
+def _astar_admissible(g, s, t):
+    """lg.astar with a heuristic that never overestimates but is mostly inconsistent."""
+    rnd = random.Random(len(g))
+    left = nx.single_source_dijkstra_path_length(g.reverse() if g.is_directed() else g, t)
+    h = {v: rnd.choice([0, 0.5, 0.9]) * left.get(v, 100) for v in g}
+    r = lg.astar(g, s, t, lambda u, _: h[u])
+    return r["path"], r["distance"]
+
+
+def _astar_kwargs(g, s, seed):
+    """Random target, heuristic (mostly inadmissible: reopened nodes, ties) and cutoff."""
+    from fractions import Fraction
+
+    rnd = random.Random(seed)
+    kind = seed % 7
+    pick = [None, lambda: rnd.randint(0, 3), lambda: rnd.uniform(0, 12), lambda: rnd.choice([0, 1.5, INF, True]),
+            lambda: rnd.randint(-4, 4), lambda: rnd.choice([0, 1, 2, 1.0] * 10 + [Fraction(1, 2)]),
+            lambda: rnd.choice([0.0, 2.0] * 20 + [float("nan")])][kind]
+    values = pick and {v: pick() for v in g}
+    return {"source": s, "target": rnd.choice(list(g)), "heuristic": values and (lambda u, v: values[u]),
+            "cutoff": rnd.choice([None, None, 0, 3, 7.5])}
 
 
 #: (k, t) pairs the forced breaking_barrier_sssp checks run with.
@@ -403,18 +432,17 @@ CHECKS: Dict[str, Check] = {
           for k, t in BB_FORCED_KT],
         Check("floyd_warshall", _apsp(lambda g: lg.floyd_warshall(g)["distances"]),
               [f for f in FAMILIES if f != "undirected"]),
-        Check("johnson", _apsp(lambda g: lg.johnson(g)["distances"]),
-              [f for f in FAMILIES if f != "undirected"]),
+        Check("johnson", _apsp(lambda g: lg.johnson(g)["distances"])),
         Check("astar", _p2p(lambda g, s, t: (lambda r: (r["path"], r["distance"]))(lg.astar(g, s, t))),
               NONNEG),
+        Check("astar[admissible]", _p2p(_astar_admissible), NONNEG),
         Check("bidirectional_dijkstra",
               _p2p(lambda g, s, t: (lambda r: (r["path"], r["distance"]))(lg.bidirectional_dijkstra(g, s, t))),
               NONNEG),
         Check("bellman_ford_path",
               _p2p(lambda g, s, t: (lambda r: (r["path"], r["distance"]))(lg.bellman_ford_path(g, s, t))),
               [f for f in FAMILIES if f != "undirected"]),
-        Check("johnson_path", _p2p(lambda g, s, t: (lg.johnson_path(g, s, t), None)),
-              [f for f in FAMILIES if f != "undirected"]),
+        Check("johnson_path", _p2p(lambda g, s, t: (lg.johnson_path(g, s, t), None))),
         Check("floyd_warshall_path", _p2p(lambda g, s, t: (lg.floyd_warshall_path(g, s, t), None)),
               [f for f in FAMILIES if f != "undirected"]),
         Check("bfs", _bfs, FAMILIES + DEEP),
@@ -442,6 +470,12 @@ CHECKS: Dict[str, Check] = {
         Check("nx:predecessor", _backend("predecessor", lambda g, s, seed: {"source": s, "return_seen": True})),
         Check("nx:single_source_bellman_ford", _backend("single_source_bellman_ford", lambda g, s, seed: {"source": s})),
         Check("nx:johnson", _backend("johnson", lambda g, s, seed: {})),
+        Check("nx:floyd_warshall", _backend("floyd_warshall", lambda g, s, seed: {})),
+        Check("nx:floyd_warshall_predecessor_and_distance",
+              _backend("floyd_warshall_predecessor_and_distance",
+                       lambda g, s, seed: {"weight": None} if seed % 5 == 0 else {})),
+        Check("nx:astar_path", _backend("astar_path", _astar_kwargs)),
+        Check("nx:astar_path_length", _backend("astar_path_length", _astar_kwargs)),
         Check("nx:negative_edge_cycle", _backend("negative_edge_cycle", lambda g, s, seed: {})),
     ]
 }

@@ -18,7 +18,13 @@ Space Complexity: O(V) — open set can hold all vertices in the worst case.
 
 Optimality conditions:
     - Admissibility:  h(n) ≤ true_cost(n, target)  → guarantees optimal solution
-    - Consistency:    h(n) ≤ w(n,m) + h(m)          → no reopening of nodes needed
+    - Consistency:    h(n) ≤ w(n,m) + h(m)          → no node is expanded twice
+    An admissible but inconsistent heuristic still gives the optimal path; nodes are then
+    expanded again when a cheaper way to them turns up, which can take much longer.
+
+The search runs in the Rust core (``rust/src/lazy_astar.rs``); the heuristic stays a Python
+function. Only the neighbour lists of expanded nodes are read, so a query does not pay for
+converting the whole graph, and a negative weight outside the explored part goes unnoticed.
 
 References:
     Hart, P. E., Nilsson, N. J., & Raphael, B. (1968).
@@ -26,18 +32,16 @@ References:
     IEEE Transactions on Systems Science and Cybernetics, 4(2), 100–107.
 """
 
-import heapq
 import math
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, Optional, Tuple, Union
 
 import networkx as nx
 
-from logarithma.algorithms._weights import edge_weight
+from logarithma import _core
 from logarithma.algorithms.exceptions import (
     validate_graph,
     validate_source,
     validate_target,
-    validate_weight,
 )
 
 
@@ -186,60 +190,8 @@ def astar(
     validate_source(graph, source)
     validate_target(graph, target)
 
-    if heuristic is None:
-        heuristic = zero_heuristic
-
-    # --- Data structures ---
-    # g_score[n]  : best known cost from source to n
-    # f_score[n]  : g_score[n] + h(n, target)  (priority key)
-    # came_from[n]: predecessor of n on the optimal path
-    g_score: Dict[Any, float] = {node: float('inf') for node in graph.nodes()}
-    g_score[source] = 0.0
-
-    came_from: Dict[Any, Optional[Any]] = {}
-
-    # Open set: (f_score, tie-break counter, node)
-    # The counter ensures a consistent ordering when f-scores are equal,
-    # avoiding comparison of heterogeneous node types.
-    counter = 0
-    open_set: List[Tuple[float, int, Any]] = [
-        (heuristic(source, target), counter, source)
-    ]
-    closed_set: set = set()
-
-    # --- Main loop ---
-    while open_set:
-        f, _, current = heapq.heappop(open_set)
-
-        # Goal test on extraction (guarantees optimality for admissible h)
-        if current == target:
-            return {
-                'distance': g_score[target],
-                'path': _reconstruct_path(came_from, source, target),
-            }
-
-        if current in closed_set:
-            continue
-        closed_set.add(current)
-
-        for neighbor in graph.neighbors(current):
-            if neighbor in closed_set:
-                continue
-
-            weight = edge_weight(graph, current, neighbor)
-            validate_weight(current, neighbor, weight, "astar")
-
-            tentative_g = g_score[current] + weight
-
-            if tentative_g < g_score[neighbor]:
-                g_score[neighbor] = tentative_g
-                came_from[neighbor] = current
-                f_new = tentative_g + heuristic(neighbor, target)
-                counter += 1
-                heapq.heappush(open_set, (f_new, counter, neighbor))
-
-    # Target unreachable
-    return {'distance': float('inf'), 'path': []}
+    distance, path, _, _ = _core.lazy_astar(graph, source, target, heuristic, "astar")
+    return {'distance': distance, 'path': path}
 
 
 def astar_with_stats(
@@ -253,7 +205,8 @@ def astar_with_stats(
     quality analysis.
 
     Returns the same result as :func:`astar` plus:
-        'nodes_expanded': int — number of nodes extracted from the open set.
+        'nodes_expanded': int — number of expansions; a node counts again each time an
+                          inconsistent heuristic makes the search reopen it.
         'nodes_generated': int — total nodes pushed onto the open set.
 
     The ratio ``nodes_expanded / |V|`` measures heuristic effectiveness:
@@ -283,76 +236,12 @@ def astar_with_stats(
     validate_source(graph, source)
     validate_target(graph, target)
 
-    if heuristic is None:
-        heuristic = zero_heuristic
-
-    g_score: Dict[Any, float] = {node: float('inf') for node in graph.nodes()}
-    g_score[source] = 0.0
-    came_from: Dict[Any, Optional[Any]] = {}
-
-    counter = 0
-    nodes_generated = 1
-    nodes_expanded = 0
-    open_set: List[Tuple[float, int, Any]] = [
-        (heuristic(source, target), counter, source)
-    ]
-    closed_set: set = set()
-
-    while open_set:
-        f, _, current = heapq.heappop(open_set)
-
-        if current == target:
-            return {
-                'distance': g_score[target],
-                'path': _reconstruct_path(came_from, source, target),
-                'nodes_expanded': nodes_expanded,
-                'nodes_generated': nodes_generated,
-            }
-
-        if current in closed_set:
-            continue
-        closed_set.add(current)
-        nodes_expanded += 1
-
-        for neighbor in graph.neighbors(current):
-            if neighbor in closed_set:
-                continue
-
-            weight = edge_weight(graph, current, neighbor)
-            validate_weight(current, neighbor, weight, "astar_with_stats")
-
-            tentative_g = g_score[current] + weight
-            if tentative_g < g_score[neighbor]:
-                g_score[neighbor] = tentative_g
-                came_from[neighbor] = current
-                f_new = tentative_g + heuristic(neighbor, target)
-                counter += 1
-                nodes_generated += 1
-                heapq.heappush(open_set, (f_new, counter, neighbor))
-
+    distance, path, expanded, generated = _core.lazy_astar(
+        graph, source, target, heuristic, "astar_with_stats"
+    )
     return {
-        'distance': float('inf'),
-        'path': [],
-        'nodes_expanded': nodes_expanded,
-        'nodes_generated': nodes_generated,
+        'distance': distance,
+        'path': path,
+        'nodes_expanded': expanded,
+        'nodes_generated': generated,
     }
-
-
-# ---------------------------------------------------------------------------
-# Internal helpers
-# ---------------------------------------------------------------------------
-
-def _reconstruct_path(
-    came_from: Dict[Any, Any],
-    source: Any,
-    target: Any,
-) -> List[Any]:
-    """Walk the came_from map backwards to reconstruct the optimal path."""
-    path = []
-    current = target
-    while current != source:
-        path.append(current)
-        current = came_from[current]
-    path.append(source)
-    path.reverse()
-    return path

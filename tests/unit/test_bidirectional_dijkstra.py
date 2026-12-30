@@ -13,6 +13,8 @@ Test philosophy
 import networkx as nx
 import pytest
 
+import logarithma as lg
+from logarithma.algorithms.exceptions import InvalidWeightError, NegativeWeightError
 from logarithma.algorithms.shortest_path.bidirectional_dijkstra import (
     bidirectional_dijkstra,
 )
@@ -220,6 +222,68 @@ class TestBidirectionalDijkstraEdgeCases:
 # ---------------------------------------------------------------------------
 # 4. Error handling
 # ---------------------------------------------------------------------------
+
+class TestReadsOnlyWhatTheSearchReaches:
+    """On a NetworkX graph; an lg.Graph is converted and checked as a whole."""
+
+    @pytest.mark.parametrize("bad", [-1, float("nan"), "3", 2**53 + 1])
+    @pytest.mark.parametrize("cls", [nx.Graph, nx.DiGraph, nx.MultiGraph, nx.MultiDiGraph])
+    def test_bad_weight_far_away(self, bad, cls):
+        G = nx.path_graph(50, create_using=cls)
+        G.add_edge(40, 41, weight=bad)
+        if cls is nx.MultiGraph or cls is nx.MultiDiGraph:
+            G.add_edge(1, 2, weight=9)
+        assert bidirectional_dijkstra(G, 0, 3) == {"distance": 3, "path": [0, 1, 2, 3]}
+        for args in [(G, 38, 43), (lg.Graph, 0, 3)]:
+            with pytest.raises((NegativeWeightError, InvalidWeightError)):
+                g = lg.Graph(G) if args[0] is lg.Graph else G
+                bidirectional_dijkstra(g, *args[1:])
+
+    def test_source_is_target_reads_nothing(self):
+        G = nx.DiGraph([(0, 1, {"weight": -1})])
+        assert bidirectional_dijkstra(G, 0, 0) == {"distance": 0, "path": [0]}
+        nan = float("nan")  # a node that is not equal to itself
+        G.add_edge(nan, 1)
+        assert bidirectional_dijkstra(G, nan, nan) == {"distance": 0, "path": [nan]}
+
+    @pytest.mark.parametrize("end", ["source", "target"])
+    def test_negative_edge_is_named_in_its_own_direction(self, end):
+        G = nx.DiGraph([("s", "a"), ("a", "b"), ("b", "c"), ("c", "t")])
+        edge = ("s", "a") if end == "source" else ("c", "t")
+        G.edges[edge]["weight"] = -2
+        with pytest.raises(NegativeWeightError) as e:
+            bidirectional_dijkstra(G, "s", "t")
+        assert (e.value.u, e.value.v) == edge
+
+
+def test_distance_type_follows_the_path_like_networkx():
+    G = nx.Graph()
+    G.add_weighted_edges_from([(0, 1, 1), (1, 2, True), (2, 3, 0.5), (0, 3, 9.0)])
+    for t in G:
+        want, _ = nx.bidirectional_dijkstra(G, 0, t, backend="networkx")
+        got = bidirectional_dijkstra(G, 0, t)["distance"]
+        assert (got, type(got)) == (want, type(want))
+
+
+@pytest.mark.parametrize("cls", [nx.Graph, nx.DiGraph, nx.MultiGraph, nx.MultiDiGraph])
+def test_same_result_as_networkx_and_as_a_compiled_graph(cls):
+    import random
+    for seed in range(150):
+        r = random.Random(seed)
+        n = r.choice([3, 8, 20])
+        G = cls()
+        G.add_nodes_from(range(n))
+        for _ in range(2 * n):
+            G.add_edge(r.randrange(n), r.randrange(n), weight=r.choice([0.0, 0.1, 0.2, 0.3]))
+        s, t = r.sample(range(n), 2)
+        got = bidirectional_dijkstra(G, s, t)
+        assert got == bidirectional_dijkstra(lg.Graph(G), s, t)
+        try:
+            d, path = nx.bidirectional_dijkstra(G, s, t, backend="networkx")
+        except nx.NetworkXNoPath:
+            d, path = float("inf"), []
+        assert got == {"distance": d, "path": path}
+
 
 class TestBidirectionalDijkstraErrors:
 

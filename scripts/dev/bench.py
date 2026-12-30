@@ -23,8 +23,10 @@ import json
 import math
 import platform
 import random
+import subprocess
 import sys
 import time
+import types
 from pathlib import Path
 
 import networkx as nx
@@ -38,6 +40,9 @@ ALGOS = {
     "dijkstra": lambda g, s: lg.dijkstra(g, s),
     "breaking_barrier_sssp": lambda g, s: lg.breaking_barrier_sssp(g, s),
     "bellman_ford": lambda g, s: lg.bellman_ford(g, s),
+    "lg.bellman_ford_path": lambda g, s: lg.bellman_ford_path(g, s, len(g) - 1),
+    "lg.bellman_ford v0.9.1": lambda g, s: _released("bellman_ford")(g, s),  # pure Python; needs the git history
+    "nx.bellman_ford": lambda g, s: nx.bellman_ford_predecessor_and_distance(g, s, backend="networkx"),
     "bfs": lambda g, s: lg.bfs(g, s),
     "nx.dijkstra": lambda g, s: nx.single_source_dijkstra_path_length(g, s),
     "graph_conversion": lambda g, s: lg.Graph.from_networkx(g),
@@ -75,6 +80,13 @@ ALGOS = {
     "bidir_bfs backend (first call)": lambda g, s: (
         g.__networkx_cache__.clear(), nx.bidirectional_shortest_path(g, s, _far(g), backend="logarithma"))[1],
     "bidir_bfs backend (cached)": lambda g, s: nx.bidirectional_shortest_path(g, s, _far(g), backend="logarithma"),
+    # all pairs in O(n^3): small sizes (e.g. --sizes 100 200 400)
+    "nx.floyd_warshall": lambda g, s: nx.floyd_warshall_predecessor_and_distance(g, backend="networkx"),
+    "lg.floyd_warshall": lambda g, s: lg.floyd_warshall(g),
+    "lg.floyd_warshall_path": lambda g, s: lg.floyd_warshall_path(g, s, len(g) - 1),
+    "lg.johnson": lambda g, s: lg.johnson(g),
+    "lg.johnson_path": lambda g, s: lg.johnson_path(g, s, len(g) - 1),
+    "lg.johnson v0.9.1": lambda g, s: _released("johnson")(g),  # pure Python; needs the git history
     # centrality (v0.9): all sources, so use small sizes (e.g. --sizes 1000 2000)
     "nx.betweenness": lambda g, s: nx.betweenness_centrality(g),
     "betweenness backend (first call)": lambda g, s: (
@@ -99,6 +111,18 @@ def _compiled(g):
     key = id(g)
     if key not in _CACHE:
         _CACHE[key] = lg.Graph(g)
+    return _CACHE[key]
+
+
+def _released(name):
+    """lg.<name> of the v0.9.1 tag, for functions in shortest_path/<name>.py."""
+    key = ("released", name)
+    if key not in _CACHE:
+        src = subprocess.run(["git", "show", f"v0.9.1:src/logarithma/algorithms/shortest_path/{name}.py"],
+                             cwd=ROOT, capture_output=True, check=True).stdout.decode("utf-8")
+        mod = types.ModuleType(f"{name}_released")
+        exec(compile(src, f"{name}.py@v0.9.1", "exec"), mod.__dict__)
+        _CACHE[key] = getattr(mod, name)
     return _CACHE[key]
 
 

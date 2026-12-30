@@ -3,10 +3,16 @@
 //! Layout rule: algorithm modules stay PyO3-free (plain Rust, testable with
 //! `cargo test`); everything that touches Python lives in `py.rs`.
 
+pub mod astar;
 pub mod bf;
+pub mod bf_passes;
 pub mod bfs;
 pub mod centrality;
+pub mod fw;
 pub mod graph;
+pub mod johnson;
+pub mod lazy_astar;
+pub mod lazy_bidirectional;
 mod py;
 pub mod sssp;
 

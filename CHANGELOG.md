@@ -7,6 +7,106 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- NetworkX backend: `floyd_warshall` and `floyd_warshall_predecessor_and_distance` on a new Rust
+  kernel, with NetworkX's results (values, types, predecessors, dict order, exceptions). The
+  first call, conversion included, took 0.49–0.58× NetworkX's time at 8 nodes, 0.24–0.25× at 12, 0.02–0.03× at 64
+  and 0.008–0.012× at 200 (random directed graph, 4 edges per node, one run,
+  `tests/benchmarks/results/2026-12-28_v0.10_floyd_warshall.json`; its speed probe varied 1.10×
+  up to the 200-node rows and 1.57× after the 400-node ones). With the priority setting, graphs
+  under 8 nodes stay in NetworkX.
+  NetworkX 3.4–3.6 compute these functions differently from 3.7 (no error on a negative cycle, a
+  missing weight is the float `1.0`, another key order): the backend follows the installed
+  version. Graphs with bool weights run in NetworkX, and so do, on 3.4–3.6, negative cycles,
+  graphs where only some edges have the weight, and a few rare cases (float weights of zero on
+  self-loops or in multigraphs, undirected views whose two directions differ).
+
+- NetworkX backend: `astar_path` and `astar_path_length`, with NetworkX's results, errors and
+  heuristic calls (same order, each made once). The heuristic stays your Python function. On a
+  graph already converted a query took 0.04–0.10× NetworkX's time without a heuristic and
+  0.10–0.65× with one (Euclidean, great-circle; medians over 5 pairs, grids and random geometric
+  graphs of 1k–100k nodes). A first call with a heuristic would take 1.4–3× on random pairs from 10k nodes
+  on, and up to 884× on near ones, so with the priority setting both functions stay in NetworkX until about one
+  conversion's time has passed, like `bidirectional_dijkstra`
+  (`tests/benchmarks/results/2026-12-29_v0.10_astar_backend.json`). Heuristic values that float64
+  arithmetic does not reproduce (NaN, Fraction, ints beyond 2**53, ...) hand the query to NetworkX.
+
+### Changed
+- `lg.floyd_warshall` and `lg.floyd_warshall_path` run on the Rust kernel. Results and errors are
+  those of the Python loop they replace: distances (floats), predecessors among equal-length
+  paths, dict order, the node a `NegativeCycleError` names, and the weights accepted (whatever
+  `float()` takes; NaN edges are ignored). `lg.floyd_warshall` was 35×, 61×, 93× and 115× faster than
+  `nx.floyd_warshall_predecessor_and_distance` in NetworkX's own Python at 50, 100, 200 and 400 nodes
+  (random directed graph, 4 edges per node; `tests/benchmarks/results/2026-12-29_v0.10_lg_floyd_warshall.json`).
+- `lg.johnson` and `lg.johnson_path` run in the Rust core, the Dijkstra runs in parallel. Results
+  and errors are those of the Python loops they replace: distances (floats), predecessors among
+  equal-length paths, dict order, the node and cycle in a `NegativeCycleError`, and the weights
+  accepted (whatever `float()` takes). `lg.johnson` was 27–30× faster than v0.9.1 and took
+  0.49–0.69× the time of the Rust `lg.floyd_warshall` (500–2,000 nodes, random directed graph, 4 edges per
+  node, 20 logical CPUs; `tests/benchmarks/results/2026-12-29_v0.10_lg_johnson.json`).
+  With 100 edges per node it was 0.48–0.77× (`2026-12-29_v0.10_lg_johnson_dense.json`).
+  `lg.johnson_path` now runs one Dijkstra instead of one per node: 5 ms at 2,000 nodes, where
+  `lg.johnson` takes 0.45 s.
+  Nodes in the results are always the graph's own node objects: when an edge was added with an
+  equal key of another type (`1.0` for node `1`), predecessors used to show the edge's.
+- `lg.bellman_ford` and `lg.bellman_ford_path` run in the Rust core. Results and errors are those
+  of the Python loop they replace: distances, predecessors among equal-length paths, dict order,
+  the cycle in a `NegativeCycleError`, and a weight that cannot be added to a float (`"3"`,
+  `None`) raises only if the search reaches its edge. `lg.bellman_ford` took 0.18–0.31× the time of
+  v0.9.1 and 0.23–0.52× that of `nx.bellman_ford_predecessor_and_distance` in NetworkX's own Python
+  (100–100,000 nodes, random directed graph, 4 edges per node, no negative weights;
+  `tests/benchmarks/results/2026-12-30_v0.10_lg_bellman_ford.json`). Differences: with several such
+  weights another one may be reported first, and in a graph that also has a negative cycle the
+  weight's error can come instead of the `NegativeCycleError`; distances are always Python floats, and
+  `numpy.float32` weights are summed in float64 instead of being rounded at each step; nodes are
+  the graph's own node objects, as in `lg.johnson`.
+- **Breaking:** `lg.bidirectional_dijkstra` on a NetworkX graph checks weights only where the
+  search reads them. A negative, NaN, non-numeric or too large weight elsewhere in the graph no
+  longer raises, and nothing is read when source and target are the same node. An `lg.Graph` is
+  still checked as a whole: `lg.bidirectional_dijkstra(lg.Graph(G), s, t)` keeps the old checks.
+  In exchange a query no longer converts the graph: random pairs took 0.0016–0.077× the time
+  of converting first, as v0.9.1 did, on random directed graphs (1k–100k nodes, 4 edges per node) and 0.19–0.79× on
+  grids, and 0.21–0.33× that of `nx.bidirectional_dijkstra` in NetworkX's own Python. When the search reads
+  nearly the whole graph the gain goes: between opposite corners of a grid 0.80–0.81× at 1k and 10k
+  nodes and 1.43× at 100k; compile an `lg.Graph` for such queries
+  (medians; `tests/benchmarks/results/2026-12-30_v0.10_lg_bidirectional.json`). Paths and distances are
+  unchanged; in graphs mixing int and other weights the distance is now an int when every weight
+  on the path is one and the sum is below 2**53, as in NetworkX (it was a float). In the path,
+  source and target are the objects you passed and the other nodes are spelled as the first edge
+  read spells them (`1` or `1.0`, equal either way); they were the graph's own node objects.
+- `lg.astar` and `lg.astar_with_stats` run in the Rust core; the heuristic stays your Python
+  function. The search reads only the neighbour lists it expands, straight from the NetworkX
+  graph, without converting it. Time relative to v0.9.1's
+  Python loop: 0.19–0.44× on random pairs, 0.007–0.41× on near ones; relative to
+  `nx.astar_path`: 0.30–0.41× without a heuristic, 0.37–0.81× with one (Euclidean, great-circle;
+  medians over 5 pairs, grids and random geometric graphs of 1k–100k nodes,
+  `tests/benchmarks/results/2026-12-29_v0.10_lg_astar.json`). Paths, counters, errors and heuristic
+  calls are those of the Python loop, except for the fix under Fixed. `distance` is now always a Python float, so weights and
+  heuristic values must convert to one. Adding a `numpy.float32` weight still rounds to float32, but
+  the running sum is a float64 and never decreases: graphs mixing it with other weights can differ
+  in the last digits.
+  The graph is read through its adjacency, as NetworkX's A* does: a subclass that overrides
+  `neighbors()` or `__getitem__` no longer changes the search.
+- NetworkX backend, priority setting: the time the deferred functions wait before converting a
+  graph follows the machine's speed instead of being fixed in seconds. A small conversion, timed
+  once per process and only when the decision depends on it (about 1 ms), gives the factor
+  (limited to 0.25–8). With Windows power throttling as the slower machine the probe slowed
+  down 3.1× and conversions 2.5–3.5× (`2026-12-29_v0.10_conversion_probe.json`).
+
+### Fixed
+- `lg.astar` and `lg.astar_with_stats` could return a path that was not the shortest although the
+  heuristic never overestimated, when it was inconsistent (`h(u) > w(u, v) + h(v)` on some edge):
+  an expanded node was never looked at again. On `0→1 1, 0→2 4, 1→2 1, 2→3 9` with `h(1) = 5` and 0
+  elsewhere they returned 13 instead of 11. Such a node is now expanded again when a cheaper way to
+  it turns up; `nodes_expanded` counts each time, and a very inconsistent heuristic can make the search
+  much longer. A negative weight on an edge back to an expanded node can now be noticed
+  (`NegativeWeightError`). `plot_astar_search` follows the same search; it now raises
+  `NegativeWeightError` too and reads a multigraph's parallel edges as their minimum weight.
+- `lg.floyd_warshall_path`, `lg.bellman_ford_path` and `reconstruct_path` (Floyd-Warshall) never
+  returned when float rounding of weights of very different size closed a cycle of predecessors
+  (`s→a 1, a→b 1e17, b→a -1e17`: 1 + 1e17 - 1e17 is 0 in float64). They now raise
+  `NegativeCycleError`, as `nx.bellman_ford_path` raises `NetworkXUnbounded` on that graph.
+
 ## [0.9.1] - 2026-12-28
 
 ### Fixed

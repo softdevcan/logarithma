@@ -5,16 +5,23 @@
 //! callers see the same exception types as from the pure-Python code.
 
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
-use pyo3::exceptions::PyOverflowError;
+use pyo3::exceptions::{PyIndexError, PyMemoryError, PyOverflowError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use pyo3::{PyTraverseError, PyVisit};
 
+use crate::astar::{self, Outcome};
 use crate::bf;
+use crate::bf_passes::Passes;
 use crate::bfs;
 use crate::centrality;
+use crate::fw::{self, Fw, NONE};
 use crate::graph::{CsrBuilder, CsrGraph};
+use crate::johnson::{Potentials, Reweighted};
+use crate::lazy_astar::{search, Found, Space};
+use crate::lazy_bidirectional::{search as search_both_ways, Arc, Rows};
 use crate::sssp::{self, Reached, Run, Scratch};
 
 /// Build an exception from `logarithma.algorithms.exceptions.<class>(*args)`.
@@ -36,6 +43,20 @@ type BfResult<'py> = (
     Option<Bound<'py, PyDict>>,
     Bound<'py, PyDict>,
     Option<Bound<'py, PyDict>>,
+);
+
+/// `(status, dist, pred)` of Floyd-Warshall.
+type FwResult<'py> = (
+    &'static str,
+    Option<Bound<'py, PyDict>>,
+    Option<Bound<'py, PyDict>>,
+);
+
+/// `(status, (path, its arc weights), heuristic values)` of A*.
+type AstarResult<'py> = (
+    &'static str,
+    Option<(Bound<'py, PyList>, Bound<'py, PyList>)>,
+    Vec<Bound<'py, PyAny>>,
 );
 
 /// `(levels, paths)` of a BFS, each present only when requested.
@@ -66,6 +87,12 @@ fn items_into<'py>(obj: &Bound<'py, PyAny>, out: &mut Items<'py>) -> PyResult<()
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
     Int,
+    /// `True`/`False`: sums like an int, but NetworkX keeps the object where it
+    /// copies a weight without adding (Floyd-Warshall).
+    Bool,
+    /// No such attribute: NetworkX's default, the int 1 (Floyd-Warshall before
+    /// NetworkX 3.7: the float 1.0).
+    Missing,
     Float,
     Other,
 }
@@ -76,6 +103,9 @@ struct Stats {
     all_int: bool,
     all_float: bool,
     native: bool,
+    any_bool: bool,
+    any_missing: bool,
+    all_missing: bool,
     max_abs: f64,
 }
 
@@ -85,12 +115,18 @@ impl Stats {
             all_int: true,
             all_float: true,
             native: true,
+            any_bool: false,
+            any_missing: false,
+            all_missing: true,
             max_abs: 0.0,
         }
     }
 
     fn add(&mut self, w: f64, kind: Kind) {
-        self.all_int &= kind == Kind::Int;
+        self.all_int &= matches!(kind, Kind::Int | Kind::Bool | Kind::Missing);
+        self.any_bool |= kind == Kind::Bool;
+        self.any_missing |= kind == Kind::Missing;
+        self.all_missing &= kind == Kind::Missing;
         self.all_float &= kind == Kind::Float;
         self.native &= kind != Kind::Other;
         self.max_abs = self.max_abs.max(w.abs());
@@ -112,7 +148,7 @@ fn weight_value(raw: &Bound<'_, PyAny>) -> Result<(f64, Kind), &'static str> {
             } else {
                 0.0
             },
-            Kind::Int,
+            Kind::Bool,
         ));
     }
     if raw.is_exact_instance_of::<PyInt>() {
@@ -131,6 +167,29 @@ fn weight_value(raw: &Bound<'_, PyAny>) -> Result<(f64, Kind), &'static str> {
     }
 }
 
+/// A heuristic's value as f64 when Python's arithmetic with it is f64 arithmetic: exact
+/// `float`, `int`/`bool` up to 2**53, `numpy.float64` (`np_float64`: its type, looked up once).
+fn heuristic_value<'py>(
+    raw: &Bound<'py, PyAny>,
+    np_float64: &mut Option<Bound<'py, PyAny>>,
+) -> PyResult<Option<f64>> {
+    match weight_value(raw) {
+        Ok((x, Kind::Other)) => {
+            if np_float64.is_none() {
+                let modules = raw.py().import("sys")?.getattr("modules")?;
+                *np_float64 = match modules.cast::<PyDict>()?.get_item("numpy")? {
+                    Some(numpy) => numpy.getattr_opt("float64")?,
+                    None => None,
+                };
+            }
+            let known = np_float64.as_ref().is_some_and(|t| raw.get_type().is(t));
+            Ok(known.then_some(x))
+        }
+        Ok((x, _)) => Ok(Some(x)),
+        Err(_) => Ok(None),
+    }
+}
+
 /// NetworkX semantics: `data.get(weight, 1)`; NaN and non-numbers are rejected.
 fn edge_weight<'py>(
     py: Python<'py>,
@@ -142,7 +201,7 @@ fn edge_weight<'py>(
     let raw = if data.is_exact_instance_of::<PyDict>() {
         match data.cast::<PyDict>()?.get_item(weight)? {
             Some(x) => x,
-            None => return Ok((1.0, Kind::Int)),
+            None => return Ok((1.0, Kind::Missing)),
         }
     } else {
         // any other mapping (UserDict, ...): exactly NetworkX's `data.get(weight, 1)`
@@ -165,6 +224,43 @@ fn edge_weight<'py>(
         return Err(reject("NaN"));
     }
     Ok((w, kind))
+}
+
+/// Weight of the arc `u -> v` with its kind: the first minimum over parallel edges, like
+/// `min()`. Every weight read is validated and passed to `seen`. `keyed`: a buffer.
+#[allow(clippy::too_many_arguments)]
+fn arc_weight<'py>(
+    py: Python<'py>,
+    data: &Bound<'py, PyAny>,
+    multigraph: bool,
+    wkey: &Bound<'py, PyString>,
+    u: &Bound<'py, PyAny>,
+    v: &Bound<'py, PyAny>,
+    keyed: &mut Items<'py>,
+    mut seen: impl FnMut(f64, Kind),
+) -> PyResult<(f64, Kind)> {
+    if !multigraph {
+        let (w, kind) = edge_weight(py, data, wkey, u, v)?;
+        seen(w, kind);
+        return Ok((w, kind));
+    }
+    items_into(data, keyed)?;
+    let mut best: Option<(f64, Kind)> = None;
+    for (_, d) in keyed.iter() {
+        let (w, kind) = edge_weight(py, d, wkey, u, v)?;
+        seen(w, kind);
+        if best.is_none_or(|(b, _)| w < b) {
+            best = Some((w, kind));
+        }
+    }
+    // No keys: only reachable by editing G._adj directly. NetworkX's unweighted functions
+    // still see the neighbour, its weighted ones fail on min([]): no CSR reproduces both,
+    // so refuse (the backend hands it to NetworkX).
+    best.ok_or_else(|| {
+        let reason = PyString::new(py, "multigraph edge with no keys").into_any();
+        let args = vec![u.clone(), v.clone(), data.clone(), reason];
+        lg_error(py, "InvalidWeightError", args)
+    })
 }
 
 /// Turn adjacency rows (already copied, see `items_into`) into CSR.
@@ -190,35 +286,9 @@ fn adjacency_to_csr<'py>(
                     ))
                 })?
                 .extract()?;
-            let w = if multigraph {
-                items_into(data, &mut keyed)?;
-                if keyed.is_empty() {
-                    // Only reachable by editing G._adj directly. NetworkX's unweighted
-                    // functions still see the neighbour, its weighted ones fail on min([]):
-                    // no CSR reproduces both, so refuse (the backend hands it to NetworkX).
-                    return Err(lg_error(
-                        py,
-                        "InvalidWeightError",
-                        vec![
-                            u.clone(),
-                            v.clone(),
-                            data.clone(),
-                            PyString::new(py, "multigraph edge with no keys").into_any(),
-                        ],
-                    ));
-                }
-                let mut best = f64::INFINITY;
-                for (_, d) in &keyed {
-                    let (w, kind) = edge_weight(py, d, &wkey, u, v)?;
-                    stats.add(w, kind);
-                    best = best.min(w);
-                }
-                best
-            } else {
-                let (w, kind) = edge_weight(py, data, &wkey, u, v)?;
-                stats.add(w, kind);
-                w
-            };
+            let (w, _) = arc_weight(py, data, multigraph, &wkey, u, v, &mut keyed, |w, kind| {
+                stats.add(w, kind)
+            })?;
             b.push_arc(vi, w);
         }
         b.end_row();
@@ -1027,6 +1097,152 @@ impl PyCsrGraph {
         Ok(("ok", Some(out)))
     }
 
+    /// NetworkX `floyd_warshall_predecessor_and_distance`: `("ok", dist, pred)` (`pred`
+    /// None unless `want_pred`), `("cycle", None, None)` on a negative cycle, or
+    /// `("networkx", None, None)` when NetworkX's result has types or values the core does
+    /// not reproduce. Rows of `dist` are `defaultdict(default)`, as NetworkX returns them.
+    /// `legacy`: NetworkX < 3.7 (no negative-cycle check, a missing weight is the float
+    /// 1.0, keys in `G.edges` order).
+    fn floyd_warshall<'py>(
+        &self,
+        py: Python<'py>,
+        default: Bound<'py, PyAny>,
+        want_pred: bool,
+        legacy: bool,
+    ) -> PyResult<FwResult<'py>> {
+        let csr = &self.csr;
+        let n = csr.n();
+        let s = &self.stats;
+        // NetworkX < 3.7 keeps the last of equal zeros (0, 0.0, -0.0), on self-loops and
+        // among parallel edges
+        let float_zero = || {
+            !s.all_int
+                && (0..n).any(|u| {
+                    csr.neighbors(u)
+                        .any(|(v, w)| w == 0.0 && (v == u || self.multigraph))
+                })
+        };
+        if s.any_bool || (legacy && ((s.any_missing && !s.all_missing) || float_zero())) {
+            return Ok(("networkx", None, None));
+        }
+        let edge_order = legacy && !self.directed;
+        if edge_order && !py.detach(|| fw::symmetric(csr)) {
+            return Ok(("networkx", None, None)); // it reads one weight per edge
+        }
+        let mut fw = py
+            .detach(|| Fw::new(csr, want_pred, edge_order))
+            .ok_or_else(|| PyMemoryError::new_err(format!("{n} x {n} distance matrix")))?;
+        if !run_fw(py, &mut fw, n)? {
+            let status = if legacy { "networkx" } else { "cycle" };
+            return Ok((status, None, None));
+        }
+        let nodes: Vec<Bound<'py, PyAny>> = self.nodes.bind(py).iter().collect();
+        let as_int = self.int_dist && !(legacy && s.any_missing);
+        let zero = 0i64.into_pyobject(py)?.into_any();
+        let inf = PyFloat::new(py, f64::INFINITY).into_any();
+        let row_type = py.import("collections")?.getattr("defaultdict")?;
+        let dist = PyDict::new(py);
+        let mut written = vec![usize::MAX; n];
+        for u in 0..n {
+            let row_obj = row_type.call1((&default,))?;
+            let row = row_obj.cast::<PyDict>()?;
+            let values = fw.dist(u);
+            let mut put = |v: usize| -> PyResult<()> {
+                if written[v] == u {
+                    return Ok(());
+                }
+                written[v] = u;
+                let d = values[v];
+                if v == u {
+                    row.set_item(&nodes[v], &zero)
+                } else if d == f64::INFINITY {
+                    row.set_item(&nodes[v], &inf)
+                } else if as_int {
+                    row.set_item(&nodes[v], d as i64)
+                } else {
+                    row.set_item(&nodes[v], d)
+                }
+            };
+            if legacy {
+                put(u)?;
+            }
+            for &v in fw.arcs(u) {
+                put(v as usize)?;
+            }
+            put(u)?;
+            for v in 0..n {
+                put(v)?;
+            }
+            dist.set_item(&nodes[u], row)?;
+            py.check_signals()?;
+        }
+        if !want_pred {
+            return Ok(("ok", Some(dist), None));
+        }
+        let pred = PyDict::new(py);
+        for &u in fw.outer() {
+            let row = PyDict::new(py);
+            let values = fw.pred(u as usize);
+            for &v in fw.keys(u as usize) {
+                row.set_item(&nodes[v as usize], &nodes[values[v as usize] as usize])?;
+            }
+            pred.set_item(&nodes[u as usize], row)?;
+            py.check_signals()?;
+        }
+        Ok(("ok", Some(dist), Some(pred)))
+    }
+
+    /// NetworkX `astar_path`: `("ok", (path, weights of its arcs), [])`, `("nopath", None,
+    /// [])`, or `("networkx", None, calls)` when a heuristic value or a priority is not
+    /// reproducible in f64. `calls`: what `heuristic` returned, in order, so that NetworkX
+    /// can be run without calling it again for these. `heuristic` None: zero.
+    fn astar<'py>(
+        &self,
+        py: Python<'py>,
+        source: Bound<'py, PyAny>,
+        target: Bound<'py, PyAny>,
+        heuristic: Option<Bound<'py, PyAny>>,
+        cutoff: Option<f64>,
+    ) -> PyResult<AstarResult<'py>> {
+        let (s, t) = (self.index_of(py, &source)?, self.index_of(py, &target)?);
+        let (csr, int) = (&self.csr, self.int_dist);
+        let mut sc = self.take_scratch();
+        let mut calls = Vec::new();
+        let out = match &heuristic {
+            None => {
+                py.detach(|| astar::astar_in(csr, &mut sc, s, t, cutoff, int, |_| Ok(Some(0.0))))
+            }
+            Some(h) => {
+                let nodes = self.nodes.bind(py);
+                let mut np_float64 = None;
+                astar::astar_in(csr, &mut sc, s, t, cutoff, int, |v| {
+                    if calls.len() % 1024 == 1023 {
+                        py.check_signals()?; // a heuristic written in C never checks
+                    }
+                    let raw = h.call1((nodes.get_item(v)?, &target))?;
+                    let value = heuristic_value(&raw, &mut np_float64);
+                    calls.push(raw);
+                    value
+                })
+            }
+        };
+        self.give_scratch(sc);
+        let ids = match out? {
+            Outcome::Path(ids) => ids,
+            Outcome::NoPath => return Ok(("nopath", None, vec![])),
+            Outcome::Unsupported => return Ok(("networkx", None, calls)),
+        };
+        let weights = PyList::empty(py);
+        for arc in ids.windows(2) {
+            let w = csr
+                .neighbors(arc[0] as usize)
+                .find(|&(v, _)| v == arc[1] as usize)
+                .map_or(f64::NAN, |(_, w)| w);
+            weights.append(self.dist_obj(py, w, false)?)?;
+        }
+        Ok(("ok", Some((self.node_path(py, &ids)?, weights)), vec![]))
+    }
+
     /// Bidirectional BFS (NetworkX `bidirectional_shortest_path`): the path, or
     /// None if `target` is unreachable.
     fn bfs_bidirectional<'py>(
@@ -1046,6 +1262,557 @@ impl PyCsrGraph {
     }
 }
 
+/// Every step of Floyd-Warshall; false on a negative cycle. Ctrl+C is checked between
+/// blocks of about 2**28 relaxations (at least one step).
+fn run_fw(py: Python<'_>, fw: &mut Fw, n: usize) -> PyResult<bool> {
+    let block = ((1usize << 28) / (n * n).max(1)).max(1);
+    for from in (0..n).step_by(block) {
+        if !py.detach(|| fw.run(from, from.saturating_add(block))) {
+            return Ok(false);
+        }
+        py.check_signals()?;
+    }
+    Ok(true)
+}
+
+/// Solved Floyd-Warshall state behind `lg.floyd_warshall` and `lg.floyd_warshall_path`.
+/// Nodes are positions `0..n`; the Python side reads the graph and its weights.
+#[pyclass(module = "logarithma._core", frozen)]
+struct FloydWarshall {
+    fw: Fw,
+    n: usize,
+    /// First node with a negative distance to itself once all steps are done, else None.
+    #[pyo3(get)]
+    negative: Option<usize>,
+}
+
+#[pymethods]
+impl FloydWarshall {
+    #[new]
+    fn new(py: Python<'_>, n: usize, arcs: Vec<(u32, u32, f64)>) -> PyResult<Self> {
+        if arcs.iter().any(|a| a.0.max(a.1) as usize >= n) {
+            return Err(PyIndexError::new_err("arc end out of range"));
+        }
+        let mut fw = py
+            .detach(|| Fw::from_arcs(n, &arcs))
+            .ok_or_else(|| PyMemoryError::new_err(format!("{n} x {n} distance matrix")))?;
+        let mut negative = None;
+        if !run_fw(py, &mut fw, n)? {
+            for w in fw.stopped()..n {
+                py.detach(|| fw.sequential_step(w));
+                py.check_signals()?;
+            }
+            negative = fw.first_negative();
+        }
+        Ok(FloydWarshall { fw, n, negative })
+    }
+
+    /// `({v: distance}, {v: predecessor or None})` from node `u`, keyed by `nodes`.
+    fn row<'py>(
+        &self,
+        py: Python<'py>,
+        nodes: Vec<Bound<'py, PyAny>>,
+        u: usize,
+    ) -> PyResult<(Bound<'py, PyDict>, Bound<'py, PyDict>)> {
+        if nodes.len() != self.n || u >= self.n {
+            return Err(PyIndexError::new_err("node out of range"));
+        }
+        let inf = PyFloat::new(py, f64::INFINITY);
+        row_dicts(py, &nodes, self.fw.dist(u), self.fw.pred(u), &inf)
+    }
+
+    /// `({u: {v: distance}}, {u: {v: predecessor or None}})`, keyed by `nodes`.
+    fn rows<'py>(
+        &self,
+        py: Python<'py>,
+        nodes: Vec<Bound<'py, PyAny>>,
+    ) -> PyResult<(Bound<'py, PyDict>, Bound<'py, PyDict>)> {
+        if nodes.len() != self.n {
+            return Err(PyIndexError::new_err("node out of range"));
+        }
+        let inf = PyFloat::new(py, f64::INFINITY);
+        let (dist, pred) = (PyDict::new(py), PyDict::new(py));
+        for (u, node) in nodes.iter().enumerate() {
+            let (d, p) = row_dicts(py, &nodes, self.fw.dist(u), self.fw.pred(u), &inf)?;
+            dist.set_item(node, d)?;
+            pred.set_item(node, p)?;
+            py.check_signals()?;
+        }
+        Ok((dist, pred))
+    }
+}
+
+/// `({v: distance}, {v: predecessor or None})` of one source, keyed by `nodes`.
+/// `NONE` in `pred`: no predecessor. `inf` is shared by all unreachable nodes.
+fn row_dicts<'py>(
+    py: Python<'py>,
+    nodes: &[Bound<'py, PyAny>],
+    dist_row: &[f64],
+    pred_row: &[u32],
+    inf: &Bound<'py, PyFloat>,
+) -> PyResult<(Bound<'py, PyDict>, Bound<'py, PyDict>)> {
+    let (dist, pred) = (PyDict::new(py), PyDict::new(py));
+    for ((node, &d), &p) in nodes.iter().zip(dist_row).zip(pred_row) {
+        if d == f64::INFINITY {
+            dist.set_item(node, inf)?;
+        } else {
+            dist.set_item(node, d)?;
+        }
+        if p == NONE {
+            pred.set_item(node, py.None())?;
+        } else {
+            pred.set_item(node, &nodes[p as usize])?;
+        }
+    }
+    Ok((dist, pred))
+}
+
+/// Finished single-source run behind `lg.bellman_ford` and `lg.bellman_ford_path`. Nodes
+/// are positions `0..n`; the Python side reads the graph and its weights.
+#[pyclass(module = "logarithma._core", frozen)]
+struct BellmanFord {
+    run: Passes,
+    source: u32,
+    /// Negative cycle (see `Passes::negative_cycle`), else None.
+    #[pyo3(get)]
+    cycle: Option<Vec<u32>>,
+}
+
+#[pymethods]
+impl BellmanFord {
+    /// `both_ways`: every edge is an arc `u -> v` followed by `v -> u`.
+    #[new]
+    fn new(
+        py: Python<'_>,
+        n: usize,
+        source: u32,
+        edges: Vec<(u32, u32, f64)>,
+        both_ways: bool,
+    ) -> PyResult<Self> {
+        if n >= NONE as usize
+            || source as usize >= n
+            || edges.iter().any(|a| a.0.max(a.1) as usize >= n)
+        {
+            return Err(PyIndexError::new_err("node out of range"));
+        }
+        let (arcs, mut run) = py.detach(|| {
+            let arcs = if both_ways {
+                let both = |(u, v, w)| [(u, v, w), (v, u, w)];
+                edges.into_iter().flat_map(both).collect()
+            } else {
+                edges
+            };
+            (arcs, Passes::new(n, source as usize))
+        });
+        // Ctrl+C is checked between blocks of about 2**26 arcs (at least one pass)
+        let block = ((1usize << 26) / arcs.len().max(1)).max(1);
+        let mut left = n - 1;
+        while left > 0 {
+            let passes = left.min(block);
+            if !py.detach(|| (0..passes).all(|_| run.pass(&arcs))) {
+                break;
+            }
+            left -= passes;
+            py.check_signals()?;
+        }
+        let cycle = py.detach(|| run.negative_cycle(&arcs));
+        Ok(BellmanFord { run, source, cycle })
+    }
+
+    /// Distance of node `v`; infinity if not reached.
+    fn distance(&self, v: usize) -> PyResult<f64> {
+        let d = self.run.dist.get(v).copied();
+        d.ok_or_else(|| PyIndexError::new_err("node out of range"))
+    }
+
+    /// Positions of the nodes on the path to a reached node `v`; None if the
+    /// predecessors form a cycle (see `Passes::path`).
+    fn path(&self, v: u32) -> PyResult<Option<Vec<u32>>> {
+        self.distance(v as usize)?;
+        Ok(self.run.path(self.source, v))
+    }
+
+    /// `({v: distance}, {v: predecessor or None})`, keyed by `nodes`.
+    fn row<'py>(
+        &self,
+        py: Python<'py>,
+        nodes: Vec<Bound<'py, PyAny>>,
+    ) -> PyResult<(Bound<'py, PyDict>, Bound<'py, PyDict>)> {
+        if nodes.len() != self.run.dist.len() {
+            return Err(PyIndexError::new_err("node out of range"));
+        }
+        let inf = PyFloat::new(py, f64::INFINITY);
+        row_dicts(py, &nodes, &self.run.dist, &self.run.pred, &inf)
+    }
+}
+
+/// Potentials and reweighted arcs behind `lg.johnson` and `lg.johnson_path`. Nodes are
+/// positions `0..n`; the Python side reads the graph and its weights.
+#[pyclass(module = "logarithma._core", frozen)]
+struct Johnson {
+    graph: Reweighted,
+    n: usize,
+    /// `(node, cycle)` of a negative cycle (see `Potentials::negative_cycle`), else None.
+    #[pyo3(get)]
+    negative: Option<(usize, Vec<u32>)>,
+}
+
+#[pymethods]
+impl Johnson {
+    /// `arcs`: at most one per ordered pair, grouped by source in adjacency order.
+    #[new]
+    fn new(py: Python<'_>, n: usize, arcs: Vec<(u32, u32, f64)>) -> PyResult<Self> {
+        if n >= NONE as usize || arcs.iter().any(|a| a.0.max(a.1) as usize >= n) {
+            return Err(PyIndexError::new_err("arc end out of range"));
+        }
+        let (csr, mut pot) = py.detach(|| (CsrGraph::from_arcs(n, &arcs), Potentials::new(n)));
+        // Ctrl+C is checked between blocks of about 2**26 arcs (at least one pass)
+        let block = ((1usize << 26) / (csr.arcs() + n).max(1)).max(1);
+        let mut left = n.saturating_sub(1);
+        while left > 0 {
+            let passes = left.min(block);
+            if !py.detach(|| (0..passes).all(|_| pot.pass(&csr))) {
+                break;
+            }
+            left -= passes;
+            py.check_signals()?;
+        }
+        let (negative, graph) = py.detach(|| {
+            let negative = pot.negative_cycle(&csr);
+            (negative, Reweighted::new(&csr, pot.h))
+        });
+        Ok(Johnson { graph, n, negative })
+    }
+
+    /// `({v: distance}, {v: predecessor or None})` from node `u`, keyed by `nodes`.
+    fn row<'py>(
+        &self,
+        py: Python<'py>,
+        nodes: Vec<Bound<'py, PyAny>>,
+        u: usize,
+    ) -> PyResult<(Bound<'py, PyDict>, Bound<'py, PyDict>)> {
+        if nodes.len() != self.n || u >= self.n {
+            return Err(PyIndexError::new_err("node out of range"));
+        }
+        let row = py.detach(|| self.graph.row(u));
+        let inf = PyFloat::new(py, f64::INFINITY);
+        row_dicts(py, &nodes, &row.dist, &row.pred, &inf)
+    }
+
+    /// `({u: {v: distance}}, {u: {v: predecessor or None}})`, keyed by `nodes`.
+    fn rows<'py>(
+        &self,
+        py: Python<'py>,
+        nodes: Vec<Bound<'py, PyAny>>,
+    ) -> PyResult<(Bound<'py, PyDict>, Bound<'py, PyDict>)> {
+        if nodes.len() != self.n {
+            return Err(PyIndexError::new_err("node out of range"));
+        }
+        let inf = PyFloat::new(py, f64::INFINITY);
+        let (dist, pred) = (PyDict::new(py), PyDict::new(py));
+        for from in (0..self.n).step_by(64) {
+            let batch = from..self.n.min(from + 64);
+            let solved = py.detach(|| self.graph.rows(batch.clone()));
+            for (u, row) in batch.zip(&solved) {
+                let (d, p) = row_dicts(py, &nodes, &row.dist, &row.pred, &inf)?;
+                dist.set_item(&nodes[u], d)?;
+                pred.set_item(&nodes[u], p)?;
+            }
+            py.check_signals()?;
+        }
+        Ok((dist, pred))
+    }
+}
+
+/// `x` as f64 if Python's `float + x` is plain f64 addition: exact `float`, `int`, `bool`.
+/// None for other types and for ints out of float range.
+fn plain_number(x: &Bound<'_, PyAny>) -> Option<f64> {
+    if x.is_exact_instance_of::<PyFloat>() {
+        return x.cast::<PyFloat>().ok().map(|f| f.value());
+    }
+    if x.is_exact_instance_of::<PyInt>() || x.is_exact_instance_of::<PyBool>() {
+        return x.extract().ok();
+    }
+    None
+}
+
+/// Python's `g + x`, with its errors.
+fn py_add(g: f64, x: &Bound<'_, PyAny>) -> PyResult<f64> {
+    match plain_number(x) {
+        Some(x) => Ok(g + x),
+        None => PyFloat::new(x.py(), g).add(x)?.extract(),
+    }
+}
+
+/// The part of a NetworkX graph a search has met, read row by row from the live graph.
+struct LiveGraph<'py> {
+    py: Python<'py>,
+    /// node -> id
+    index: Bound<'py, PyDict>,
+    /// id -> node
+    nodes: Vec<Bound<'py, PyAny>>,
+    /// neighbours and edge data of the row `load` read last
+    row: Items<'py>,
+    /// when other threads last had a chance to run
+    yielded: Instant,
+}
+
+impl<'py> LiveGraph<'py> {
+    fn new(py: Python<'py>) -> Self {
+        LiveGraph {
+            py,
+            index: PyDict::new(py),
+            nodes: Vec::new(),
+            row: Items::new(),
+            yielded: Instant::now(),
+        }
+    }
+
+    fn id(&mut self, node: &Bound<'py, PyAny>) -> PyResult<u32> {
+        if let Some(id) = self.index.get_item(node)? {
+            return id.extract();
+        }
+        let id = u32::try_from(self.nodes.len())?;
+        self.index.set_item(node, id)?;
+        self.nodes.push(node.clone());
+        Ok(id)
+    }
+
+    /// Read `adj[u]` into `row`.
+    fn load(&mut self, adj: &Bound<'py, PyAny>, u: u32) -> PyResult<()> {
+        // When no Python code runs in the search, nothing else lets go of the GIL.
+        // Not more often: a waiting thread is only sure to get it after asking for it, which
+        // it does 5 ms (Windows: up to a 16 ms timer tick) after the last release.
+        if self.yielded.elapsed() >= Duration::from_millis(20) {
+            self.py.detach(|| ());
+            self.py.check_signals()?;
+            self.yielded = Instant::now();
+        }
+        items_into(&adj.get_item(&self.nodes[u as usize])?, &mut self.row)
+    }
+}
+
+/// A live NetworkX graph as `lg.astar` sees it. Rows are copied before use, so a heuristic
+/// or a `__hash__` that changes the graph cannot invalidate an iterator.
+struct NxSpace<'py> {
+    py: Python<'py>,
+    adj: Bound<'py, PyAny>,
+    multigraph: bool,
+    wkey: Bound<'py, PyString>,
+    target: Bound<'py, PyAny>,
+    heuristic: Option<Bound<'py, PyAny>>,
+    algorithm: Bound<'py, PyString>,
+    /// `nodes` as the row that last improved a node spells it (1, 1.0 and True are one node)
+    live: LiveGraph<'py>,
+    current: u32,
+    ids: Vec<u32>,
+    keyed: Items<'py>,
+    /// Python's `min`, looked up at the first parallel edges
+    min: Option<Bound<'py, PyAny>>,
+}
+
+impl<'py> NxSpace<'py> {
+    /// `data.get("weight", 1)`; None: the attribute is missing.
+    fn raw_weight(&self, data: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyAny>>> {
+        if data.is_exact_instance_of::<PyDict>() {
+            return data.cast::<PyDict>()?.get_item(&self.wkey);
+        }
+        data.call_method1("get", (&self.wkey, 1)).map(Some)
+    }
+
+    /// Weight of row entry `i`, the first minimum over parallel edges like Python's `min`.
+    fn weight(&mut self, i: usize) -> PyResult<Bound<'py, PyAny>> {
+        let one = || PyInt::new(self.py, 1).into_any();
+        let data = self.live.row[i].1.clone();
+        if !self.multigraph {
+            return Ok(self.raw_weight(&data)?.unwrap_or_else(one));
+        }
+        let mut keyed = std::mem::take(&mut self.keyed);
+        items_into(&data, &mut keyed)?;
+        if let [(_, d)] = keyed.as_slice() {
+            let w = self.raw_weight(d)?.unwrap_or_else(one);
+            self.keyed = keyed;
+            return Ok(w);
+        }
+        let all = PyList::empty(self.py);
+        for (_, d) in &keyed {
+            all.append(self.raw_weight(d)?.unwrap_or_else(one))?;
+        }
+        self.keyed = keyed;
+        let min = match &self.min {
+            Some(min) => min,
+            None => {
+                let min = self.py.import("builtins")?.getattr("min")?;
+                self.min.insert(min)
+            }
+        };
+        min.call1((all,))
+    }
+}
+
+impl Space for NxSpace<'_> {
+    type Error = PyErr;
+
+    fn row(&mut self, u: u32, out: &mut Vec<u32>) -> PyResult<()> {
+        self.current = u;
+        self.live.load(&self.adj, u)?;
+        out.clear();
+        for i in 0..self.live.row.len() {
+            let v = self.live.row[i].0.clone();
+            out.push(self.live.id(&v)?);
+        }
+        self.ids.clone_from(out);
+        Ok(())
+    }
+
+    fn extend(&mut self, i: usize, g: f64) -> PyResult<f64> {
+        let w = self.weight(i)?;
+        let negative = match plain_number(&w) {
+            Some(x) => x < 0.0,
+            None => w.lt(0)?,
+        };
+        if negative {
+            let (u, v) = (&self.live.nodes[self.current as usize], &self.live.row[i].0);
+            let args = vec![u.clone(), v.clone(), w, self.algorithm.clone().into_any()];
+            return Err(lg_error(self.py, "NegativeWeightError", args));
+        }
+        py_add(g, &w)
+    }
+
+    fn priority(&mut self, i: usize, g: f64) -> PyResult<f64> {
+        let v = &self.live.row[i].0;
+        self.live.nodes[self.ids[i] as usize] = v.clone();
+        match &self.heuristic {
+            None => Ok(g),
+            Some(h) => py_add(g, &h.call1((v, &self.target))?),
+        }
+    }
+}
+
+/// `lg.astar`: `(distance, path, nodes expanded, nodes generated)`; unreachable: `(inf, [], ..)`.
+/// The caller has checked that both nodes are in `graph`. `heuristic` None: zero.
+#[pyfunction]
+fn lazy_astar<'py>(
+    py: Python<'py>,
+    graph: Bound<'py, PyAny>,
+    source: Bound<'py, PyAny>,
+    target: Bound<'py, PyAny>,
+    heuristic: Option<Bound<'py, PyAny>>,
+    algorithm: Bound<'py, PyString>,
+) -> PyResult<(f64, Bound<'py, PyList>, usize, usize)> {
+    if let Some(h) = &heuristic {
+        h.call1((&source, &target))?; // decides nothing, but callers may count or raise
+    }
+    let mut space = NxSpace {
+        py,
+        adj: graph.getattr("_adj")?,
+        multigraph: graph.call_method0("is_multigraph")?.extract()?,
+        wkey: PyString::new(py, "weight"),
+        target: target.clone(),
+        heuristic,
+        algorithm,
+        live: LiveGraph::new(py),
+        current: 0,
+        ids: Vec::new(),
+        keyed: Items::new(),
+        min: None,
+    };
+    let (s, t) = (space.live.id(&source)?, space.live.id(&target)?);
+    let Found {
+        path,
+        expanded,
+        generated,
+    } = search(&mut space, s, t)?;
+    let Some((dist, ids)) = path else {
+        return Ok((f64::INFINITY, PyList::empty(py), expanded, generated));
+    };
+    // the ends are the caller's own objects
+    space.live.nodes[t as usize] = target;
+    space.live.nodes[s as usize] = source;
+    let path = PyList::new(py, ids.iter().map(|&v| &space.live.nodes[v as usize]))?;
+    Ok((dist, path, expanded, generated))
+}
+
+/// Reads the rows of `lazy_bidirectional`.
+struct NxRows<'py> {
+    live: LiveGraph<'py>,
+    /// Successors, predecessors (the same mapping for an undirected graph).
+    adj: [Bound<'py, PyAny>; 2],
+    multigraph: bool,
+    wkey: Bound<'py, PyString>,
+    keyed: Items<'py>,
+}
+
+impl Rows for NxRows<'_> {
+    type Error = PyErr;
+
+    fn row(&mut self, dir: usize, u: u32, out: &mut Vec<Arc>) -> PyResult<()> {
+        let py = self.live.py;
+        self.live.load(&self.adj[dir], u)?;
+        let row = std::mem::take(&mut self.live.row);
+        let here = self.live.nodes[u as usize].clone();
+        for (other, data) in &row {
+            let (a, b) = if dir == 0 {
+                (&here, other)
+            } else {
+                (other, &here)
+            };
+            let (multi, keyed) = (self.multigraph, &mut self.keyed);
+            let (weight, kind) = arc_weight(py, data, multi, &self.wkey, a, b, keyed, |_, _| ())?;
+            if weight < 0.0 {
+                let w = PyFloat::new(py, weight).into_any();
+                let name = PyString::new(py, "bidirectional_dijkstra").into_any();
+                let args = vec![a.clone(), b.clone(), w, name];
+                return Err(lg_error(py, "NegativeWeightError", args));
+            }
+            out.push(Arc {
+                node: self.live.id(other)?,
+                weight,
+                int: matches!(kind, Kind::Int | Kind::Bool | Kind::Missing),
+            });
+        }
+        self.live.row = row;
+        Ok(())
+    }
+}
+
+/// `lg.bidirectional_dijkstra` on a NetworkX graph: `(distance, path)`, None if there is no
+/// path. The caller has checked that `source` and `target` are different nodes of `graph`.
+/// The distance is an int if every weight on the path is one and the sum is exact.
+#[pyfunction]
+fn lazy_bidirectional<'py>(
+    py: Python<'py>,
+    graph: Bound<'py, PyAny>,
+    source: Bound<'py, PyAny>,
+    target: Bound<'py, PyAny>,
+    weight: Bound<'py, PyString>,
+) -> PyResult<Option<(Bound<'py, PyAny>, Bound<'py, PyList>)>> {
+    let succ = graph.getattr("_adj")?;
+    let pred = if graph.call_method0("is_directed")?.extract()? {
+        graph.getattr("_pred").or_else(|_| graph.getattr("pred"))?
+    } else {
+        succ.clone()
+    };
+    let mut rows = NxRows {
+        live: LiveGraph::new(py),
+        adj: [succ, pred],
+        multigraph: graph.call_method0("is_multigraph")?.extract()?,
+        wkey: weight,
+        keyed: Items::new(),
+    };
+    let (s, t) = (rows.live.id(&source)?, rows.live.id(&target)?);
+    let Some(found) = search_both_ways(&mut rows, s, t)? else {
+        return Ok(None);
+    };
+    let dist = if found.int && found.dist < (1u64 << 53) as f64 {
+        (found.dist as i64).into_pyobject(py)?.into_any()
+    } else {
+        PyFloat::new(py, found.dist).into_any()
+    };
+    let nodes = found.path.iter().map(|&v| &rows.live.nodes[v as usize]);
+    Ok(Some((dist, PyList::new(py, nodes)?)))
+}
+
 /// Health check used by tests and `scripts/dev/check.py` to prove the
 /// extension imports and runs.
 #[pyfunction]
@@ -1057,6 +1824,11 @@ fn ping() -> &'static str {
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", crate::VERSION)?;
     m.add_function(wrap_pyfunction!(ping, m)?)?;
+    m.add_function(wrap_pyfunction!(lazy_astar, m)?)?;
+    m.add_function(wrap_pyfunction!(lazy_bidirectional, m)?)?;
     m.add_class::<PyCsrGraph>()?;
+    m.add_class::<FloydWarshall>()?;
+    m.add_class::<Johnson>()?;
+    m.add_class::<BellmanFord>()?;
     Ok(())
 }

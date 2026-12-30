@@ -313,3 +313,156 @@ class TestFloydWarshallVsDijkstra:
                     assert math.isinf(dijk_d)
                 else:
                     assert fw_d == pytest.approx(dijk_d, rel=1e-9)
+
+
+# ---------------------------------------------------------------------------
+# Rust kernel vs. the pure-Python loop it replaced (v0.9): equal in every detail
+# ---------------------------------------------------------------------------
+
+
+def _v09_floyd_warshall(graph):
+    """lg.floyd_warshall as of v0.9.1; returns the source of NegativeCycleError on a cycle."""
+    nodes = list(graph.nodes())
+    n = len(nodes)
+    idx = {node: i for i, node in enumerate(nodes)}
+    INF = float('inf')
+    dist = [[INF] * n for _ in range(n)]
+    pred = [[None] * n for _ in range(n)]
+    for i in range(n):
+        dist[i][i] = 0.0
+    for u, v, data in graph.edges(data=True):
+        i, j = idx[u], idx[v]
+        w = float(data.get('weight', 1))
+        if w < dist[i][j]:
+            dist[i][j] = w
+            pred[i][j] = i
+        if not graph.is_directed() and w < dist[j][i]:
+            dist[j][i] = w
+            pred[j][i] = j
+    for k in range(n):
+        for i in range(n):
+            if dist[i][k] == INF:
+                continue
+            for j in range(n):
+                through_k = dist[i][k] + dist[k][j]
+                if through_k < dist[i][j]:
+                    dist[i][j] = through_k
+                    pred[i][j] = pred[k][j]
+    for i in range(n):
+        if dist[i][i] < 0:
+            return nodes[i]
+    return {
+        'distances': {u: dict(zip(nodes, dist[i])) for i, u in enumerate(nodes)},
+        'predecessors': {u: {v: None if p is None else nodes[p] for v, p in zip(nodes, pred[i])}
+                         for i, u in enumerate(nodes)},
+    }
+
+
+def _outcome(G):
+    try:
+        return floyd_warshall(G)
+    except NegativeCycleError as e:
+        assert e.cycle is None
+        return e.source
+
+
+def _assert_same(G):
+    want, got = _v09_floyd_warshall(G), _outcome(G)
+    assert repr(got) == repr(want)  # values, types, -0.0 and key order
+    if isinstance(want, dict):
+        for s in list(G)[:4]:
+            for t in G:
+                path = [] if math.isinf(want['distances'][s][t]) else (
+                    reconstruct_path(want['predecessors'], s, t))
+                assert floyd_warshall_path(G, s, t) == path
+
+
+@pytest.mark.parametrize("family", ["zero", "ties", "neg", "undirected", "selfloop",
+                                    "selfloopundirected", "strnodes", "shuffled", "multi",
+                                    "multiundirected", "mixednodes", "sparse"])
+def test_same_as_python_loop(family):
+    from tests.oracle import make_graph
+
+    for seed in range(15):
+        _assert_same(make_graph(family, seed)[0])
+
+
+@pytest.mark.parametrize("directed", [True, False])
+def test_same_node_named_on_negative_cycles(directed):
+    import random
+
+    cycles = 0
+    for seed in range(150):
+        rnd = random.Random(seed)
+        G = nx.gnm_random_graph(rnd.randint(2, 14), rnd.randint(1, 30), seed=seed, directed=directed)
+        for _, _, data in G.edges(data=True):
+            data['weight'] = rnd.choice([1, 2, 3, 5, -1]) if directed else rnd.choice([1] * 20 + [-1])
+        cycles += not isinstance(_v09_floyd_warshall(G), dict)
+        _assert_same(G)
+    assert 20 < cycles < 150
+
+
+@pytest.mark.parametrize("weight", ["3", True, 2**60, float('nan'), float('inf'), -0.0,
+                                    __import__('fractions').Fraction(1, 3),
+                                    __import__('decimal').Decimal('0.1')], ids=repr)
+def test_weights_float_accepts(weight):
+    for G in (nx.DiGraph(), nx.Graph(), nx.MultiDiGraph()):
+        G.add_edge('a', 'b', weight=weight)
+        G.add_edge('b', 'c', weight=4)
+        G.add_edge('b', 'b', weight=weight)
+        G.add_edge('a', 'c', weight=1.5)
+        _assert_same(G)
+
+
+@pytest.mark.parametrize("weight, error", [("x", ValueError), (None, TypeError),
+                                           (10**400, OverflowError)], ids=["str", "None", "huge"])
+def test_weights_float_rejects(weight, error):
+    G = nx.DiGraph()
+    G.add_edge('a', 'b', weight=weight)
+    for call in (lambda: floyd_warshall(G), lambda: floyd_warshall_path(G, 'a', 'b')):
+        with pytest.raises(error) as e:
+            call()
+        assert type(e.value) is error
+
+
+def test_undirected_view_with_different_directions():
+    G = nx.DiGraph([(0, 1, {'weight': 5}), (1, 0, {'weight': 2}), (1, 2, {'weight': 1})])
+    _assert_same(G.to_undirected(as_view=True))
+
+
+def test_path_of_missing_nodes():
+    G = make_directed()
+    assert floyd_warshall_path(G, 'A', 'nope') == []
+    assert floyd_warshall_path(G, 'nope', []) == []  # the target is not looked up
+    for s, t in (([], 'A'), ('A', [])):
+        with pytest.raises(TypeError):
+            floyd_warshall_path(G, s, t)
+    G.add_edge('B', 'A', weight=-9)
+    with pytest.raises(NegativeCycleError):  # reported before the nodes are looked up
+        floyd_warshall_path(G, [], 'A')
+
+
+def test_parallel_kernel_same_as_python_loop():
+    G = nx.gnm_random_graph(300, 900, seed=3, directed=True)  # rows run in parallel from 256
+    for i, (_, _, data) in enumerate(G.edges(data=True)):
+        data['weight'] = i % 7
+    _assert_same(G)
+
+
+@pytest.mark.parametrize("order", ["sab", "abs", "sba", "bas"])
+def test_predecessor_cycle_from_rounding_raises(order):
+    """1 + 1e17 - 1e17 is 0.0 < 1: the zero cycle a-b "shortens" s-a in float64 and the
+    predecessors of a and b point at each other. The path walk never ended (up to v0.9.1).
+    With b before a, step b comes before s reaches b and no such cycle forms."""
+    G = nx.DiGraph()
+    G.add_nodes_from(order)
+    G.add_edge('s', 'a', weight=1.0)
+    G.add_edge('a', 'b', weight=1e17)
+    G.add_edge('b', 'a', weight=-1e17)
+    if order.index('b') < order.index('a'):
+        assert floyd_warshall_path(G, 's', 'a') == ['s', 'a']
+        return
+    with pytest.raises(NegativeCycleError):
+        floyd_warshall_path(G, 's', 'a')
+    with pytest.raises(NegativeCycleError):
+        reconstruct_path(floyd_warshall(G)['predecessors'], 's', 'a')

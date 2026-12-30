@@ -23,6 +23,8 @@ Time Complexity:  O(V² log V + VE)
                   (V Dijkstra runs, each O(E + V log V) with binary heap)
 Space Complexity: O(V²)  for the output distance matrix
 
+Both stages run in the Rust core (``rust/src/johnson.rs``), the Dijkstra runs in parallel.
+
 Comparison with Floyd-Warshall
 -------------------------------
 - Floyd-Warshall: O(V³) — better when graph is dense (E ≈ V²)
@@ -34,10 +36,11 @@ Johnson, D. B. (1977). "Efficient algorithms for shortest paths in sparse
     networks." Journal of the ACM, 24(1), 1–13.
 """
 
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import networkx as nx
 
+from logarithma import _core
 from logarithma.algorithms._weights import weighted_neighbors
 from logarithma.algorithms.exceptions import (
     NegativeCycleError,
@@ -93,39 +96,29 @@ def johnson(
         >>> result = johnson(G)
         >>> print(result['distances']['A']['D'])   # 6  (A→B→C→D)
     """
+    nodes, _, solved = _solve(graph)
+    distances, predecessors = solved.rows(nodes)
+    return {'distances': distances, 'predecessors': predecessors}
+
+
+def _solve(
+    graph: Union[nx.Graph, nx.DiGraph],
+) -> Tuple[List[Any], Dict[Any, int], "_core.Johnson"]:
+    """Validate, read the edges, compute the potentials: ``(nodes, node -> position, solved)``."""
     validate_graph(graph, "johnson")
 
     nodes = list(graph.nodes())
+    idx = {node: i for i, node in enumerate(nodes)}
+    # Read here, not with lg.Graph: that rejects weights float() accepts (NaN, "3", ints
+    # beyond 2**53). Undirected edges appear in both rows; parallel edges as their minimum.
+    arcs = [(i, idx[v], float(w))
+            for i, u in enumerate(nodes) for v, w in weighted_neighbors(graph, u)]
 
-    # --- Step 1: add virtual source q ---
-    # Use an object guaranteed not to clash with existing nodes.
-    q = object()
-    augmented = nx.DiGraph()
-    augmented.add_nodes_from(nodes)
-    augmented.add_node(q)
-
-    # Copy existing edges (undirected -> both directions; parallel edges -> minimum)
-    for u in nodes:
-        for v, w in weighted_neighbors(graph, u):
-            augmented.add_edge(u, v, weight=float(w))
-
-    # Virtual source → every original node, weight 0
-    for v in nodes:
-        augmented.add_edge(q, v, weight=0.0)
-
-    # --- Step 2: Bellman-Ford from q to get potentials h ---
-    h = _bellman_ford_potentials(augmented, q, nodes)
-
-    # --- Step 3 + 4 + 5: Dijkstra from each source in reweighted graph ---
-    distances: Dict[Any, Dict[Any, float]] = {}
-    predecessors: Dict[Any, Dict[Any, Optional[Any]]] = {}
-
-    for src in nodes:
-        d, pred = _dijkstra_reweighted(graph, src, h, nodes)
-        distances[src] = d
-        predecessors[src] = pred
-
-    return {'distances': distances, 'predecessors': predecessors}
+    solved = _core.Johnson(len(nodes), arcs)
+    if solved.negative is not None:
+        node, cycle = solved.negative
+        raise NegativeCycleError(source=nodes[node], cycle=[nodes[i] for i in cycle])
+    return nodes, idx, solved
 
 
 def johnson_path(
@@ -136,8 +129,8 @@ def johnson_path(
     """
     Return the shortest path from *source* to *target* using Johnson's algorithm.
 
-    Runs the full all-pairs computation internally. For many pair queries on
-    the same graph, call :func:`johnson` once and use
+    Computes the potentials and runs one Dijkstra, from *source*. For many pair
+    queries on the same graph, call :func:`johnson` once and use
     :func:`reconstruct_path` directly.
 
     Args:
@@ -157,16 +150,14 @@ def johnson_path(
         >>> path = johnson_path(G, 'A', 'D')
         >>> print(path)   # ['A', 'B', 'C', 'D']
     """
-    result = johnson(graph)
-    pred = result['predecessors']
-    dist = result['distances']
-
-    if source not in dist or target not in dist[source]:
+    nodes, idx, solved = _solve(graph)
+    if source not in idx or target not in idx:
         return []
-    if dist[source][target] == float('inf'):
+    distances, predecessors = solved.row(nodes, idx[source])
+    if distances[target] == float('inf'):
         return []
 
-    return reconstruct_path(pred, source, target)
+    return reconstruct_path({source: predecessors}, source, target)
 
 
 def reconstruct_path(
@@ -201,127 +192,3 @@ def reconstruct_path(
     path.append(source)
     path.reverse()
     return path
-
-
-# ---------------------------------------------------------------------------
-# Internal helpers
-# ---------------------------------------------------------------------------
-
-def _bellman_ford_potentials(
-    augmented: nx.DiGraph,
-    q: object,
-    nodes: list,
-) -> Dict[Any, float]:
-    """
-    Run Bellman-Ford from the virtual source *q* on the augmented graph.
-
-    Returns h[v] = shortest distance from q to v (the Johnson potential).
-    Raises NegativeCycleError if a negative cycle is detected.
-    """
-    INF = float('inf')
-    dist: Dict[Any, float] = {v: INF for v in augmented.nodes()}
-    dist[q] = 0.0
-    pred: Dict[Any, Any] = {v: None for v in augmented.nodes()}
-
-    n = augmented.number_of_nodes()
-    edges = [(u, v, d.get('weight', 1)) for u, v, d in augmented.edges(data=True)]
-
-    for _ in range(n - 1):
-        updated = False
-        for u, v, w in edges:
-            if dist[u] != INF and dist[u] + w < dist[v]:
-                dist[v] = dist[u] + w
-                pred[v] = u
-                updated = True
-        if not updated:
-            break
-
-    # Negative-cycle check
-    for u, v, w in edges:
-        if dist[u] != INF and dist[u] + w < dist[v]:
-            # Reconstruct cycle for the error message
-            cycle = _trace_cycle(pred, v, n)
-            raise NegativeCycleError(source=v, cycle=cycle)
-
-    return {v: dist[v] for v in nodes}
-
-
-def _dijkstra_reweighted(
-    graph: Union[nx.Graph, nx.DiGraph],
-    source: Any,
-    h: Dict[Any, float],
-    nodes: list,
-) -> tuple:
-    """
-    Run Dijkstra on the h-reweighted graph from *source*.
-
-    Edge weight reweighting: w'(u,v) = w(u,v) + h[u] - h[v] ≥ 0.
-    After Dijkstra, convert back: dist[u][v] = d'[v] - h[source] + h[v].
-
-    Returns (distances_dict, predecessors_dict) with original-weight distances.
-    """
-    import heapq
-
-    INF = float('inf')
-    d_prime: Dict[Any, float] = {v: INF for v in nodes}
-    d_prime[source] = 0.0
-    pred: Dict[Any, Optional[Any]] = {v: None for v in nodes}
-
-    # (distance, counter, node): the counter keeps nodes of different types
-    # from being compared on equal distances
-    counter = 0
-    pq = [(0.0, counter, source)]
-    visited: set = set()
-
-    def neighbors(u):
-        for v, w in weighted_neighbors(graph, u):
-            yield v, float(w)
-
-    while pq:
-        cur_d, _, u = heapq.heappop(pq)
-        if u in visited:
-            continue
-        visited.add(u)
-
-        for v, w in neighbors(u):
-            w_prime = w + h[u] - h[v]
-            new_d = cur_d + w_prime
-            if new_d < d_prime[v]:
-                d_prime[v] = new_d
-                pred[v] = u
-                counter += 1
-                heapq.heappush(pq, (new_d, counter, v))
-
-    # Convert back to true distances
-    h_src = h[source]
-    distances: Dict[Any, float] = {}
-    for v in nodes:
-        if d_prime[v] == INF:
-            distances[v] = INF
-        else:
-            distances[v] = d_prime[v] - h_src + h[v]
-
-    return distances, pred
-
-
-def _trace_cycle(pred: Dict, entry: Any, n: int) -> List[Any]:
-    """Walk n steps back to land inside the cycle, then trace it."""
-    v = entry
-    for _ in range(n):
-        if pred[v] is None:
-            return []
-        v = pred[v]
-    start = v
-    cycle = []
-    current = start
-    while True:
-        cycle.append(current)
-        current = pred[current]
-        if current == start or current is None:
-            if current == start:
-                cycle.append(current)
-            break
-        if len(cycle) > n:
-            break
-    cycle.reverse()
-    return cycle

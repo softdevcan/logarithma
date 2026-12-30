@@ -30,16 +30,16 @@ use crate::graph::CsrGraph;
 /// Marker for "no parent".
 pub const NONE: u32 = u32::MAX;
 
-type Heap = BinaryHeap<Reverse<(u64, u64)>>;
+pub(crate) type Heap = BinaryHeap<Reverse<(u64, u64)>>;
 
 #[inline]
-fn push(heap: &mut Heap, dist: f64, counter: &mut u64, node: usize) {
+pub(crate) fn push(heap: &mut Heap, dist: f64, counter: &mut u64, node: usize) {
     heap.push(Reverse((dist.to_bits(), (*counter << 32) | node as u64)));
     *counter += 1;
 }
 
 #[inline]
-fn pop(heap: &mut Heap) -> Option<(f64, usize)> {
+pub(crate) fn pop(heap: &mut Heap) -> Option<(f64, usize)> {
     heap.pop()
         .map(|Reverse((bits, key))| (f64::from_bits(bits), (key & 0xFFFF_FFFF) as usize))
 }

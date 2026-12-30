@@ -8,7 +8,7 @@
 
 **Use logarithma when your NetworkX code spends time in shortest paths or centrality.** Install
 it and set `NETWORKX_BACKEND_PRIORITY=logarithma`: the same NetworkX calls (Dijkstra, BFS and
-Bellman-Ford families, Johnson, betweenness and closeness centrality) run on a Rust core and
+Bellman-Ford families, Johnson, Floyd-Warshall, A*, betweenness and closeness centrality) run on a Rust core and
 return the same distances, the same path among equal-length paths, the same floats and the same
 exceptions — NetworkX's own shortest-path, betweenness and closeness test suites pass on it.
 
@@ -104,6 +104,16 @@ Supported (NetworkX ≥ 3.4; tested on 3.4, 3.5, 3.6 and 3.7):
   `bellman_ford_path[_length]`, `single_source_bellman_ford[_path][_length]`,
   `all_pairs_bellman_ford_path[_length]`, `negative_edge_cycle`, `find_negative_cycle`,
   `johnson`.
+- Floyd-Warshall (negative weights run natively): `floyd_warshall`,
+  `floyd_warshall_predecessor_and_distance`. First call, conversion included: 0.24–0.25×
+  NetworkX's time at 12 nodes, 0.02–0.03× at 64, 0.008–0.012× at 200
+  (`tests/benchmarks/results/2026-12-28_v0.10_floyd_warshall.json`, one run).
+- A*: `astar_path`, `astar_path_length`; the heuristic stays your Python function. On a graph
+  already converted: 0.04–0.10× NetworkX's time without a heuristic, 0.10–0.65× with one
+  (`tests/benchmarks/results/2026-12-29_v0.10_astar_backend.json`, one run). A single query on a
+  fresh graph is usually faster in NetworkX, so the priority setting converts only after
+  repeated queries. The heuristic must not change the graph while it runs: the backend reads its
+  converted copy.
 - Centrality: `betweenness_centrality` (all options: `k`/`seed` sampling, `endpoints`,
   `normalized`, `weight`) and `closeness_centrality` (`u`, `distance`, `wf_improved`) — the same
   floats bit for bit, computed in parallel on all cores (limit with `RAYON_NUM_THREADS=<n>`).
@@ -146,11 +156,12 @@ more) (`2026-12-28_v0.9.1_query_loop_final.json`, speed probe within 1.22×; rep
 `python scripts/dev/first_call.py --loop --loop-n 1 2 5 20 100 250 1000 --loop-cap 2 --repeat 3
 --save --name v0.9.1_query_loop_final`).
 
-The deferral time is a fixed estimate in seconds (`CONVERT_SECONDS_PER_ITEM`), calibrated on the
-machine above: on a slower or faster machine, or in a process the operating system slows down
-(Windows power throttling made a first call about 2× slower in one run,
-`2026-12-11_throttling_effect.json`), the graph converts relatively earlier or later and the
-worst case of a query loop is expected to grow. With `nx.config.cache_converted_graphs = False`
+The deferral time is an estimate in seconds (`CONVERT_SECONDS_PER_ITEM`, measured on the machine
+above) scaled to the machine that runs: when the decision depends on it, the backend converts a
+100-node graph a few times, once per process (about 1 ms on the machine above), and compares.
+With Windows power throttling as the slower machine, that probe took 3.1× longer and real
+conversions 2.5–3.5× (1k to 100k nodes, `2026-12-29_v0.10_conversion_probe.json`). A slowdown that
+starts after the probe is not seen. With `nx.config.cache_converted_graphs = False`
 these functions always run in NetworkX, since every call would pay the conversion again. After
 another backend call has converted the graph, `single_source_shortest_path_length` takes
 0.16–0.25× NetworkX's time. The four that walk the graph backwards also need the reverse arcs,
@@ -169,13 +180,15 @@ an explicit `backend="logarithma"` (the `policy_max` and `raw_max` columns of
 - Run by NetworkX itself, transparently: negative weights in the Dijkstra family and weighted
   centrality, graphs mixing int and float weights (a missing weight counts as the int `1`),
   weights of other numeric types (Fraction, Decimal, numpy scalars), and, with the priority
-  setting, small graphs: under 64 nodes (96 for the unweighted functions, 16 for centrality; an
-  explicit `backend="logarithma"` converts these too). The backend's first call measured
+  setting, small graphs: under 64 nodes (96 for the unweighted functions, 16 for
+  centrality, 8 for Floyd-Warshall; an explicit `backend="logarithma"` converts these too). The backend's first call measured
   faster than NetworkX from 48 nodes for Dijkstra and from 16 for centrality; `single_source_shortest_path`
   measured slightly faster at 96 nodes in that run, but 1.12× and 1.05× NetworkX's time at 1,000
   and 10,000 nodes in the table's (`tests/benchmarks/results/2026-12-09_v0.9_small_graph_threshold.json`,
   `2026-12-09_v0.9_centrality_small_graphs.json`); the Bellman-Ford family shares the 64-node
-  threshold, measured only from 1,000 nodes (table above). Weight *functions* are
+  threshold, measured only from 1,000 nodes (table above). For Floyd-Warshall
+  also: bool weights and, on NetworkX 3.4–3.6, negative cycles and graphs where only some edges
+  have the weight. Weight *functions* are
   run by NetworkX when you use the priority setting; with an explicit `backend="logarithma"`
   NetworkX raises `NotImplementedError`, as for any backend.
 - NetworkX caches the converted graph in `G.__networkx_cache__`, so repeated calls skip the
@@ -211,7 +224,7 @@ distances = lg.dijkstra(G, source='A')
 result = lg.dijkstra_with_path(G, source='A', target='D')
 ```
 
-**A\* (A-Star)** — heuristic-guided, optimal with admissible heuristic
+**A\* (A-Star)** — heuristic-guided, optimal with admissible heuristic; runs on the Rust core, the heuristic stays your Python function
 
 ```python
 from logarithma import astar, euclidean_heuristic, manhattan_heuristic, haversine_heuristic
@@ -222,7 +235,11 @@ print(result['distance'])  # 5
 print(result['path'])      # ['A', 'B', 'C']
 ```
 
-**Bellman-Ford** — `O(V·E)`, supports negative-weight edges and cycle detection
+`lg.astar` reads the NetworkX graph directly, without converting it, so a single query gains too:
+0.30–0.41× `nx.astar_path`'s time without a heuristic, 0.37–0.81× with one
+(grids and random geometric graphs, 1k–100k nodes, `tests/benchmarks/results/2026-12-29_v0.10_lg_astar.json`).
+
+**Bellman-Ford** — `O(V·E)`, supports negative-weight edges and cycle detection; runs on the Rust core
 
 ```python
 from logarithma import bellman_ford, bellman_ford_path, NegativeCycleError
@@ -248,7 +265,9 @@ print(result['distance'])
 print(result['path'])
 ```
 
-**Floyd-Warshall** — `O(V³)`, all-pairs shortest paths, negative weights
+> On a NetworkX graph it reads only the nodes the search reaches, without converting the graph, and checks weights only there. For many queries on one graph, pass an `lg.Graph`.
+
+**Floyd-Warshall** — `O(V³)`, all-pairs shortest paths, negative weights; runs on the Rust core
 
 ```python
 result = lg.floyd_warshall(G)
@@ -260,7 +279,7 @@ print(path)   # ['A', 'C', 'D']
 
 > **When to use:** All-pairs distances on dense graphs (E ≈ V²). Graph diameter, transitive closure, distance matrices.
 
-**Johnson's** — `O(V² log V + VE)`, all-pairs shortest paths for sparse graphs
+**Johnson's** — `O(V² log V + VE)`, all-pairs shortest paths for sparse graphs; runs on the Rust core
 
 ```python
 result = lg.johnson(G)
@@ -270,7 +289,7 @@ path = lg.johnson_path(G, 'A', 'D')
 print(path)   # ['A', 'C', 'D']
 ```
 
-> **When to use:** All-pairs distances on sparse graphs (E ≪ V²), especially with negative weights. Faster than Floyd-Warshall when the graph is sparse.
+> **When to use:** All-pairs distances on sparse graphs (E ≪ V²), especially with negative weights. Asymptotically faster than Floyd-Warshall when the graph is sparse: at 500–2,000 nodes and 4 edges per node `lg.johnson` took 0.49–0.69× the time of `lg.floyd_warshall` (`2026-12-29_v0.10_lg_johnson.json`). For a single pair, `lg.johnson_path` runs one Dijkstra, not one per node.
 
 **Breaking the Sorting Barrier SSSP** — directed graphs, non-negative weights (paper's bound:
 `O(m log²/³ n)`)
