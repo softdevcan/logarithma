@@ -1,6 +1,6 @@
 # logarithma
 
-> Faster shortest paths and centrality for NetworkX, with identical results. logarithma is a NetworkX backend with a Rust core for NetworkX's shortest-path functions (Dijkstra, BFS and Bellman-Ford families, Johnson, Floyd-Warshall) and betweenness/closeness centrality: existing NetworkX code gets faster without changes and returns the same distances, the same path among equal-length paths, the same floats, and the same exceptions.
+> Faster shortest paths and centrality for NetworkX, with identical results. logarithma is a NetworkX backend with a Rust core for NetworkX's shortest-path functions (Dijkstra, BFS and Bellman-Ford families, Johnson, Floyd-Warshall, A*) and betweenness/closeness centrality: existing NetworkX code gets faster without changes and returns the same distances, the same path among equal-length paths, the same floats, and the same exceptions.
 
 Install: `pip install logarithma` (Python 3.12+, prebuilt wheels for Linux, Windows, macOS).
 

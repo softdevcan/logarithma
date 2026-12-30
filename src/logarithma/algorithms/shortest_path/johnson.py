@@ -19,8 +19,8 @@ For any path u → ... → v the telescoping sum of (h[u_i] - h[u_{i+1}]) terms
 reduces to h[u] - h[v]. So all paths between the same (u, v) pair shift by the
 same constant, and the *relative* ordering (hence the shortest path) is preserved.
 
-Time Complexity:  O(V² log V + VE)
-                  (V Dijkstra runs, each O(E + V log V) with binary heap)
+Time Complexity:  O(V(V + E) log V)
+                  (V Dijkstra runs, each O((V + E) log V) with a binary heap; Bellman-Ford adds O(VE))
 Space Complexity: O(V²)  for the output distance matrix
 
 Both stages run in the Rust core (``rust/src/johnson.rs``), the Dijkstra runs in parallel.
@@ -28,7 +28,7 @@ Both stages run in the Rust core (``rust/src/johnson.rs``), the Dijkstra runs in
 Comparison with Floyd-Warshall
 -------------------------------
 - Floyd-Warshall: O(V³) — better when graph is dense (E ≈ V²)
-- Johnson's:      O(V² log V + VE) — better for sparse graphs (E ≪ V²)
+- Johnson's:      O(V(V + E) log V) — better for sparse graphs (E ≪ V²)
 
 References
 ----------
@@ -81,7 +81,7 @@ def johnson(
                             the Bellman-Ford potential computation.
 
     Time Complexity:
-        O(V² log V + VE) where V = vertices, E = edges.
+        O(V(V + E) log V) where V = vertices, E = edges.
 
     Example:
         >>> import networkx as nx

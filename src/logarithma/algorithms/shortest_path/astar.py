@@ -182,8 +182,8 @@ def astar(
         >>>
         >>> h = euclidean_heuristic(pos)
         >>> result = astar(G, 'A', 'D', heuristic=h)
-        >>> print(result['distance'])   # 3
-        >>> print(result['path'])       # ['A', 'B', 'C', 'D']
+        >>> result['distance'], result['path']
+        (3.0, ['A', 'C', 'D'])
     """
     # --- Input validation ---
     validate_graph(graph, "astar")

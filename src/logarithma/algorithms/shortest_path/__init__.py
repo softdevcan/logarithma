@@ -5,17 +5,17 @@ Shortest Path Algorithms
 Collection of shortest path algorithms for graph analysis.
 
 Available algorithms:
-    dijkstra              — O(E + V log V), non-negative weights
+    dijkstra              — O((V + E) log V), non-negative weights
     dijkstra_with_path    — Dijkstra with path reconstruction
     astar                 — O(b^d), heuristic-guided, non-negative weights
     astar_with_stats      — A* with node-expansion diagnostics
     bellman_ford          — O(VE), supports negative weights + cycle detection
     bellman_ford_path     — Bellman-Ford with path reconstruction
-    bidirectional_dijkstra— O(E + V log V), ~2x faster for point-to-point
+    bidirectional_dijkstra— O((V + E) log V), ~2x faster for point-to-point
     breaking_barrier_sssp — O(m log^{2/3} n), directed SSSP (Duan et al. 2025)
     floyd_warshall        — O(V³), all-pairs SP, supports negative weights
     floyd_warshall_path   — Floyd-Warshall with path reconstruction
-    johnson               — O(V² log V + VE), all-pairs SP for sparse graphs
+    johnson               — O(V(V + E) log V), all-pairs SP for sparse graphs
     johnson_path          — Johnson's with path reconstruction
 """
 
