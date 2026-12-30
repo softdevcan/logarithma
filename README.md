@@ -291,7 +291,7 @@ path = lg.johnson_path(G, 'A', 'D')
 print(path)   # ['A', 'C', 'D']
 ```
 
-> **When to use:** All-pairs distances on sparse graphs (E ≪ V²), especially with negative weights. Asymptotically faster than Floyd-Warshall when the graph is sparse: at 500–2,000 nodes and 4 edges per node (random directed graph, no negative weights, 20 logical CPUs) `lg.johnson` took 0.49–0.69× the time of `lg.floyd_warshall` (`2026-12-29_v0.10_lg_johnson.json`). For a single pair, `lg.johnson_path` runs one Dijkstra, not one per node.
+> **When to use:** All-pairs distances on sparse graphs (E ≪ V² / log V), especially with negative weights. Asymptotically faster than Floyd-Warshall when the graph is sparse: at 500–2,000 nodes and 4 edges per node (random directed graph, no negative weights, 20 logical CPUs) `lg.johnson` took 0.49–0.69× the time of `lg.floyd_warshall` (`2026-12-29_v0.10_lg_johnson.json`). For a single pair, `lg.johnson_path` runs one Dijkstra, not one per node.
 
 **Breaking the Sorting Barrier SSSP** — directed graphs, non-negative weights (paper's bound:
 `O(m log²/³ n)`)

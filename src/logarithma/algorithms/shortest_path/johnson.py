@@ -28,7 +28,7 @@ Both stages run in the Rust core (``rust/src/johnson.rs``), the Dijkstra runs in
 Comparison with Floyd-Warshall
 -------------------------------
 - Floyd-Warshall: O(V³) — better when graph is dense (E ≈ V²)
-- Johnson's:      O(V(V + E) log V) — better for sparse graphs (E ≪ V²)
+- Johnson's:      O(V(V + E) log V) — better for sparse graphs (E ≪ V² / log V)
 
 References
 ----------

@@ -526,7 +526,7 @@ print(result['distances']['A']['D'])   # same result, faster on sparse graphs</c
           <div class="algo-card-name">Johnson's</div>
           <div class="algo-card-complexity">O(V(V + E) log V)</div>
           <div class="algo-card-desc">All-pairs shortest paths optimized for sparse graphs. Bellman-Ford + Dijkstra.</div>
-          <div class="algo-card-usecase"><strong>Use for:</strong> Sparse graphs with negative weights, better than Floyd-Warshall when E ≪ V².</div>
+          <div class="algo-card-usecase"><strong>Use for:</strong> Sparse graphs with negative weights, better than Floyd-Warshall when E ≪ V² / log V.</div>
         </div>
         <div class="algo-card">
           <div class="algo-card-name">Breaking Barrier SSSP</div>
@@ -1196,7 +1196,7 @@ DG.add_edges_from([('A','B'), ('B','C'), ('C','A'),   # SCC 1
                    ('C','D'), ('D','E'), ('E','D')])   # SCC 2 (D-E)
 
 sccs = lg.tarjan_scc(DG)
-print(sccs)   # [['A', 'B', 'C'], ['D', 'E']]
+print(sccs)   # [['E', 'D'], ['C', 'B', 'A']]
 
 # Condensation DAG — each SCC as a single node
 result = lg.tarjan_scc(DG)
@@ -1345,7 +1345,7 @@ print(path)   # []</code></pre>
         <div class="callout-icon">🎯</div>
         <div class="callout-body">
           <strong>When to use:</strong> All-pairs shortest paths on <strong>sparse graphs</strong>
-          (E ≪ V²), especially with negative edge weights.
+          (E ≪ V² / log V), especially with negative edge weights.
           At O(V(V + E) log V) it grows slower than Floyd-Warshall's O(V³) on sparse graphs (see the note above on speed).
           Use cases: <strong>distance matrices for sparse networks</strong>,
           <strong>all-pairs routing</strong>, and as a building block for
@@ -1424,7 +1424,7 @@ print(path)   # ['A', 'B', 'C', 'D']</code></pre>
             <tr>
               <td><strong>Best for</strong></td>
               <td>Dense graphs (E ≈ V²)</td>
-              <td>Sparse graphs (E ≪ V²)</td>
+              <td>Sparse graphs (E ≪ V² / log V)</td>
             </tr>
             <tr>
               <td><strong>Negative weights</strong></td>

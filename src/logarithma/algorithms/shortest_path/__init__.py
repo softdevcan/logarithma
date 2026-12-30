@@ -11,8 +11,8 @@ Available algorithms:
     astar_with_stats      — A* with node-expansion diagnostics
     bellman_ford          — O(VE), supports negative weights + cycle detection
     bellman_ford_path     — Bellman-Ford with path reconstruction
-    bidirectional_dijkstra— O((V + E) log V), ~2x faster for point-to-point
-    breaking_barrier_sssp — O(m log^{2/3} n), directed SSSP (Duan et al. 2025)
+    bidirectional_dijkstra— O((V + E) log V), point-to-point
+    breaking_barrier_sssp — directed SSSP (Duan et al. 2025; paper's bound O(m log^{2/3} n), not met here)
     floyd_warshall        — O(V³), all-pairs SP, supports negative weights
     floyd_warshall_path   — Floyd-Warshall with path reconstruction
     johnson               — O(V(V + E) log V), all-pairs SP for sparse graphs
