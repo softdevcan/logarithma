@@ -14,7 +14,7 @@ Yeni algoritma/fonksiyon eklemenin sırası: `/algoritma-ekle` skill'i. Bu dosya
 ## Uygulama kalıpları (bilinen hata sınıflarından çıkarıldı)
 - Opsiyonel düğüm parametresi: `if target is not None:` — düğüm `0` geçerli bir düğümdür.
 - Heap girdisi `(öncelik, sayaç, düğüm)`: eşit öncelikte düğümleri karşılaştırmamak için artan
-  sayaç (`astar.py`, `bidirectional_dijkstra.py` doğru örnek; `dijkstra.py` henüz değil).
+  sayaç (örnek: `mst/prim.py`; Rust çekirdeklerinde de aynı kural).
 - Ağırlık: `G[u][v].get('weight', 1)`. MultiGraph'ta bu anahtar sözlüğüdür → ya reddet ya min ağırlığı al.
 - NetworkX `weight=` parametresini yalnız `kruskal_mst`/`prim_mst` destekliyor; yeni fonksiyonlarda
   `weight: str = 'weight'` ekle.
@@ -22,9 +22,8 @@ Yeni algoritma/fonksiyon eklemenin sırası: `/algoritma-ekle` skill'i. Bu dosya
 ## Dönüş sözleşmeleri (mevcut durum; yeni fonksiyon kardeşini izler)
 | Fonksiyon(lar) | Dönüş | Erişilemeyen |
 |---|---|---|
-| `dijkstra` | `{node: dist}` tüm düğümler | `inf` |
-| `breaking_barrier_sssp`, `bfs` | `{node: dist}` | **anahtar yok** (tutarsız) |
-| `dijkstra_with_path`, `bfs_path` | `{'distances', 'paths'}` | `inf` / `[]` |
+| `dijkstra`, `breaking_barrier_sssp`, `bfs` | `{node: dist}` | **anahtar yok** |
+| `dijkstra_with_path`, `bfs_path` | `{'distances', 'paths'}` | **anahtar yok**; `target` verildiyse `paths[target] = []` |
 | `bellman_ford` | `{'distances', 'predecessors'}` | `inf` / `None` |
 | `astar`, `bidirectional_dijkstra`, `bellman_ford_path` | `{'distance', 'path'}` (+ `astar_with_stats`: `nodes_expanded`, `nodes_generated`) | `inf`, `[]` |
 | `floyd_warshall`, `johnson` | `{'distances': {u: {v: d}}, 'predecessors'}` | `inf` |
