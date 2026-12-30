@@ -924,6 +924,10 @@ except NegativeCycleError:
       </div>
 
       <h3>bidirectional_dijkstra(graph, source, target)</h3>
+      <p>
+        A NetworkX graph is read only where the search goes, without converting it, and weights are
+        checked only there. For many queries on one graph, pass an <code>lg.Graph</code>.
+      </p>
       <div class="code-block">
         <div class="code-header">
           <span class="code-lang">python</span>

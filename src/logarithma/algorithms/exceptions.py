@@ -232,7 +232,7 @@ def validate_graph(graph: Union[nx.Graph, nx.DiGraph], algorithm: str) -> None:
         EmptyGraphError: If the graph has no nodes.
     """
     validate_networkx(graph, algorithm)
-    if len(graph) == 0:
+    if next(iter(graph), None) is None:  # len() of a subgraph view walks all its nodes
         raise EmptyGraphError(algorithm)
 
 

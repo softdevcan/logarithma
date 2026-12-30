@@ -21,6 +21,7 @@ use crate::fw::{self, Fw, NONE};
 use crate::graph::{CsrBuilder, CsrGraph};
 use crate::johnson::{Potentials, Reweighted};
 use crate::lazy_astar::{search, Found, Space};
+use crate::lazy_bidirectional::{search as search_both_ways, Arc, Rows};
 use crate::sssp::{self, Reached, Run, Scratch};
 
 /// Build an exception from `logarithma.algorithms.exceptions.<class>(*args)`.
@@ -225,6 +226,43 @@ fn edge_weight<'py>(
     Ok((w, kind))
 }
 
+/// Weight of the arc `u -> v` with its kind: the first minimum over parallel edges, like
+/// `min()`. Every weight read is validated and passed to `seen`. `keyed`: a buffer.
+#[allow(clippy::too_many_arguments)]
+fn arc_weight<'py>(
+    py: Python<'py>,
+    data: &Bound<'py, PyAny>,
+    multigraph: bool,
+    wkey: &Bound<'py, PyString>,
+    u: &Bound<'py, PyAny>,
+    v: &Bound<'py, PyAny>,
+    keyed: &mut Items<'py>,
+    mut seen: impl FnMut(f64, Kind),
+) -> PyResult<(f64, Kind)> {
+    if !multigraph {
+        let (w, kind) = edge_weight(py, data, wkey, u, v)?;
+        seen(w, kind);
+        return Ok((w, kind));
+    }
+    items_into(data, keyed)?;
+    let mut best: Option<(f64, Kind)> = None;
+    for (_, d) in keyed.iter() {
+        let (w, kind) = edge_weight(py, d, wkey, u, v)?;
+        seen(w, kind);
+        if best.is_none_or(|(b, _)| w < b) {
+            best = Some((w, kind));
+        }
+    }
+    // No keys: only reachable by editing G._adj directly. NetworkX's unweighted functions
+    // still see the neighbour, its weighted ones fail on min([]): no CSR reproduces both,
+    // so refuse (the backend hands it to NetworkX).
+    best.ok_or_else(|| {
+        let reason = PyString::new(py, "multigraph edge with no keys").into_any();
+        let args = vec![u.clone(), v.clone(), data.clone(), reason];
+        lg_error(py, "InvalidWeightError", args)
+    })
+}
+
 /// Turn adjacency rows (already copied, see `items_into`) into CSR.
 fn adjacency_to_csr<'py>(
     py: Python<'py>,
@@ -248,37 +286,9 @@ fn adjacency_to_csr<'py>(
                     ))
                 })?
                 .extract()?;
-            let w = if multigraph {
-                items_into(data, &mut keyed)?;
-                if keyed.is_empty() {
-                    // Only reachable by editing G._adj directly. NetworkX's unweighted
-                    // functions still see the neighbour, its weighted ones fail on min([]):
-                    // no CSR reproduces both, so refuse (the backend hands it to NetworkX).
-                    return Err(lg_error(
-                        py,
-                        "InvalidWeightError",
-                        vec![
-                            u.clone(),
-                            v.clone(),
-                            data.clone(),
-                            PyString::new(py, "multigraph edge with no keys").into_any(),
-                        ],
-                    ));
-                }
-                let mut best = f64::INFINITY;
-                for (_, d) in &keyed {
-                    let (w, kind) = edge_weight(py, d, &wkey, u, v)?;
-                    stats.add(w, kind);
-                    if w < best {
-                        best = w; // the first of equal weights (0.0, -0.0), like min()
-                    }
-                }
-                best
-            } else {
-                let (w, kind) = edge_weight(py, data, &wkey, u, v)?;
-                stats.add(w, kind);
-                w
-            };
+            let (w, _) = arc_weight(py, data, multigraph, &wkey, u, v, &mut keyed, |w, kind| {
+                stats.add(w, kind)
+            })?;
             b.push_arc(vi, w);
         }
         b.end_row();
@@ -1534,31 +1544,30 @@ fn py_add(g: f64, x: &Bound<'_, PyAny>) -> PyResult<f64> {
     }
 }
 
-/// A live NetworkX graph as `lg.astar` sees it. Rows are copied before use, so a heuristic
-/// or a `__hash__` that changes the graph cannot invalidate an iterator.
-struct NxSpace<'py> {
+/// The part of a NetworkX graph a search has met, read row by row from the live graph.
+struct LiveGraph<'py> {
     py: Python<'py>,
-    adj: Bound<'py, PyAny>,
-    multigraph: bool,
-    wkey: Bound<'py, PyString>,
-    target: Bound<'py, PyAny>,
-    heuristic: Option<Bound<'py, PyAny>>,
-    algorithm: Bound<'py, PyString>,
     /// node -> id
     index: Bound<'py, PyDict>,
-    /// id -> node, as the row that last improved it spells it (1, 1.0 and True are one node)
+    /// id -> node
     nodes: Vec<Bound<'py, PyAny>>,
-    current: u32,
+    /// neighbours and edge data of the row `load` read last
     row: Items<'py>,
-    ids: Vec<u32>,
-    keyed: Items<'py>,
-    /// Python's `min`, looked up at the first parallel edges
-    min: Option<Bound<'py, PyAny>>,
     /// when other threads last had a chance to run
     yielded: Instant,
 }
 
-impl<'py> NxSpace<'py> {
+impl<'py> LiveGraph<'py> {
+    fn new(py: Python<'py>) -> Self {
+        LiveGraph {
+            py,
+            index: PyDict::new(py),
+            nodes: Vec::new(),
+            row: Items::new(),
+            yielded: Instant::now(),
+        }
+    }
+
     fn id(&mut self, node: &Bound<'py, PyAny>) -> PyResult<u32> {
         if let Some(id) = self.index.get_item(node)? {
             return id.extract();
@@ -1569,6 +1578,40 @@ impl<'py> NxSpace<'py> {
         Ok(id)
     }
 
+    /// Read `adj[u]` into `row`.
+    fn load(&mut self, adj: &Bound<'py, PyAny>, u: u32) -> PyResult<()> {
+        // When no Python code runs in the search, nothing else lets go of the GIL.
+        // Not more often: a waiting thread is only sure to get it after asking for it, which
+        // it does 5 ms (Windows: up to a 16 ms timer tick) after the last release.
+        if self.yielded.elapsed() >= Duration::from_millis(20) {
+            self.py.detach(|| ());
+            self.py.check_signals()?;
+            self.yielded = Instant::now();
+        }
+        items_into(&adj.get_item(&self.nodes[u as usize])?, &mut self.row)
+    }
+}
+
+/// A live NetworkX graph as `lg.astar` sees it. Rows are copied before use, so a heuristic
+/// or a `__hash__` that changes the graph cannot invalidate an iterator.
+struct NxSpace<'py> {
+    py: Python<'py>,
+    adj: Bound<'py, PyAny>,
+    multigraph: bool,
+    wkey: Bound<'py, PyString>,
+    target: Bound<'py, PyAny>,
+    heuristic: Option<Bound<'py, PyAny>>,
+    algorithm: Bound<'py, PyString>,
+    /// `nodes` as the row that last improved a node spells it (1, 1.0 and True are one node)
+    live: LiveGraph<'py>,
+    current: u32,
+    ids: Vec<u32>,
+    keyed: Items<'py>,
+    /// Python's `min`, looked up at the first parallel edges
+    min: Option<Bound<'py, PyAny>>,
+}
+
+impl<'py> NxSpace<'py> {
     /// `data.get("weight", 1)`; None: the attribute is missing.
     fn raw_weight(&self, data: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyAny>>> {
         if data.is_exact_instance_of::<PyDict>() {
@@ -1580,7 +1623,7 @@ impl<'py> NxSpace<'py> {
     /// Weight of row entry `i`, the first minimum over parallel edges like Python's `min`.
     fn weight(&mut self, i: usize) -> PyResult<Bound<'py, PyAny>> {
         let one = || PyInt::new(self.py, 1).into_any();
-        let data = self.row[i].1.clone();
+        let data = self.live.row[i].1.clone();
         if !self.multigraph {
             return Ok(self.raw_weight(&data)?.unwrap_or_else(one));
         }
@@ -1611,23 +1654,13 @@ impl Space for NxSpace<'_> {
     type Error = PyErr;
 
     fn row(&mut self, u: u32, out: &mut Vec<u32>) -> PyResult<()> {
-        // Without a Python heuristic no bytecode runs, so nothing else lets go of the GIL.
-        // Not more often: a waiting thread is only sure to get it after asking for it, which
-        // it does 5 ms (Windows: up to a 16 ms timer tick) after the last release.
-        if self.yielded.elapsed() >= Duration::from_millis(20) {
-            self.py.detach(|| ());
-            self.py.check_signals()?;
-            self.yielded = Instant::now();
-        }
         self.current = u;
-        let nbrs = self.adj.get_item(&self.nodes[u as usize])?;
-        let mut row = std::mem::take(&mut self.row);
-        items_into(&nbrs, &mut row)?;
+        self.live.load(&self.adj, u)?;
         out.clear();
-        for (v, _) in &row {
-            out.push(self.id(v)?);
+        for i in 0..self.live.row.len() {
+            let v = self.live.row[i].0.clone();
+            out.push(self.live.id(&v)?);
         }
-        self.row = row;
         self.ids.clone_from(out);
         Ok(())
     }
@@ -1639,7 +1672,7 @@ impl Space for NxSpace<'_> {
             None => w.lt(0)?,
         };
         if negative {
-            let (u, v) = (&self.nodes[self.current as usize], &self.row[i].0);
+            let (u, v) = (&self.live.nodes[self.current as usize], &self.live.row[i].0);
             let args = vec![u.clone(), v.clone(), w, self.algorithm.clone().into_any()];
             return Err(lg_error(self.py, "NegativeWeightError", args));
         }
@@ -1647,8 +1680,8 @@ impl Space for NxSpace<'_> {
     }
 
     fn priority(&mut self, i: usize, g: f64) -> PyResult<f64> {
-        let v = &self.row[i].0;
-        self.nodes[self.ids[i] as usize] = v.clone();
+        let v = &self.live.row[i].0;
+        self.live.nodes[self.ids[i] as usize] = v.clone();
         match &self.heuristic {
             None => Ok(g),
             Some(h) => py_add(g, &h.call1((v, &self.target))?),
@@ -1678,16 +1711,13 @@ fn lazy_astar<'py>(
         target: target.clone(),
         heuristic,
         algorithm,
-        index: PyDict::new(py),
-        nodes: Vec::new(),
+        live: LiveGraph::new(py),
         current: 0,
-        row: Items::new(),
         ids: Vec::new(),
         keyed: Items::new(),
         min: None,
-        yielded: Instant::now(),
     };
-    let (s, t) = (space.id(&source)?, space.id(&target)?);
+    let (s, t) = (space.live.id(&source)?, space.live.id(&target)?);
     let Found {
         path,
         expanded,
@@ -1697,10 +1727,90 @@ fn lazy_astar<'py>(
         return Ok((f64::INFINITY, PyList::empty(py), expanded, generated));
     };
     // the ends are the caller's own objects
-    space.nodes[t as usize] = target;
-    space.nodes[s as usize] = source;
-    let path = PyList::new(py, ids.iter().map(|&v| &space.nodes[v as usize]))?;
+    space.live.nodes[t as usize] = target;
+    space.live.nodes[s as usize] = source;
+    let path = PyList::new(py, ids.iter().map(|&v| &space.live.nodes[v as usize]))?;
     Ok((dist, path, expanded, generated))
+}
+
+/// Reads the rows of `lazy_bidirectional`.
+struct NxRows<'py> {
+    live: LiveGraph<'py>,
+    /// Successors, predecessors (the same mapping for an undirected graph).
+    adj: [Bound<'py, PyAny>; 2],
+    multigraph: bool,
+    wkey: Bound<'py, PyString>,
+    keyed: Items<'py>,
+}
+
+impl Rows for NxRows<'_> {
+    type Error = PyErr;
+
+    fn row(&mut self, dir: usize, u: u32, out: &mut Vec<Arc>) -> PyResult<()> {
+        let py = self.live.py;
+        self.live.load(&self.adj[dir], u)?;
+        let row = std::mem::take(&mut self.live.row);
+        let here = self.live.nodes[u as usize].clone();
+        for (other, data) in &row {
+            let (a, b) = if dir == 0 {
+                (&here, other)
+            } else {
+                (other, &here)
+            };
+            let (multi, keyed) = (self.multigraph, &mut self.keyed);
+            let (weight, kind) = arc_weight(py, data, multi, &self.wkey, a, b, keyed, |_, _| ())?;
+            if weight < 0.0 {
+                let w = PyFloat::new(py, weight).into_any();
+                let name = PyString::new(py, "bidirectional_dijkstra").into_any();
+                let args = vec![a.clone(), b.clone(), w, name];
+                return Err(lg_error(py, "NegativeWeightError", args));
+            }
+            out.push(Arc {
+                node: self.live.id(other)?,
+                weight,
+                int: matches!(kind, Kind::Int | Kind::Bool | Kind::Missing),
+            });
+        }
+        self.live.row = row;
+        Ok(())
+    }
+}
+
+/// `lg.bidirectional_dijkstra` on a NetworkX graph: `(distance, path)`, None if there is no
+/// path. The caller has checked that `source` and `target` are different nodes of `graph`.
+/// The distance is an int if every weight on the path is one and the sum is exact.
+#[pyfunction]
+fn lazy_bidirectional<'py>(
+    py: Python<'py>,
+    graph: Bound<'py, PyAny>,
+    source: Bound<'py, PyAny>,
+    target: Bound<'py, PyAny>,
+    weight: Bound<'py, PyString>,
+) -> PyResult<Option<(Bound<'py, PyAny>, Bound<'py, PyList>)>> {
+    let succ = graph.getattr("_adj")?;
+    let pred = if graph.call_method0("is_directed")?.extract()? {
+        graph.getattr("_pred").or_else(|_| graph.getattr("pred"))?
+    } else {
+        succ.clone()
+    };
+    let mut rows = NxRows {
+        live: LiveGraph::new(py),
+        adj: [succ, pred],
+        multigraph: graph.call_method0("is_multigraph")?.extract()?,
+        wkey: weight,
+        keyed: Items::new(),
+    };
+    let (s, t) = (rows.live.id(&source)?, rows.live.id(&target)?);
+    let Some(found) = search_both_ways(&mut rows, s, t)? else {
+        return Ok(None);
+    };
+    let dist = if found.int && found.dist < (1u64 << 53) as f64 {
+        (found.dist as i64).into_pyobject(py)?.into_any()
+    } else {
+        PyFloat::new(py, found.dist).into_any()
+    };
+    let nodes = found.path.iter().map(|&v| &rows.live.nodes[v as usize]);
+    Ok(Some((dist, PyList::new(py, nodes)?)))
 }
 
 /// Health check used by tests and `scripts/dev/check.py` to prove the
@@ -1715,6 +1825,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", crate::VERSION)?;
     m.add_function(wrap_pyfunction!(ping, m)?)?;
     m.add_function(wrap_pyfunction!(lazy_astar, m)?)?;
+    m.add_function(wrap_pyfunction!(lazy_bidirectional, m)?)?;
     m.add_class::<PyCsrGraph>()?;
     m.add_class::<FloydWarshall>()?;
     m.add_class::<Johnson>()?;

@@ -12,6 +12,7 @@ pub mod fw;
 pub mod graph;
 pub mod johnson;
 pub mod lazy_astar;
+pub mod lazy_bidirectional;
 mod py;
 pub mod sssp;
 

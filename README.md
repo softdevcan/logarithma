@@ -265,6 +265,8 @@ print(result['distance'])
 print(result['path'])
 ```
 
+> On a NetworkX graph it reads only the nodes the search reaches, without converting the graph, and checks weights only there. For many queries on one graph, pass an `lg.Graph`.
+
 **Floyd-Warshall** — `O(V³)`, all-pairs shortest paths, negative weights; runs on the Rust core
 
 ```python

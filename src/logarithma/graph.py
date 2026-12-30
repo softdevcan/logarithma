@@ -51,7 +51,7 @@ class NodeView:
         return f"NodeView({tuple(self)!r})"
 
 
-def _check_inputs(graph: Any, weight: Any) -> None:
+def check_inputs(graph: Any, weight: Any) -> None:
     if not isinstance(graph, nx.Graph):
         raise UnsupportedInputError(
             "graph", f"expected a NetworkX graph (Graph, DiGraph, MultiGraph, MultiDiGraph or a view), got {type(graph).__name__}"
@@ -104,7 +104,7 @@ class Graph:
     __networkx_backend__ = "logarithma"
 
     def __init__(self, graph: nx.Graph, weight: str = "weight"):
-        _check_inputs(graph, weight)
+        check_inputs(graph, weight)
         # directed: also snapshot G._pred now (the source may change later)
         self._core = _core.CsrGraph.from_networkx(graph, weight, True)
         self._n_edges: Optional[int] = None
@@ -115,7 +115,7 @@ class Graph:
     def _compile(cls, graph: nx.Graph, weight: str = "weight", with_pred: bool = False) -> "Graph":
         """Internal: like ``Graph(graph, weight)``; ``with_pred`` also snapshots ``G._pred``
         (directed graphs) so backward searches follow NetworkX's predecessor order."""
-        _check_inputs(graph, weight)
+        check_inputs(graph, weight)
         self = cls.__new__(cls)
         self._core = _core.CsrGraph.from_networkx(graph, weight, with_pred)
         self._n_edges = None

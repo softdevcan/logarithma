@@ -60,6 +60,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   weight's error can come instead of the `NegativeCycleError`; distances are always Python floats, and
   `numpy.float32` weights are summed in float64 instead of being rounded at each step; nodes are
   the graph's own node objects, as in `lg.johnson`.
+- **Breaking:** `lg.bidirectional_dijkstra` on a NetworkX graph checks weights only where the
+  search reads them. A negative, NaN, non-numeric or too large weight elsewhere in the graph no
+  longer raises, and nothing is read when source and target are the same node. An `lg.Graph` is
+  still checked as a whole: `lg.bidirectional_dijkstra(lg.Graph(G), s, t)` keeps the old checks.
+  In exchange a query no longer converts the graph: random pairs took 0.0016–0.077× the time
+  of converting first, as v0.9.1 did, on random directed graphs (1k–100k nodes, 4 edges per node) and 0.19–0.79× on
+  grids, and 0.21–0.33× that of `nx.bidirectional_dijkstra` in NetworkX's own Python. When the search reads
+  nearly the whole graph the gain goes: between opposite corners of a grid 0.80–0.81× at 1k and 10k
+  nodes and 1.43× at 100k; compile an `lg.Graph` for such queries
+  (medians; `tests/benchmarks/results/2026-12-30_v0.10_lg_bidirectional.json`). Paths and distances are
+  unchanged; in graphs mixing int and other weights the distance is now an int when every weight
+  on the path is one and the sum is below 2**53, as in NetworkX (it was a float). In the path,
+  source and target are the objects you passed and the other nodes are spelled as the first edge
+  read spells them (`1` or `1.0`, equal either way); they were the graph's own node objects.
 - `lg.astar` and `lg.astar_with_stats` run in the Rust core; the heuristic stays your Python
   function. The search reads only the neighbour lists it expands, straight from the NetworkX
   graph, without converting it. Time relative to v0.9.1's
