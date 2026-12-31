@@ -1,0 +1,39 @@
+rust/src/distance.rs
+  s_668756648b4722::t_3737cdb209fc42 1-166
+rust/src/graph.rs
+  s_668756648b4722::t_3737cdb209fc42 11,14,17,29,37-50,197-204
+src/logarithma/algorithms/shortest_path/johnson.py
+  s_668756648b4722::t_3737cdb209fc42 71-72,157-158
+rust/src/bf_passes.rs
+  s_668756648b4722::t_3737cdb209fc42 13-14,55-56,72-73
+rust/src/johnson.rs
+  s_668756648b4722::t_3737cdb209fc42 8-10,19-20,27-39,42-43,47,52,63,80,108,115-117,120-121,126,138,144,150,152-155,164-165,170,172,195-199,201-202,216-249,255-258,293-325
+tests/unit/test_johnson.py
+  s_668756648b4722::t_eb88c372723428 18,550-577
+  s_668756648b4722::t_3737cdb209fc42 17,19,479-499,501-505,507-530,533-549
+  s_668756648b4722::t_f94e505ad8f6e5 500,506,531-532
+rust/src/lib.rs
+  s_668756648b4722::t_3737cdb209fc42 11
+rust/src/py.rs
+  s_668756648b4722::t_3737cdb209fc42 20,23,1382,1430,1475,1482-1505,1514-1517,1519-1523
+rust/CLAUDE.md
+  s_668756648b4722::t_f94e505ad8f6e5 15,17
+CHANGELOG.md
+  s_668756648b4722::t_f94e505ad8f6e5 18-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.8",
+  "base_commit_sha": "769a8697d21f0ade2f06fa5b66c847b2efa7dadd",
+  "prompts": {},
+  "sessions": {
+    "s_668756648b4722": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8610cf30-887f-4e4f-a214-db3c58d59b18",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "softdevcan <akyildirimcan@gmail.com>"
+    }
+  }
+}
