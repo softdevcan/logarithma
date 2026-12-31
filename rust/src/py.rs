@@ -14,7 +14,7 @@ use pyo3::{PyTraverseError, PyVisit};
 
 use crate::astar::{self, Outcome};
 use crate::bf;
-use crate::bf_passes::Passes;
+use crate::bf_passes::{self, Passes};
 use crate::bfs;
 use crate::centrality;
 use crate::fw::{self, Fw, NONE};
@@ -1372,10 +1372,31 @@ fn row_dicts<'py>(
 #[pyclass(module = "logarithma._core", frozen)]
 struct BellmanFord {
     run: Passes,
-    source: u32,
     /// Negative cycle (see `Passes::negative_cycle`), else None.
     #[pyo3(get)]
     cycle: Option<Vec<u32>>,
+}
+
+/// The passes of Bellman-Ford over `arcs`, whose ends and `source` are below `n`.
+fn bellman_ford_passes<D: bf_passes::Distance + Send + Sync>(
+    py: Python<'_>,
+    n: usize,
+    source: u32,
+    arcs: &[bf_passes::Arc],
+) -> PyResult<Passes<D>> {
+    let mut run = Passes::new(n, source);
+    // Ctrl+C is checked between blocks of about 2**26 arcs (at least one pass)
+    let block = ((1usize << 26) / arcs.len().max(1)).max(1);
+    let mut left = n - 1;
+    while left > 0 {
+        let passes = left.min(block);
+        if !py.detach(|| (0..passes).all(|_| run.pass(arcs))) {
+            break;
+        }
+        left -= passes;
+        py.check_signals()?;
+    }
+    Ok(run)
 }
 
 #[pymethods]
@@ -1395,41 +1416,41 @@ impl BellmanFord {
         {
             return Err(PyIndexError::new_err("node out of range"));
         }
-        let (arcs, mut run) = py.detach(|| {
-            let arcs = if both_ways {
+        let arcs: Vec<bf_passes::Arc> = py.detach(|| {
+            if both_ways {
                 let both = |(u, v, w)| [(u, v, w), (v, u, w)];
                 edges.into_iter().flat_map(both).collect()
             } else {
                 edges
-            };
-            (arcs, Passes::new(n, source as usize))
-        });
-        // Ctrl+C is checked between blocks of about 2**26 arcs (at least one pass)
-        let block = ((1usize << 26) / arcs.len().max(1)).max(1);
-        let mut left = n - 1;
-        while left > 0 {
-            let passes = left.min(block);
-            if !py.detach(|| (0..passes).all(|_| run.pass(&arcs))) {
-                break;
             }
-            left -= passes;
-            py.check_signals()?;
+        });
+        let mut run = bellman_ford_passes::<f64>(py, n, source, &arcs)?;
+        if py.detach(|| run.overflowed(&arcs)) {
+            let mut wide = bellman_ford_passes::<bf_passes::Wide>(py, n, source, &arcs)?;
+            let cycle = py.detach(|| wide.negative_cycle(&arcs));
+            let run = wide.into();
+            return Ok(BellmanFord { run, cycle });
         }
         let cycle = py.detach(|| run.negative_cycle(&arcs));
-        Ok(BellmanFord { run, source, cycle })
+        Ok(BellmanFord { run, cycle })
     }
 
-    /// Distance of node `v`; infinity if not reached.
+    /// Distance of node `v`; infinity if not reached or beyond the range of f64.
     fn distance(&self, v: usize) -> PyResult<f64> {
         let d = self.run.dist.get(v).copied();
         d.ok_or_else(|| PyIndexError::new_err("node out of range"))
+    }
+
+    fn reached(&self, v: u32) -> PyResult<bool> {
+        self.distance(v as usize)?;
+        Ok(self.run.reached(v))
     }
 
     /// Positions of the nodes on the path to a reached node `v`; None if the
     /// predecessors form a cycle (see `Passes::path`).
     fn path(&self, v: u32) -> PyResult<Option<Vec<u32>>> {
         self.distance(v as usize)?;
-        Ok(self.run.path(self.source, v))
+        Ok(self.run.path(v))
     }
 
     /// `({v: distance}, {v: predecessor or None})`, keyed by `nodes`.

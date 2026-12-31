@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `lg.bellman_ford` and `lg.bellman_ford_path` give the right answer when sums of finite weights
+  leave the range of a float (weights around `1e308`). A negative cycle could go unreported, with
+  distances of `-inf`; `lg.bellman_ford_path` could report one on a cycle of weight zero; and a node
+  behind a distance beyond the range looked unreachable. A distance that is itself beyond the range
+  is still `inf` or `-inf`, now with its predecessor and path. Graphs in
+  which no sum overflows give the results they gave before. A weight of `-inf` still hides the
+  negative cycles it reaches, now also when it lies behind such a distance.
+
 ## [0.10.0] - 2026-12-30
 
 ### Breaking
