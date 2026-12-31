@@ -10,95 +10,12 @@
 //!
 //! `bf.rs` is another algorithm: NetworkX's queue-based version, used by the backend.
 
+use crate::distance::{Distance, Wide};
+
 /// "No predecessor".
 pub const NONE: u32 = u32::MAX;
 
 pub type Arc = (u32, u32, f64);
-
-/// A distance: a sum of weights.
-pub trait Distance: Copy {
-    const ZERO: Self;
-    /// Greater than every sum.
-    const UNREACHED: Self;
-    fn plus(self, w: f64) -> Self;
-    /// False if either is NaN.
-    fn less(self, other: Self) -> bool;
-}
-
-impl Distance for f64 {
-    const ZERO: f64 = 0.0;
-    const UNREACHED: f64 = f64::INFINITY;
-
-    fn plus(self, w: f64) -> f64 {
-        self + w
-    }
-
-    fn less(self, other: f64) -> bool {
-        self < other
-    }
-}
-
-/// An f64 with a wider exponent: sums in the range of f64 are those of f64, bit for bit,
-/// and no run can leave the range of this one (a distance is the weight of a walk of at
-/// most arcs * nodes arcs, far fewer than 2**128).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Wide {
-    /// The value itself; infinite only if a weight is, or if not reached.
-    Plain(f64),
-    /// The value divided by 2**128, for values beyond the range of f64.
-    Beyond(f64),
-}
-
-const DOWN: f64 = 1.0 / UP;
-const UP: f64 = (1u128 << 127) as f64 * 2.0;
-
-impl Wide {
-    /// Infinite if beyond the range of f64.
-    pub fn value(self) -> f64 {
-        match self {
-            Wide::Plain(d) => d,
-            Wide::Beyond(d) => d * UP,
-        }
-    }
-}
-
-impl Distance for Wide {
-    const ZERO: Wide = Wide::Plain(0.0);
-    const UNREACHED: Wide = Wide::Plain(f64::INFINITY);
-
-    fn plus(self, w: f64) -> Wide {
-        match self {
-            Wide::Plain(d) => {
-                let sum = d + w;
-                if sum.is_infinite() && d.is_finite() && w.is_finite() {
-                    Wide::Beyond(d * DOWN + w * DOWN)
-                } else {
-                    Wide::Plain(sum)
-                }
-            }
-            Wide::Beyond(_) if !w.is_finite() => Wide::Plain(w),
-            Wide::Beyond(d) => {
-                let sum = d + w * DOWN;
-                if (sum * UP).is_finite() {
-                    Wide::Plain(sum * UP)
-                } else {
-                    Wide::Beyond(sum)
-                }
-            }
-        }
-    }
-
-    fn less(self, other: Wide) -> bool {
-        match (self, other) {
-            (Wide::Plain(a), Wide::Plain(b)) | (Wide::Beyond(a), Wide::Beyond(b)) => a < b,
-            // beyond every finite value, but not beyond infinity
-            (Wide::Plain(a), Wide::Beyond(b)) => {
-                a == f64::NEG_INFINITY || (a.is_finite() && b > 0.0)
-            }
-            (Wide::Beyond(a), Wide::Plain(b)) => b == f64::INFINITY || (b.is_finite() && a < 0.0),
-        }
-    }
-}
 
 /// Distances and predecessors from one source. Arc ends must be below `n`.
 pub struct Passes<D = f64> {
@@ -135,8 +52,8 @@ impl From<Passes<Wide>> for Passes<f64> {
 
 impl<D: Distance> Passes<D> {
     pub fn new(n: usize, source: u32) -> Self {
-        let mut dist = vec![D::UNREACHED; n];
-        dist[source as usize] = D::ZERO;
+        let mut dist = vec![D::from(f64::INFINITY); n];
+        dist[source as usize] = D::from(0.0);
         Passes {
             dist,
             pred: vec![NONE; n],
@@ -152,8 +69,8 @@ impl<D: Distance> Passes<D> {
     /// from a node not reached never does.
     fn shorter(&self, &(u, v, w): &Arc) -> Option<D> {
         let from = self.dist[u as usize];
-        let d = from.plus(w);
-        (from.less(D::UNREACHED) && d.less(self.dist[v as usize])).then_some(d)
+        let d = from + w.into();
+        (from < f64::INFINITY.into() && d < self.dist[v as usize]).then_some(d)
     }
 
     /// One pass over the arcs; false if nothing changed.
@@ -267,43 +184,6 @@ mod tests {
 
     const B: f64 = 1e308;
     const INF: f64 = f64::INFINITY;
-
-    #[test]
-    fn wide_sums() {
-        let sum = |ws: &[f64]| ws.iter().fold(Wide::ZERO, |d, &w| d.plus(w));
-        // in the range of f64: the sums of f64, also after leaving it
-        for ws in [
-            [0.1, 0.2, -0.3],
-            [5e-324, -1.5e-323, 1e-310],
-            [1e17, 1.0, -1e17],
-        ] {
-            assert_eq!(sum(&ws), Wide::Plain(ws.iter().sum::<f64>()));
-        }
-        assert_eq!(sum(&[B, B, -B]), Wide::Plain(B));
-        assert_eq!(sum(&[f64::MAX, f64::MAX, -f64::MAX, -f64::MAX]), Wide::ZERO);
-        // f64::MAX plus half a unit in its last place rounds beyond the range
-        assert!(matches!(sum(&[f64::MAX, 2f64.powi(970)]), Wide::Beyond(_)));
-        assert_eq!(sum(&[-B, -B]).value(), -INF);
-        assert_eq!(sum(&[-B, -B, -INF]), Wide::Plain(-INF));
-        // in increasing order; not reached is the last
-        let order = [
-            sum(&[-INF]),
-            sum(&[-B, -B, -B]),
-            sum(&[-B, -B]),
-            sum(&[-B]),
-            Wide::ZERO,
-            sum(&[B]),
-            sum(&[B, B]),
-            sum(&[B, B, B]),
-            Wide::UNREACHED,
-        ];
-        for (i, a) in order.iter().enumerate() {
-            for (j, b) in order.iter().enumerate() {
-                assert_eq!(a.less(*b), i < j, "{a:?} {b:?}");
-            }
-            assert!(!a.less(Wide::Plain(f64::NAN)) && !Wide::Plain(f64::NAN).less(*a));
-        }
-    }
 
     #[test]
     fn overflow() {

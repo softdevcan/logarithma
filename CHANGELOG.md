@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is still `inf` or `-inf`, now with its predecessor and path. Graphs in
   which no sum overflows give the results they gave before. A weight of `-inf` still hides the
   negative cycles it reaches, now also when it lies behind such a distance.
+- `lg.johnson` and `lg.johnson_path` likewise: such graphs gave distances of `inf` and `nan` instead
+  of the distance or the `NegativeCycleError`. Two limits stay. A weight of `-inf` still
+  gives `inf` and `nan`. And as before, a weight is lost next to one more than about `1e16` times
+  larger, because Johnson's algorithm adds and subtracts the sums of both.
 
 ## [0.10.0] - 2026-12-30
 

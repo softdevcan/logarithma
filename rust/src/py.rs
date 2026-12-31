@@ -17,9 +17,10 @@ use crate::bf;
 use crate::bf_passes::{self, Passes};
 use crate::bfs;
 use crate::centrality;
+use crate::distance::{Distance, Wide};
 use crate::fw::{self, Fw, NONE};
 use crate::graph::{CsrBuilder, CsrGraph};
-use crate::johnson::{Potentials, Reweighted};
+use crate::johnson::{may_overflow, Potentials, Reweighted, Solved};
 use crate::lazy_astar::{search, Found, Space};
 use crate::lazy_bidirectional::{search as search_both_ways, Arc, Rows};
 use crate::sssp::{self, Reached, Run, Scratch};
@@ -1378,7 +1379,7 @@ struct BellmanFord {
 }
 
 /// The passes of Bellman-Ford over `arcs`, whose ends and `source` are below `n`.
-fn bellman_ford_passes<D: bf_passes::Distance + Send + Sync>(
+fn bellman_ford_passes<D: Distance>(
     py: Python<'_>,
     n: usize,
     source: u32,
@@ -1426,7 +1427,7 @@ impl BellmanFord {
         });
         let mut run = bellman_ford_passes::<f64>(py, n, source, &arcs)?;
         if py.detach(|| run.overflowed(&arcs)) {
-            let mut wide = bellman_ford_passes::<bf_passes::Wide>(py, n, source, &arcs)?;
+            let mut wide = bellman_ford_passes::<Wide>(py, n, source, &arcs)?;
             let cycle = py.detach(|| wide.negative_cycle(&arcs));
             let run = wide.into();
             return Ok(BellmanFord { run, cycle });
@@ -1471,11 +1472,35 @@ impl BellmanFord {
 /// positions `0..n`; the Python side reads the graph and its weights.
 #[pyclass(module = "logarithma._core", frozen)]
 struct Johnson {
-    graph: Reweighted,
+    graph: Solved,
     n: usize,
     /// `(node, cycle)` of a negative cycle (see `Potentials::negative_cycle`), else None.
     #[pyo3(get)]
     negative: Option<(usize, Vec<u32>)>,
+}
+
+fn solve_johnson<D: Distance>(py: Python<'_>, csr: &CsrGraph) -> PyResult<Johnson>
+where
+    Solved: From<Reweighted<D>>,
+{
+    let n = csr.n();
+    let mut pot = Potentials::<D>::new(n);
+    // Ctrl+C is checked between blocks of about 2**26 arcs (at least one pass)
+    let block = ((1usize << 26) / (csr.arcs() + n).max(1)).max(1);
+    let mut left = n.saturating_sub(1);
+    while left > 0 {
+        let passes = left.min(block);
+        if !py.detach(|| (0..passes).all(|_| pot.pass(csr))) {
+            break;
+        }
+        left -= passes;
+        py.check_signals()?;
+    }
+    let (negative, graph) = py.detach(|| {
+        let negative = pot.negative_cycle(csr);
+        (negative, Reweighted::new(csr, pot.h).into())
+    });
+    Ok(Johnson { graph, n, negative })
 }
 
 #[pymethods]
@@ -1486,23 +1511,16 @@ impl Johnson {
         if n >= NONE as usize || arcs.iter().any(|a| a.0.max(a.1) as usize >= n) {
             return Err(PyIndexError::new_err("arc end out of range"));
         }
-        let (csr, mut pot) = py.detach(|| (CsrGraph::from_arcs(n, &arcs), Potentials::new(n)));
-        // Ctrl+C is checked between blocks of about 2**26 arcs (at least one pass)
-        let block = ((1usize << 26) / (csr.arcs() + n).max(1)).max(1);
-        let mut left = n.saturating_sub(1);
-        while left > 0 {
-            let passes = left.min(block);
-            if !py.detach(|| (0..passes).all(|_| pot.pass(&csr))) {
-                break;
-            }
-            left -= passes;
-            py.check_signals()?;
-        }
-        let (negative, graph) = py.detach(|| {
-            let negative = pot.negative_cycle(&csr);
-            (negative, Reweighted::new(&csr, pot.h))
+        let (csr, large) = py.detach(|| {
+            let csr = CsrGraph::from_arcs(n, &arcs);
+            let large = may_overflow(&csr);
+            (csr, large)
         });
-        Ok(Johnson { graph, n, negative })
+        if large {
+            solve_johnson::<Wide>(py, &csr)
+        } else {
+            solve_johnson::<f64>(py, &csr)
+        }
     }
 
     /// `({v: distance}, {v: predecessor or None})` from node `u`, keyed by `nodes`.

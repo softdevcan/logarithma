@@ -8,6 +8,7 @@ pub mod bf;
 pub mod bf_passes;
 pub mod bfs;
 pub mod centrality;
+pub mod distance;
 pub mod fw;
 pub mod graph;
 pub mod johnson;

@@ -68,7 +68,8 @@ def johnson(
         ``'distances'``
             Dict[node, Dict[node, float]] — dist[u][v] is the shortest
             distance from u to v. Unreachable pairs have distance
-            ``float('inf')``.
+            ``float('inf')``. A distance beyond the range of a float is
+            ``inf`` or ``-inf``, with its predecessor.
 
         ``'predecessors'``
             Dict[node, Dict[node, node | None]] — pred[u][v] is the
@@ -153,10 +154,8 @@ def johnson_path(
     nodes, idx, solved = _solve(graph)
     if source not in idx or target not in idx:
         return []
-    distances, predecessors = solved.row(nodes, idx[source])
-    if distances[target] == float('inf'):
-        return []
-
+    # not reached is a missing predecessor: a distance of inf can also be an overflow
+    _, predecessors = solved.row(nodes, idx[source])
     return reconstruct_path({source: predecessors}, source, target)
 
 

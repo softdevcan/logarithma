@@ -8,13 +8,13 @@
 /// Out-arcs of node `u` are `indices[indptr[u]..indptr[u + 1]]` with the
 /// matching `weights`. Node ids are `0..n` and fit in `u32`.
 #[derive(Debug, Clone, PartialEq)]
-pub struct CsrGraph {
+pub struct CsrGraph<W = f64> {
     indptr: Vec<usize>,
     indices: Vec<u32>,
-    weights: Vec<f64>,
+    weights: Vec<W>,
 }
 
-impl CsrGraph {
+impl<W: Copy> CsrGraph<W> {
     /// Number of nodes.
     pub fn n(&self) -> usize {
         self.indptr.len() - 1
@@ -26,7 +26,7 @@ impl CsrGraph {
     }
 
     /// Out-neighbours of `u` with arc weights, in insertion order.
-    pub fn neighbors(&self, u: usize) -> impl Iterator<Item = (usize, f64)> + '_ {
+    pub fn neighbors(&self, u: usize) -> impl Iterator<Item = (usize, W)> + '_ {
         let r = self.indptr[u]..self.indptr[u + 1];
         self.indices[r.clone()]
             .iter()
@@ -34,6 +34,20 @@ impl CsrGraph {
             .map(|(&v, &w)| (v as usize, w))
     }
 
+    /// The same graph with weight `f(u, v, w)` on every arc `(u, v, w)`.
+    pub fn map_weights<X>(&self, f: impl Fn(usize, usize, W) -> X) -> CsrGraph<X> {
+        let arcs = (0..self.n()).flat_map(|u| self.neighbors(u).map(move |(v, w)| (u, v, w)));
+        let mut weights = Vec::with_capacity(self.arcs());
+        weights.extend(arcs.map(|(u, v, w)| f(u, v, w)));
+        CsrGraph {
+            indptr: self.indptr.clone(),
+            indices: self.indices.clone(),
+            weights,
+        }
+    }
+}
+
+impl CsrGraph {
     /// First arc `(u, v, w)` with `w < 0`, in node order.
     pub fn first_negative_arc(&self) -> Option<(usize, usize, f64)> {
         (0..self.n()).find_map(|u| {
@@ -178,6 +192,14 @@ mod tests {
             CsrGraph::from_arcs(2, &[(0, 1, 0.0)]).first_negative_arc(),
             None
         );
+    }
+
+    #[test]
+    fn map_weights_keeps_the_arcs() {
+        let g = sample().map_weights(|u, v, w| (u, v, w));
+        let arcs: Vec<_> = (0..4).flat_map(|u| g.neighbors(u)).collect();
+        let want = sample().arc_list();
+        assert_eq!(arcs, want.iter().map(|&a| (a.1, a)).collect::<Vec<_>>());
     }
 
     #[test]

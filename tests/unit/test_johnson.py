@@ -14,6 +14,9 @@ Test coverage:
 """
 
 import math
+import random
+import sys
+
 import pytest
 import networkx as nx
 
@@ -473,3 +476,102 @@ def test_results_hold_the_graphs_own_node_objects():
     G.add_edge(0, 1.0, weight=1)  # node 1, spelled as a float
     G.add_edge(1, 2, weight=1)
     assert type(johnson(G)["predecessors"][0][2]) is int
+
+
+# Sums of finite weights beyond the range of a float (fixed after 0.10.0)
+
+_BIG = 1e308
+
+
+def _weighted(*edges):
+    G = nx.DiGraph()
+    G.add_weighted_edges_from(edges)
+    return G
+
+
+@pytest.mark.parametrize("fn", [johnson, lambda G: johnson_path(G, 0, 1)])
+def test_negative_cycle_of_huge_weights(fn):
+    with pytest.raises(NegativeCycleError) as e:
+        fn(_weighted((0, 1, 1), (1, 2, -_BIG), (2, 1, -_BIG)))
+    assert sorted(set(e.value.cycle)) == [1, 2]
+
+
+def test_huge_weights_without_negative_cycle():
+    G = _weighted((0, 1, -_BIG), (1, 2, -_BIG), (2, 3, _BIG / 8), (0, 4, _BIG), (4, 5, _BIG), (5, 6, -_BIG))
+    G.add_node(7)
+    r = johnson(G)
+    inf = math.inf
+    assert r["distances"][0] == {0: 0, 1: -_BIG, 2: -inf, 3: -inf, 4: _BIG, 5: inf, 6: _BIG, 7: inf}
+    assert r["predecessors"][0] == {0: None, 1: 0, 2: 1, 3: 2, 4: 0, 5: 4, 6: 5, 7: None}
+    assert r["distances"][2][3] == pytest.approx(_BIG / 8)
+    assert all(r["distances"][v][v] == 0 for v in G)
+    assert johnson_path(G, 0, 5) == [0, 4, 5]
+    assert johnson_path(G, 0, 7) == []
+
+
+def test_huge_weights_match_exact_arithmetic():
+    """Weights k * 2**1020: every sum is exact, so integers give the right answer."""
+    unit = 2.0 ** 1020
+    cycles = overflows = 0
+    for seed in range(1000):
+        rnd = random.Random(seed)
+        n = rnd.randint(2, 7)
+        low = rnd.choice([-15, -4, 0])
+        directed = rnd.random() < 0.7
+        exact = nx.gnp_random_graph(n, rnd.random(), seed=seed, directed=directed)
+        for _, _, data in exact.edges(data=True):
+            data["weight"] = rnd.randint(low, 15)
+        G = nx.DiGraph() if directed else nx.Graph()
+        G.add_nodes_from(exact)
+        G.add_weighted_edges_from((u, v, w * unit) for u, v, w in exact.edges(data="weight"))
+        if nx.negative_edge_cycle(exact):
+            cycles += 1
+            with pytest.raises(NegativeCycleError) as e:
+                johnson(G)
+            cycle = e.value.cycle  # empty if the walk back from the arc found meets none
+            assert not cycle or sum(exact[u][v]["weight"] for u, v in zip(cycle, cycle[1:])) < 0
+            continue
+        r = johnson(G)
+        for s in exact:
+            want = nx.single_source_bellman_ford_path_length(exact, s)
+            for v in exact:
+                d = want.get(v)
+                path = reconstruct_path(r["predecessors"], s, v)
+                assert path == johnson_path(G, s, v)
+                if d is None:
+                    assert (r["distances"][s][v], path) == (math.inf, [])
+                    continue
+                in_range = abs(d) < 16
+                overflows += not in_range
+                assert r["distances"][s][v] == (d * unit if in_range else d * math.inf)
+                assert (path[0], path[-1]) == (s, v)
+                assert sum(exact[a][b]["weight"] for a, b in zip(path, path[1:])) == d
+    assert cycles > 100 and overflows > 100
+
+
+def test_weights_just_below_the_wide_path():
+    """The largest weights still solved in plain floats (``may_overflow`` in johnson.rs)
+    must not overflow: scaling them down by a power of two changes nothing."""
+    down = 2.0 ** -400
+    cycles = 0
+    for seed in range(300):
+        rnd = random.Random(seed)
+        n = rnd.randint(2, 12)
+        # a chain of negative edges, some edges back and some forward
+        edges = {(v, v + 1): -1.0 for v in range(n - 1)}
+        for _ in range(rnd.randint(0, 2 * n)):
+            u, v = rnd.sample(range(n), 2)
+            edges[u, v] = rnd.uniform(-1, 0) if u < v else rnd.uniform(0, 1) * rnd.choice([1, v - u, u - v]) / n
+        largest = sys.float_info.max / (4 * (n + 1) * (n + 1 + len(edges))) * 0.999
+        outcomes = []
+        for scale in (1.0, down):
+            G = _weighted(*((u, v, w * largest * scale) for (u, v), w in edges.items()))
+            try:
+                r = johnson(G)
+                rows = {u: {v: d * down / scale for v, d in row.items()} for u, row in r["distances"].items()}
+                outcomes.append((rows, r["predecessors"]))
+            except NegativeCycleError as e:
+                outcomes.append((e.source, e.cycle))
+        cycles += not isinstance(outcomes[0][0], dict)
+        assert outcomes[0] == outcomes[1]
+    assert 30 < cycles < 270
