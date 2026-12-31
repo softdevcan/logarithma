@@ -422,11 +422,33 @@ def test_negative_cycle_names_node_and_cycle(fn):
     assert (e.value.source, e.value.cycle) == (2, [3, 1, 2, 3])
 
 
+def test_negative_cycle_is_never_empty():  # fixed after 0.10.0
+    G = nx.Graph()
+    G.add_weighted_edges_from([(0, 1, 14), (1, 2, 14), (1, 3, 10), (2, 3, -6)])
+    with pytest.raises(NegativeCycleError) as e:
+        johnson(G)
+    assert sorted(set(e.value.cycle)) == [2, 3]
+    found = 0
+    for seed in range(1500):
+        rnd = random.Random(seed)
+        G = nx.gnp_random_graph(rnd.randint(2, 7), rnd.random(), seed=seed, directed=rnd.random() < 0.7)
+        for _, _, data in G.edges(data=True):
+            data["weight"] = rnd.randint(-4, 15)
+        if nx.negative_edge_cycle(G):
+            found += 1
+            with pytest.raises(NegativeCycleError) as e:
+                johnson(G)
+            cycle = e.value.cycle
+            assert cycle[0] == cycle[-1] and nx.path_weight(G, cycle, "weight") < 0
+    assert found > 300
+
+
 def test_negative_self_loop_and_undirected_edge():
     G = nx.DiGraph()
     G.add_edge(0, 0, weight=-1)
-    with pytest.raises(NegativeCycleError):
+    with pytest.raises(NegativeCycleError) as e:
         johnson(G)
+    assert e.value.cycle == [0, 0]
     with pytest.raises(NegativeCycleError):
         johnson(nx.Graph([(0, 1, {"weight": -1})]))
 
@@ -528,8 +550,8 @@ def test_huge_weights_match_exact_arithmetic():
             cycles += 1
             with pytest.raises(NegativeCycleError) as e:
                 johnson(G)
-            cycle = e.value.cycle  # empty if the walk back from the arc found meets none
-            assert not cycle or sum(exact[u][v]["weight"] for u, v in zip(cycle, cycle[1:])) < 0
+            cycle = e.value.cycle
+            assert sum(exact[u][v]["weight"] for u, v in zip(cycle, cycle[1:])) < 0
             continue
         r = johnson(G)
         for s in exact:

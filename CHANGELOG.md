@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of the distance or the `NegativeCycleError`. Two limits stay. A weight of `-inf` still
   gives `inf` and `nan`. And as before, a weight is lost next to one more than about `1e16` times
   larger, because Johnson's algorithm adds and subtracts the sums of both.
+- The `NegativeCycleError` of `lg.johnson` and `lg.johnson_path` names the cycle where its `cycle`
+  was an empty list, also on graphs with ordinary weights. Only rounding can still leave it empty.
 
 ## [0.10.0] - 2026-12-30
 

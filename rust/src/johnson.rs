@@ -72,14 +72,22 @@ impl<D: Distance> Potentials<D> {
     }
 
     /// After the last pass: the end of the first arc that still shortens a distance, and
-    /// the cycle found by walking back from it (first node repeated at the end; empty if
-    /// the walk reaches the virtual source).
-    pub fn negative_cycle(&self, g: &CsrGraph) -> Option<(usize, Vec<u32>)> {
-        (0..g.n()).find_map(|u| {
+    /// the cycle found by walking back from it (first node repeated at the end). Only
+    /// rounding can make the walk reach the virtual source instead; the cycle is then empty.
+    pub fn negative_cycle(&mut self, g: &CsrGraph) -> Option<(usize, Vec<u32>)> {
+        let (u, v) = (0..g.n()).find_map(|u| {
             g.neighbors(u)
                 .find(|&(v, w)| self.h[u] + w.into() < self.h[v])
-                .map(|(v, _)| (v, self.trace(v)))
-        })
+                .map(|(v, _)| (u, v))
+        })?;
+        let mut cycle = self.trace(v);
+        if cycle.is_empty() {
+            // Walk over the arc itself. The passes have covered every simple path, and this
+            // walk is shorter than what they found for v: it must repeat a node.
+            self.pred[v] = u as u32;
+            cycle = self.trace(v);
+        }
+        Some((v, cycle))
     }
 
     fn trace(&self, entry: usize) -> Vec<u32> {
@@ -269,7 +277,7 @@ mod tests {
     fn negative_arcs() {
         // 0 -> 1 (4), 0 -> 2 (2), 1 -> 2 (-3), 2 -> 3 (1); node 4 unreachable
         let g = CsrGraph::from_arcs(5, &[(0, 1, 4.0), (0, 2, 2.0), (1, 2, -3.0), (2, 3, 1.0)]);
-        let p = potentials(&g);
+        let mut p = potentials(&g);
         assert!(p.negative_cycle(&g).is_none());
         assert_eq!(p.h, [0.0, 0.0, -3.0, -2.0, 0.0]);
         let r = Reweighted::new(&g, p.h).row(0);
@@ -283,9 +291,8 @@ mod tests {
         let (_, cycle) = potentials(&g).negative_cycle(&g).unwrap();
         assert_eq!(cycle.len(), 4);
         assert_eq!(cycle.first(), cycle.last());
-        // one node makes no pass at all, so there is nothing to walk back
         let g = CsrGraph::from_arcs(1, &[(0, 0, -1.0)]);
-        assert_eq!(potentials(&g).negative_cycle(&g), Some((0, vec![])));
+        assert_eq!(potentials(&g).negative_cycle(&g), Some((0, vec![0, 0])));
         let g = CsrGraph::from_arcs(2, &[(0, 0, -1.0)]);
         assert_eq!(potentials(&g).negative_cycle(&g), Some((0, vec![0, 0])));
     }
@@ -300,7 +307,7 @@ mod tests {
         assert_eq!(cycle.len(), 3);
         // a cycle of weight zero is none; node 3 is behind distances beyond the range
         let g = CsrGraph::from_arcs(4, &[(0, 1, -B), (1, 2, -B), (2, 1, B), (2, 3, B)]);
-        let p = passes::<Wide>(&g);
+        let mut p = passes::<Wide>(&g);
         assert_eq!(p.negative_cycle(&g), None);
         let r = Reweighted::new(&g, p.h).row(0);
         assert_eq!(r.dist, [0.0, -B, -INF, -B]);
