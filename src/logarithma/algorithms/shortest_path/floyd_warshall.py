@@ -40,7 +40,7 @@ Suitable for
 
 Not suitable for
 ----------------
-- Very large sparse graphs (prefer Johnson's O(V² log V + VE))
+- Very large sparse graphs (prefer Johnson's O(V(V + E) log V))
 - Graphs with negative-weight cycles
 
 References

@@ -1,6 +1,6 @@
 """
 NetworkX backend: run NetworkX's shortest-path and centrality functions on the
-Rust core (Dijkstra, unweighted and Bellman-Ford families, johnson, Floyd-Warshall,
+Rust core (Dijkstra, unweighted and Bellman-Ford families, johnson, Floyd-Warshall, A*,
 betweenness_centrality, closeness_centrality; the list is ``FUNCTIONS``).
 
     nx.single_source_dijkstra_path_length(G, s, backend="logarithma")

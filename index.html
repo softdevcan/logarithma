@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Logarithma — Faster shortest paths and centrality for NetworkX, with identical results.</title>
-  <meta name="description" content="Faster shortest paths and centrality for NetworkX, with identical results. logarithma is a Rust-core NetworkX backend for the Dijkstra, BFS and Bellman-Ford families, Floyd-Warshall and betweenness/closeness centrality: same distances, paths, floats and exceptions." />
+  <meta name="description" content="Faster shortest paths and centrality for NetworkX, with identical results. logarithma is a Rust-core NetworkX backend for the Dijkstra, BFS and Bellman-Ford families, Johnson, Floyd-Warshall, A* and betweenness/closeness centrality: same distances, paths, floats and exceptions." />
 
   <!-- Prism.js syntax highlighting -->
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css" />
@@ -297,7 +297,7 @@
   <a class="nav-brand" href="#">
     <div class="logo">λ</div>
     Logarithma
-    <span class="nav-badge">v0.9.1</span>
+    <span class="nav-badge">v0.10.0</span>
   </a>
   <div class="nav-links">
     <a href="#installation">Installation</a>
@@ -384,10 +384,10 @@
         same distances, same paths, same floats, same exceptions.
       </p>
       <div class="hero-badges">
-        <span class="badge badge-blue">v0.9.1</span>
+        <span class="badge badge-blue">v0.10.0</span>
         <span class="badge badge-green">Python 3.12+</span>
         <span class="badge badge-yellow">MIT License</span>
-        <span class="badge badge-blue">1076 Unit Tests</span>
+        <span class="badge badge-blue">1805 Unit Tests</span>
       </div>
       <div class="hero-actions">
         <a href="#installation" class="btn btn-primary">Get Started</a>
@@ -494,7 +494,7 @@ print(result['distances']['A']['D'])   # same result, faster on sparse graphs</c
       <div class="algo-grid">
         <div class="algo-card">
           <div class="algo-card-name">Dijkstra</div>
-          <div class="algo-card-complexity">O(E + V log V)</div>
+          <div class="algo-card-complexity">O((V + E) log V)</div>
           <div class="algo-card-desc">Classic single-source shortest path. Non-negative weights. Directed &amp; undirected.</div>
           <div class="algo-card-usecase"><strong>Use for:</strong> GPS navigation, network routing, weighted graph distance queries.</div>
         </div>
@@ -512,7 +512,7 @@ print(result['distances']['A']['D'])   # same result, faster on sparse graphs</c
         </div>
         <div class="algo-card">
           <div class="algo-card-name">Bidirectional Dijkstra</div>
-          <div class="algo-card-complexity">O(E + V log V)</div>
+          <div class="algo-card-complexity">O((V + E) log V)</div>
           <div class="algo-card-desc">Simultaneous forward/backward search. Ideal for large point-to-point queries.</div>
           <div class="algo-card-usecase"><strong>Use for:</strong> Long-distance routing, social network distance, large road networks.</div>
         </div>
@@ -524,9 +524,9 @@ print(result['distances']['A']['D'])   # same result, faster on sparse graphs</c
         </div>
         <div class="algo-card">
           <div class="algo-card-name">Johnson's</div>
-          <div class="algo-card-complexity">O(V² log V + VE)</div>
+          <div class="algo-card-complexity">O(V(V + E) log V)</div>
           <div class="algo-card-desc">All-pairs shortest paths optimized for sparse graphs. Bellman-Ford + Dijkstra.</div>
-          <div class="algo-card-usecase"><strong>Use for:</strong> Sparse graphs with negative weights, better than Floyd-Warshall when E ≪ V².</div>
+          <div class="algo-card-usecase"><strong>Use for:</strong> Sparse graphs with negative weights, better than Floyd-Warshall when E ≪ V² / log V.</div>
         </div>
         <div class="algo-card">
           <div class="algo-card-name">Breaking Barrier SSSP</div>
@@ -554,7 +554,7 @@ print(result['distances']['A']['D'])   # same result, faster on sparse graphs</c
         </div>
         <div class="algo-card">
           <div class="algo-card-name">Prim MST</div>
-          <div class="algo-card-complexity">O(E + V log V)</div>
+          <div class="algo-card-complexity">O((V + E) log V)</div>
           <div class="algo-card-desc">MST via greedy min-heap expansion. Undirected graphs.</div>
           <div class="algo-card-usecase"><strong>Use for:</strong> Dense graphs where Kruskal is slower, real-time MST construction.</div>
         </div>
@@ -768,7 +768,7 @@ pos_grid = {node: (node[1], node[0]) for node in G_grid.nodes()}
 h_manhattan = manhattan_heuristic(pos_grid)
 result = astar(G_grid, (0, 0), (4, 4), heuristic=h_manhattan)
 print(result['distance'])  # 8
-print(result['path'])      # [(0,0), (0,1), ..., (4,4)]
+print(result['path'])      # [(0,0), (1,0), ..., (4,4)]
 
 # ── No heuristic → equivalent to Dijkstra ──────────────────────
 result = astar(G, 'A', 'D')  # heuristic defaults to zero</code></pre>
@@ -809,12 +809,12 @@ print(result['path'])      # ['Istanbul', 'Izmir']</code></pre>
         <pre><code class="language-python">from logarithma import astar_with_stats, euclidean_heuristic, zero_heuristic
 
 # Zero heuristic (= Dijkstra)
-r_zero = astar_with_stats(G_grid, (0,0), (4,4), heuristic=zero_heuristic)
-print(r_zero['nodes_expanded'])   # e.g. 25 — visits all nodes
+r_zero = astar_with_stats(G_grid, (0,0), (0,4), heuristic=zero_heuristic)
+print(r_zero['nodes_expanded'])   # 14
 
 # Euclidean heuristic
-r_euc = astar_with_stats(G_grid, (0,0), (4,4), heuristic=euclidean_heuristic(pos_grid))
-print(r_euc['nodes_expanded'])    # e.g. 9 — much fewer nodes visited</code></pre>
+r_euc = astar_with_stats(G_grid, (0,0), (0,4), heuristic=euclidean_heuristic(pos_grid))
+print(r_euc['nodes_expanded'])    # 4 — goes straight to the target</code></pre>
       </div>
     </section>
 
@@ -943,7 +943,7 @@ for u, v in G.edges():
 
 result = bidirectional_dijkstra(G, (0, 0), (99, 99))
 print(result['distance'])  # 198
-print(result['path'][:4])  # [(0,0), (0,1), (0,2), ...]
+print(result['path'][:4])  # [(0,0), (1,0), (2,0), (3,0)]
 
 # ── Directed graph ─────────────────────────────────────────────
 DG = nx.DiGraph()
@@ -1196,7 +1196,7 @@ DG.add_edges_from([('A','B'), ('B','C'), ('C','A'),   # SCC 1
                    ('C','D'), ('D','E'), ('E','D')])   # SCC 2 (D-E)
 
 sccs = lg.tarjan_scc(DG)
-print(sccs)   # [['A', 'B', 'C'], ['D', 'E']]
+print(sccs)   # [['E', 'D'], ['C', 'B', 'A']]
 
 # Condensation DAG — each SCC as a single node
 result = lg.tarjan_scc(DG)
@@ -1326,7 +1326,8 @@ print(path)   # []</code></pre>
         <div class="callout-icon">⚠️</div>
         <div class="callout-body">
           <strong>O(V³) complexity warning:</strong> Floyd-Warshall builds a full V×V distance matrix.
-          Johnson's O(V² log V + VE) grows slower on sparse graphs (E ≪ V²): at 2,000 nodes and 8,000 edges
+          Johnson's O(V(V + E) log V) grows slower on sparse graphs (E ≪ V² / log V): at 2,000 nodes and 8,000 edges
+          (random directed graph, no negative weights, 20 logical CPUs; <code>2026-12-29_v0.10_lg_johnson.json</code>)
           <code>lg.johnson</code> took about half the time of <code>lg.floyd_warshall</code>.
         </div>
       </div>
@@ -1344,8 +1345,8 @@ print(path)   # []</code></pre>
         <div class="callout-icon">🎯</div>
         <div class="callout-body">
           <strong>When to use:</strong> All-pairs shortest paths on <strong>sparse graphs</strong>
-          (E ≪ V²), especially with negative edge weights.
-          At O(V² log V + VE) it grows slower than Floyd-Warshall's O(V³) on sparse graphs (see the note above on speed).
+          (E ≪ V² / log V), especially with negative edge weights.
+          At O(V(V + E) log V) it grows slower than Floyd-Warshall's O(V³) on sparse graphs (see the note above on speed).
           Use cases: <strong>distance matrices for sparse networks</strong>,
           <strong>all-pairs routing</strong>, and as a building block for
           <strong>graph centrality</strong> computations.
@@ -1418,12 +1419,12 @@ print(path)   # ['A', 'B', 'C', 'D']</code></pre>
             <tr>
               <td><strong>Time</strong></td>
               <td><code>O(V³)</code></td>
-              <td><code>O(V² log V + VE)</code></td>
+              <td><code>O(V(V + E) log V)</code></td>
             </tr>
             <tr>
               <td><strong>Best for</strong></td>
               <td>Dense graphs (E ≈ V²)</td>
-              <td>Sparse graphs (E ≪ V²)</td>
+              <td>Sparse graphs (E ≪ V² / log V)</td>
             </tr>
             <tr>
               <td><strong>Negative weights</strong></td>
@@ -1497,7 +1498,9 @@ assert distances == dijkstra_dist</code></pre>
         The optional Cython extensions of v0.6.0 were removed in v0.7.0. logarithma now ships
         prebuilt wheels with a Rust core. In v0.8.0 the Dijkstra family moved to it; v0.9.0 added
         the unweighted and Bellman-Ford families, Johnson and betweenness / closeness centrality
-        on the NetworkX backend. <code>breaking_barrier_sssp</code> is still pure Python.
+        on the NetworkX backend. v0.10.0 added Floyd-Warshall and A* on the backend and moved the
+        <code>lg.*</code> shortest-path functions; <code>breaking_barrier_sssp</code> and the
+        algorithms outside shortest paths are still pure Python.
       </p>
 
       <h3>Performance — Breaking Barrier vs Dijkstra</h3>
@@ -1703,7 +1706,7 @@ G3 = from_edge_list(edges)</code></pre>
           <tbody>
             <tr>
               <td><strong>Dijkstra</strong></td>
-              <td><code>O(E + V log V)</code></td>
+              <td><code>O((V + E) log V)</code></td>
               <td><code>O(V)</code></td>
               <td>✗</td>
               <td>General SSSP</td>
@@ -1724,7 +1727,7 @@ G3 = from_edge_list(edges)</code></pre>
             </tr>
             <tr>
               <td><strong>Bidirectional Dijkstra</strong></td>
-              <td><code>O(E + V log V)</code></td>
+              <td><code>O((V + E) log V)</code></td>
               <td><code>O(V)</code></td>
               <td>✗</td>
               <td>Large point-to-point queries</td>
@@ -1738,7 +1741,7 @@ G3 = from_edge_list(edges)</code></pre>
             </tr>
             <tr>
               <td><strong>Johnson's</strong></td>
-              <td><code>O(V² log V + VE)</code></td>
+              <td><code>O(V(V + E) log V)</code></td>
               <td><code>O(V²)</code></td>
               <td>✓</td>
               <td>All-pairs SP — sparse graphs with negative weights</td>
@@ -1766,7 +1769,7 @@ G3 = from_edge_list(edges)</code></pre>
             </tr>
             <tr>
               <td><strong>Prim MST</strong></td>
-              <td><code>O(E + V log V)</code></td>
+              <td><code>O((V + E) log V)</code></td>
               <td><code>O(V)</code></td>
               <td>n/a</td>
               <td>Minimum spanning tree</td>
@@ -1824,7 +1827,25 @@ G3 = from_edge_list(edges)</code></pre>
             <div class="timeline-line"></div>
           </div>
           <div class="timeline-content">
-            <div class="timeline-version">v0.9.1 — <span style="color:var(--accent)">Current</span></div>
+            <div class="timeline-version">v0.10.0 — <span style="color:var(--accent)">Current</span></div>
+            <div class="timeline-date">December 2026</div>
+            <ul class="timeline-items">
+              <li><strong>NetworkX backend</strong>: <code>floyd_warshall</code>, <code>floyd_warshall_predecessor_and_distance</code>, <code>astar_path</code> and <code>astar_path_length</code></li>
+              <li><code>lg.floyd_warshall</code>, <code>lg.johnson</code>, <code>lg.bellman_ford</code> and <code>lg.astar</code> on the Rust core; <code>lg.johnson</code> 27–30× faster than v0.9.1 (500–2,000 nodes, 4 edges per node; <code>2026-12-29_v0.10_lg_johnson.json</code>)</li>
+              <li><strong>Breaking:</strong> <code>lg.bidirectional_dijkstra</code> reads a NetworkX graph only where the search goes, and checks weights only there</li>
+              <li>Fixed: <code>lg.astar</code> could miss the shortest path with an inconsistent heuristic; <code>lg.floyd_warshall_path</code> and <code>lg.bellman_ford_path</code> could loop forever on weights of very different size</li>
+              <li>1805 unit tests</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="timeline-item">
+          <div class="timeline-dot-col">
+            <div class="timeline-dot done"></div>
+            <div class="timeline-line"></div>
+          </div>
+          <div class="timeline-content">
+            <div class="timeline-version">v0.9.1</div>
             <div class="timeline-date">December 2026</div>
             <ul class="timeline-items">
               <li>Fixed: the NetworkX backend answered a graph view (<code>G.subgraph(...)</code>, <code>nx.reverse_view(G)</code>) from a stale conversion after the underlying graph changed (since 0.8.0)</li>
@@ -1907,7 +1928,7 @@ G3 = from_edge_list(edges)</code></pre>
               <li>Fallback: pure Python when Cython not compiled</li>
               <li>5–7× speedup over v0.5.0 (n=1000: 129× → 26× vs Dijkstra)</li>
               <li><strong>Floyd-Warshall</strong> — O(V³) all-pairs shortest paths, negative weights, cycle detection</li>
-              <li><strong>Johnson's algorithm</strong> — O(V² log V + VE) all-pairs SP for sparse graphs</li>
+              <li><strong>Johnson's algorithm</strong> — O(V(V + E) log V) all-pairs SP for sparse graphs</li>
               <li>"When to use" guidance added for all algorithms</li>
               <li>339 unit tests — all passing</li>
             </ul>
@@ -1923,7 +1944,7 @@ G3 = from_edge_list(edges)</code></pre>
             <div class="timeline-version">v0.5.0</div>
             <div class="timeline-date">April 2026</div>
             <ul class="timeline-items">
-              <li><strong>Breaking the Sorting Barrier SSSP</strong> — O(m log²/³ n)</li>
+              <li><strong>Breaking the Sorting Barrier SSSP</strong> — paper's bound O(m log²/³ n)</li>
               <li>Implementation of Duan et al. (2025) — arXiv:2504.17033v2</li>
               <li>BlockHeap (Lemma 3.3; later found to deviate, replaced in v0.9.0), constant-degree transform (Frederickson 1983)</li>
               <li>Assumption 2.1 lexicographic tiebreaking, W-sweep propagation (later found not to be in the paper)</li>
@@ -2020,7 +2041,7 @@ G3 = from_edge_list(edges)</code></pre>
             <div class="timeline-date">April 2026</div>
             <ul class="timeline-items">
               <li><strong>Breaking the Sorting Barrier SSSP</strong> ✓</li>
-              <li>O(m log²/³ n) directed SSSP — Duan et al. (2025) ✓</li>
+              <li>Directed SSSP, paper's bound O(m log²/³ n) — Duan et al. (2025) ✓</li>
               <li>BlockHeap (replaced in v0.9.0), constant-degree transform ✓</li>
               <li>281 unit tests ✓</li>
             </ul>
@@ -2091,14 +2112,15 @@ G3 = from_edge_list(edges)</code></pre>
 
         <div class="timeline-item">
           <div class="timeline-dot-col">
-            <div class="timeline-dot future"></div>
+            <div class="timeline-dot done"></div>
             <div class="timeline-line"></div>
           </div>
           <div class="timeline-content">
-            <div class="timeline-version">v0.10.0</div>
-            <div class="timeline-date">Planned</div>
+            <div class="timeline-version">v0.10.0 — <span style="color:var(--accent2)">Released</span></div>
+            <div class="timeline-date">December 2026</div>
             <ul class="timeline-items">
-              <li>Floyd-Warshall and A* on the backend; <code>lg.*</code> functions on the Rust core</li>
+              <li>NetworkX backend: Floyd-Warshall and A*</li>
+              <li><code>lg.*</code> shortest-path functions on the Rust core, except <code>breaking_barrier_sssp</code></li>
             </ul>
           </div>
         </div>

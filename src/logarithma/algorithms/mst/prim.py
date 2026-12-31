@@ -5,7 +5,7 @@ Prim's Minimum Spanning Tree
 Builds the MST (or MSF for disconnected graphs) by greedily expanding
 the current tree using a min-heap of crossing edges.
 
-Time Complexity : O(E + V log V) with binary heap
+Time Complexity : O((V + E) log V) with binary heap
 Space Complexity: O(V + E)
 """
 
@@ -49,7 +49,7 @@ def prim_mst(
         NodeNotFoundError:            start node not in graph.
         UndirectedGraphRequiredError: A DiGraph was supplied.
 
-    Time Complexity: O(E + V log V)
+    Time Complexity: O((V + E) log V)
     """
     validate_undirected(graph, 'prim_mst')
     validate_graph(graph, 'prim_mst')

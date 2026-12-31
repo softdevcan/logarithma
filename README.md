@@ -27,8 +27,8 @@ Centrality, random directed graph with 4,000 nodes, first call (conversion inclu
 10× / 16× (`2026-12-09_v0.9_centrality*.json`).
 
 logarithma also ships its own implementations of other classic algorithms (A*, Bellman-Ford,
-Floyd-Warshall, Johnson, BFS/DFS, MST, max-flow, SCC, topological sort), visualization helpers,
-and an experimental implementation of Duan et al.'s (2025) "Breaking the Sorting Barrier" SSSP.
+Floyd-Warshall, Johnson, BFS/DFS, MST, max-flow, SCC, topological sort; the shortest-path ones run
+on the Rust core), visualization helpers, and an experimental implementation of Duan et al.'s (2025) "Breaking the Sorting Barrier" SSSP.
 
 ## Installation
 
@@ -168,7 +168,7 @@ another backend call has converted the graph, `single_source_shortest_path_lengt
 so since v0.9.1 a conversion without them no longer ends their deferral: 0.9–1.5×
 (`bidirectional_shortest_path` 2.3–3.1×; `prewarmed` column). An explicit
 `backend="logarithma"` always converts, and so does the first call of any other backend
-function; an `lg.Graph` needs none.
+function, except `astar_path[_length]`, deferred too (see above); an `lg.Graph` needs none.
 
 A query that touches little of a large graph — a source with no or few out-edges, a small
 `cutoff`, a nearby target — is answered by NetworkX in microseconds, while the backend's first
@@ -217,7 +217,7 @@ lg.dijkstra_batch(g, ['s', 'a'])         # many sources in parallel
 
 ### Shortest Path
 
-**Dijkstra** — `O(E + V log V)`, non-negative weights, directed & undirected
+**Dijkstra** — `O((V + E) log V)`, non-negative weights, directed & undirected
 
 ```python
 distances = lg.dijkstra(G, source='A')
@@ -229,15 +229,17 @@ result = lg.dijkstra_with_path(G, source='A', target='D')
 ```python
 from logarithma import astar, euclidean_heuristic, manhattan_heuristic, haversine_heuristic
 
+H = nx.Graph()
+H.add_weighted_edges_from([('A', 'B', 3), ('B', 'C', 4), ('A', 'C', 10)])
 pos = {'A': (0, 0), 'B': (3, 0), 'C': (3, 4)}
-result = astar(G, 'A', 'C', heuristic=euclidean_heuristic(pos))
-print(result['distance'])  # 5
+result = astar(H, 'A', 'C', heuristic=euclidean_heuristic(pos))
+print(result['distance'])  # 7.0
 print(result['path'])      # ['A', 'B', 'C']
 ```
 
 `lg.astar` reads the NetworkX graph directly, without converting it, so a single query gains too:
 0.30–0.41× `nx.astar_path`'s time without a heuristic, 0.37–0.81× with one
-(grids and random geometric graphs, 1k–100k nodes, `tests/benchmarks/results/2026-12-29_v0.10_lg_astar.json`).
+(grids and random geometric graphs, 1k–100k nodes, one run, speed probe within 1.18×, `tests/benchmarks/results/2026-12-29_v0.10_lg_astar.json`).
 
 **Bellman-Ford** — `O(V·E)`, supports negative-weight edges and cycle detection; runs on the Rust core
 
@@ -279,7 +281,7 @@ print(path)   # ['A', 'C', 'D']
 
 > **When to use:** All-pairs distances on dense graphs (E ≈ V²). Graph diameter, transitive closure, distance matrices.
 
-**Johnson's** — `O(V² log V + VE)`, all-pairs shortest paths for sparse graphs; runs on the Rust core
+**Johnson's** — `O(V(V + E) log V)` with the binary heap used here, all-pairs shortest paths for sparse graphs; runs on the Rust core
 
 ```python
 result = lg.johnson(G)
@@ -289,7 +291,7 @@ path = lg.johnson_path(G, 'A', 'D')
 print(path)   # ['A', 'C', 'D']
 ```
 
-> **When to use:** All-pairs distances on sparse graphs (E ≪ V²), especially with negative weights. Asymptotically faster than Floyd-Warshall when the graph is sparse: at 500–2,000 nodes and 4 edges per node `lg.johnson` took 0.49–0.69× the time of `lg.floyd_warshall` (`2026-12-29_v0.10_lg_johnson.json`). For a single pair, `lg.johnson_path` runs one Dijkstra, not one per node.
+> **When to use:** All-pairs distances on sparse graphs (E ≪ V² / log V), especially with negative weights. Asymptotically faster than Floyd-Warshall when the graph is sparse: at 500–2,000 nodes and 4 edges per node (random directed graph, no negative weights, 20 logical CPUs) `lg.johnson` took 0.49–0.69× the time of `lg.floyd_warshall` (`2026-12-29_v0.10_lg_johnson.json`). For a single pair, `lg.johnson_path` runs one Dijkstra, not one per node.
 
 **Breaking the Sorting Barrier SSSP** — directed graphs, non-negative weights (paper's bound:
 `O(m log²/³ n)`)
@@ -376,7 +378,7 @@ print(result['total_weight'])
 print(result['num_components'])  # 1 = spanning tree, >1 = spanning forest
 ```
 
-**Prim** — `O(E + V log V)`, min-heap based
+**Prim** — `O((V + E) log V)`, min-heap based
 
 ```python
 result = lg.prim_mst(G, start='A')
@@ -499,16 +501,16 @@ of input).
 
 | Algorithm | Time | Notes |
 |-----------|------|-------|
-| Dijkstra | `O(E + V log V)` | non-negative weights |
+| Dijkstra | `O((V + E) log V)` | non-negative weights |
 | A\* | `O(b^d)` practical | heuristic-guided |
 | Bellman-Ford | `O(V · E)` | negative weights, cycle detection |
-| Bidirectional Dijkstra | `O(E + V log V)` | point-to-point |
+| Bidirectional Dijkstra | `O((V + E) log V)` | point-to-point |
 | Floyd-Warshall | `O(V³)` | all-pairs SP, dense graphs, negative weights |
-| Johnson's | `O(V² log V + VE)` | all-pairs SP, sparse graphs, negative weights |
-| **Breaking Barrier SSSP** | **`O(m log²/³ n)`** | **directed, breaks sorting barrier** |
+| Johnson's | `O(V(V + E) log V)` | all-pairs SP, sparse graphs, negative weights |
+| Breaking Barrier SSSP | paper's bound `O(m log²/³ n)`, not met by this implementation (measured ≈ n^1.10) | directed, experimental |
 | BFS / DFS | `O(V + E)` | traversal |
 | Kruskal MST | `O(E log E)` | undirected, spanning forest |
-| Prim MST | `O(E + V log V)` | undirected, spanning forest |
+| Prim MST | `O((V + E) log V)` | undirected, spanning forest |
 | Max Flow (Edmonds-Karp) | `O(V · E²)` | directed/undirected |
 | Tarjan SCC | `O(V + E)` | directed/undirected |
 | Topological Sort | `O(V + E)` | DAG only |
