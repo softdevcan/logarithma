@@ -184,3 +184,55 @@ def test_multigraph_raises_unsupported_input():  # was a bare TypeError (found 2
     M.add_edge(0, 1, capacity=2)
     with pytest.raises(lg.UnsupportedInputError):
         lg.max_flow(M, 0, 1)
+
+
+# ---------------------------------------------------------------------------
+# flow_dict (v1.0: these three were wrong before)
+# ---------------------------------------------------------------------------
+
+def test_undirected_flow_goes_one_way():
+    G = nx.Graph()
+    G.add_edge("a", "b", capacity=5)
+    G.add_edge("b", "c", capacity=3)
+    r = max_flow(G, "c", "a")  # against the order the edges were added in
+    assert r["flow_value"] == 3
+    assert r["flow_dict"] == {"a": {"b": 0}, "b": {"a": 3, "c": 0}, "c": {"b": 3}}
+
+
+def test_infinite_capacity_edges_carry_flow():
+    inf = float("inf")
+    G = nx.DiGraph()
+    G.add_edge("s", "a", capacity=inf)
+    G.add_edge("a", "t", capacity=3)
+    assert max_flow(G, "s", "t")["flow_dict"] == {"s": {"a": 3}, "a": {"t": 3}, "t": {}}
+    G["a"]["t"]["capacity"] = inf
+    r = max_flow(G, "s", "t")
+    assert r["flow_value"] == inf and r["flow_dict"]["a"]["t"] == inf
+
+
+def test_large_integer_capacities_stay_exact():
+    G = nx.DiGraph()
+    G.add_edge("s", "a", capacity=10 ** 18)
+    G.add_edge("a", "t", capacity=3)
+    r = max_flow(G, "s", "t")
+    assert r["flow_dict"]["s"]["a"] == 3
+    assert r["residual_graph"]["s"]["a"]["capacity"] == 10 ** 18 - 3
+
+
+def test_residual_graph():
+    G = nx.DiGraph()
+    G.add_edge("s", "t", capacity=4)
+    G.add_edge("s", "x", capacity=True)
+    R = max_flow(G, "s", "t")["residual_graph"]
+    assert repr(list(R.edges(data=True))) == repr([
+        ("s", "t", {"capacity": 0, "flow": 4.0}), ("s", "x", {"capacity": True, "flow": 0.0}),
+        ("t", "s", {"capacity": 4.0, "flow": 0.0}), ("x", "s", {"capacity": 0.0, "flow": 0.0})])
+    assert R.pred["s"]["t"] is R["t"]["s"]
+
+
+def test_invalid_capacity_raises():
+    import logarithma as lg
+
+    for bad in (float("nan"), "x", None):
+        with pytest.raises(lg.InvalidWeightError):
+            max_flow(nx.DiGraph([(0, 1, {"capacity": bad})]), 0, 1)

@@ -8,14 +8,15 @@ Useful for cycle detection, topological sorting, and finding connected component
 Time Complexity: O(V + E)
 Space Complexity: O(V)
 
-None of these functions recurse: an explicit stack of neighbor iterators keeps
-the recursive visit order without Python's recursion limit (a path longer than
-~1000 nodes used to raise RecursionError).
+None of these functions recurse: the Rust core walks with an explicit stack, in the
+order a recursive DFS visits, so long paths do not meet Python's recursion limit.
 """
 
 from typing import List, Optional, Tuple, Union
+
 import networkx as nx
 
+from logarithma import _core
 from logarithma.algorithms.exceptions import (
     InvalidModeError,
     validate_graph,
@@ -38,9 +39,9 @@ def dfs(
     Args:
         graph: NetworkX Graph or DiGraph
         source: Starting vertex
-        mode: 'recursive' or 'iterative' (default: 'recursive').  Both run
-            without recursion; 'recursive' keeps the order of a recursive DFS
-            (same as ``nx.dfs_preorder_nodes``), which 'iterative' also matches.
+        mode: 'recursive' or 'iterative' (default: 'recursive').  Both are the
+            same search: no recursion, the visit order of a recursive DFS
+            (same as ``nx.dfs_preorder_nodes``).
 
     Returns:
         List of vertices in DFS visit order
@@ -69,58 +70,7 @@ def dfs(
     validate_source(graph, source)
     if mode not in ('recursive', 'iterative'):
         raise InvalidModeError(mode, ['recursive', 'iterative'])
-
-    if mode == 'recursive':
-        return _dfs_recursive(graph, source)
-    else:
-        return _dfs_iterative(graph, source)
-
-
-def _dfs_recursive(
-    graph: Union[nx.Graph, nx.DiGraph],
-    source: Union[int, str]
-) -> List[Union[int, str]]:
-    """Recursive-order DFS on an explicit stack of neighbor iterators."""
-    visited = [source]
-    visited_set = {source}
-    stack = [iter(graph.neighbors(source))]
-
-    while stack:
-        for neighbor in stack[-1]:
-            if neighbor not in visited_set:
-                visited_set.add(neighbor)
-                visited.append(neighbor)
-                stack.append(iter(graph.neighbors(neighbor)))
-                break
-        else:
-            stack.pop()
-
-    return visited
-
-
-def _dfs_iterative(
-    graph: Union[nx.Graph, nx.DiGraph],
-    source: Union[int, str]
-) -> List[Union[int, str]]:
-    """Iterative DFS implementation using stack"""
-    visited = []
-    visited_set = set()
-    stack = [source]
-
-    while stack:
-        node = stack.pop()
-
-        if node not in visited_set:
-            visited_set.add(node)
-            visited.append(node)
-
-            # Add neighbors to stack (reverse order for consistent traversal)
-            neighbors = list(graph.neighbors(node))
-            for neighbor in reversed(neighbors):
-                if neighbor not in visited_set:
-                    stack.append(neighbor)
-
-    return visited
+    return _core.dfs(graph, source)
 
 
 def dfs_path(
@@ -160,28 +110,7 @@ def dfs_path(
     validate_graph(graph, "dfs_path")
     validate_source(graph, source)
     validate_target(graph, target)
-
-    # DFS with path tracking: path[i] is the node whose iterator is stack[i]
-    if source == target:
-        return [source]
-    visited = {source}
-    path = [source]
-    stack = [iter(graph.neighbors(source))]
-
-    while stack:
-        for neighbor in stack[-1]:
-            if neighbor not in visited:
-                visited.add(neighbor)
-                path.append(neighbor)
-                if neighbor == target:
-                    return path
-                stack.append(iter(graph.neighbors(neighbor)))
-                break
-        else:
-            stack.pop()
-            path.pop()
-
-    return None
+    return _core.dfs_path(graph, source, target)
 
 
 def detect_cycle(
@@ -216,51 +145,5 @@ def detect_cycle(
     validate_networkx(graph, "detect_cycle")
     if len(graph) == 0:
         return False, None
-
-    is_directed = graph.is_directed()
-    is_multi = graph.is_multigraph()
-    visited = set()
-    parent = {}  # DFS tree; follows back from a node to an ancestor
-    on_stack = set()  # directed graphs: the current DFS path
-
-    def cycle_through(node, ancestor):
-        cycle = [ancestor]
-        current = node
-        while current != ancestor:
-            cycle.append(current)
-            current = parent[current]
-        cycle.append(ancestor)
-        return cycle[::-1]
-
-    # Try DFS from each unvisited node
-    for root in graph.nodes():
-        if root in visited:
-            continue
-        visited.add(root)
-        on_stack.add(root)
-        parent[root] = None
-        stack = [(root, iter(graph.neighbors(root)))]
-        while stack:
-            node, neighbors = stack[-1]
-            for neighbor in neighbors:
-                if neighbor not in visited:
-                    visited.add(neighbor)
-                    on_stack.add(neighbor)
-                    parent[neighbor] = node
-                    stack.append((neighbor, iter(graph.neighbors(neighbor))))
-                    break
-                if is_directed:
-                    # Directed graph: an edge back into the current path is a cycle
-                    if neighbor in on_stack:
-                        return True, cycle_through(node, neighbor)
-                elif (neighbor is not parent[node] and neighbor != parent[node]) or (
-                    is_multi and graph.number_of_edges(node, neighbor) > 1
-                ):  # identity first: a node unequal to itself (NaN) is still the parent
-                    # Undirected graph: every non-tree edge closes a cycle, and so
-                    # does a second edge to the parent in a MultiGraph
-                    return True, cycle_through(node, neighbor)
-            else:
-                stack.pop()
-                on_stack.discard(node)
-
-    return False, None
+    cycle = _core.find_cycle(graph)
+    return cycle is not None, cycle

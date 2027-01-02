@@ -309,10 +309,7 @@ def test_positive_weights_counterexample():  # fixed 2026-12-09: Alg. 3 line 21 
 
 @pytest.mark.parametrize("seed", range(12))
 def test_medium_graphs_take_the_k2_path_and_match_dijkstra(seed):
-    # real-size graphs: these transformed graphs have n' >= 256 (log2), so
-    # _compute_params gives k >= 2 (asserted below)
-    import random
-
+    # real-size graphs: the transformed graphs have n' >= 256, so k >= 2 (asserted below)
     from logarithma.algorithms.shortest_path import breaking_barrier as bb
 
     rnd = random.Random(seed)
@@ -322,14 +319,9 @@ def test_medium_graphs_take_the_k2_path_and_match_dijkstra(seed):
     for u, v, d in G.edges(data=True):
         d["weight"] = [rnd.random(), rnd.randint(1, 3), rnd.choice([0, 1, 2]), rnd.choice([0.5, 1.0])][kind]
     source = rnd.randrange(n)
-    params = []
-    real = bb._compute_params
-    bb._compute_params = lambda m: params.append(real(m)) or real(m)
-    try:
-        got = bb.breaking_barrier_sssp(G, source)
-    finally:
-        bb._compute_params = real
-    assert params and params[0][0] >= 2
+    got, stats = bb._run(G, source)
+    assert got == breaking_barrier_sssp(G, source)
+    assert stats["nodes"] >= 256 and stats["k"] >= 2
     ref = nx.single_source_dijkstra_path_length(G, source)
     assert set(got) == set(ref)
     assert all(abs(got[v] - ref[v]) <= 1e-9 * max(1.0, ref[v]) for v in ref)
@@ -339,19 +331,26 @@ def test_medium_graphs_take_the_k2_path_and_match_dijkstra(seed):
 def test_paper_invariants_hold_on_oracle_graphs(kt):
     # Remark 3.8 (U_i disjoint; no completed node pulled again, with Castro et al.'s
     # deletion), Lemma 3.2 (|P| <= |W| / k), Lemma 3.9 (|U| <= 4k 2^{lt}) and
-    # Lemma 3.3's BatchPrepend precondition, counted by the core's debug hooks
+    # Lemma 3.3's BatchPrepend precondition, counted by the core
     from logarithma.algorithms.shortest_path import breaking_barrier as bb
     from tests.oracle import DIRECTED_NONNEG, make_graph
 
-    bb._STATS = {}
-    try:
-        for family in DIRECTED_NONNEG:
-            for seed in range(15):
-                g, s = make_graph(family, seed)
-                bb._sssp(g, s, kt=kt)
-        stats = bb._STATS
-    finally:
-        bb._STATS = None
-    assert stats.get("relax", 0) > 0
     names = ("repull", "overlap", "pivots_over", "lemma39", "prepend_violation")
-    assert {name: stats.get(name, 0) for name in names} == dict.fromkeys(names, 0)
+    for family in DIRECTED_NONNEG:
+        for seed in range(60):
+            g, s = make_graph(family, seed)
+            _, stats = bb._run(g, s, kt=kt)
+            assert {name: stats[name] for name in names} == dict.fromkeys(names, 0), (family, seed)
+            assert stats["relax"] > 0 or g.out_degree(s) == 0
+
+
+def test_compiled_graph_and_contract():
+    import logarithma as lg
+
+    G = _random_directed_graph(n=30, edge_prob=0.2, seed=5)
+    assert breaking_barrier_sssp(lg.Graph(G), 0) == breaking_barrier_sssp(G, 0)
+    assert list(breaking_barrier_sssp(G, 0)) == [v for v in G if v in dijkstra(G, 0)]  # node order
+    with pytest.raises(lg.DirectedGraphRequiredError):
+        breaking_barrier_sssp(lg.Graph(nx.Graph([(0, 1)])), 0)
+    with pytest.raises(lg.InvalidWeightError):
+        breaking_barrier_sssp(nx.DiGraph([(0, 1, {"weight": math.nan})]), 0)

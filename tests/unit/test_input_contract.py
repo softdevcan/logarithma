@@ -1,7 +1,7 @@
 """Input contract shared by every public algorithm: a graph that is not a NetworkX
 graph raises UnsupportedInputError, never AttributeError/TypeError from inside.
 
-A compiled lg.Graph is accepted only by the Dijkstra family, which reads it directly.
+A compiled lg.Graph is accepted only by the Dijkstra family and breaking_barrier_sssp, which read it directly.
 """
 
 import networkx as nx
@@ -15,7 +15,6 @@ CALLS = {
     "astar_with_stats": (0, 2),
     "bellman_ford": (0,),
     "bellman_ford_path": (0, 2),
-    "breaking_barrier_sssp": (0,),
     "floyd_warshall": (),
     "floyd_warshall_path": (0, 2),
     "johnson": (),
@@ -37,6 +36,7 @@ COMPILED_OK = {
     "dijkstra_with_path": (0,),
     "dijkstra_batch": ([0],),
     "bidirectional_dijkstra": (0, 2),
+    "breaking_barrier_sssp": (0,),
 }
 
 

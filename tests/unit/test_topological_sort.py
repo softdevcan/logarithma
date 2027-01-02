@@ -175,3 +175,8 @@ def test_non_graph_input_raises_unsupported_input():
 
     with pytest.raises(UnsupportedInputError):
         topological_sort("nope")
+
+
+@pytest.mark.parametrize("method", ["dfs", "kahn"])
+def test_parallel_edges_are_not_a_cycle(method):  # kahn raised NotDAGError before v1.0
+    assert topological_sort(nx.MultiDiGraph([(0, 1), (0, 1), (1, 2)]), method=method) == [0, 1, 2]
