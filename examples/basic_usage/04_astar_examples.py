@@ -6,7 +6,7 @@ This example demonstrates the A* shortest path algorithm with various
 heuristics and real-world scenarios.
 
 A* extends Dijkstra by using a heuristic function to guide the search
-toward the goal, making it significantly faster for point-to-point queries.
+toward the goal, so point-to-point queries usually expand fewer nodes.
 """
 
 import logarithma as lg

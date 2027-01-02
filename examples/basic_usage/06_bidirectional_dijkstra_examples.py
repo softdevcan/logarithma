@@ -5,7 +5,7 @@ Bidirectional Dijkstra - Usage Examples
 This example demonstrates the Bidirectional Dijkstra algorithm, which
 searches simultaneously from both source and target. For point-to-point
 queries on large graphs, it typically explores fewer nodes than standard
-Dijkstra - making it ideal for long-range routing.
+Dijkstra.
 """
 
 import logarithma as lg

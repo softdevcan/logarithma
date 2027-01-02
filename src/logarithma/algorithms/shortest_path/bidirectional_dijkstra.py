@@ -14,7 +14,7 @@ On a NetworkX graph the searches read the neighbour lists they expand straight f
 graph, so a query does not cost a conversion.  An ``lg.Graph`` is still faster when the
 same graph is queried many times.
 
-Time complexity: O((V + E) log V) worst case; usually explores far fewer nodes
+Time complexity: O((V + E) log V) worst case; usually explores fewer nodes
 than one-directional Dijkstra on long point-to-point queries.
 """
 

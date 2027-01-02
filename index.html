@@ -503,7 +503,7 @@ print(result['distances']['A']['D'])   # same result, faster on sparse graphs</c
         <div class="algo-card">
           <div class="algo-card-name">A* (A-Star)</div>
           <div class="algo-card-complexity">O(b^d) — heuristic-guided</div>
-          <div class="algo-card-desc">Faster point-to-point with Euclidean, Manhattan or Haversine heuristic.</div>
+          <div class="algo-card-desc">Point-to-point search guided by a Euclidean, Manhattan or Haversine heuristic.</div>
           <div class="algo-card-usecase"><strong>Use for:</strong> Game pathfinding, robot navigation, map routing with coordinates.</div>
         </div>
         <div class="algo-card">
@@ -515,7 +515,7 @@ print(result['distances']['A']['D'])   # same result, faster on sparse graphs</c
         <div class="algo-card">
           <div class="algo-card-name">Bidirectional Dijkstra</div>
           <div class="algo-card-complexity">O((V + E) log V)</div>
-          <div class="algo-card-desc">Simultaneous forward/backward search. Ideal for large point-to-point queries.</div>
+          <div class="algo-card-desc">Simultaneous forward/backward search. For point-to-point queries.</div>
           <div class="algo-card-usecase"><strong>Use for:</strong> Long-distance routing, social network distance, large road networks.</div>
         </div>
         <div class="algo-card">
@@ -527,7 +527,7 @@ print(result['distances']['A']['D'])   # same result, faster on sparse graphs</c
         <div class="algo-card">
           <div class="algo-card-name">Johnson's</div>
           <div class="algo-card-complexity">O(V(V + E) log V)</div>
-          <div class="algo-card-desc">All-pairs shortest paths optimized for sparse graphs. Bellman-Ford + Dijkstra.</div>
+          <div class="algo-card-desc">All-pairs shortest paths for sparse graphs. Bellman-Ford + Dijkstra.</div>
           <div class="algo-card-usecase"><strong>Use for:</strong> Sparse graphs with negative weights, better than Floyd-Warshall when E ≪ V² / log V.</div>
         </div>
         <div class="algo-card">
@@ -718,8 +718,8 @@ for node, path in result['paths'].items():
       <h2>A* (A-Star)</h2>
       <p>
         Heuristic-guided shortest path algorithm. Uses an admissible heuristic
-        <code>h(n)</code> to direct the search toward the goal, expanding far fewer nodes
-        than Dijkstra for point-to-point queries. The search runs on the Rust core; the heuristic
+        <code>h(n)</code> to direct the search toward the goal, so that
+        point-to-point queries usually expand fewer nodes than Dijkstra. The search runs on the Rust core; the heuristic
         stays your Python function.
       </p>
       <div class="callout callout-info">
@@ -912,7 +912,7 @@ except NegativeCycleError:
       <p>
         Runs two simultaneous Dijkstra searches — forward from <code>source</code> and
         backward from <code>target</code> — and terminates when the frontiers meet.
-        On long point-to-point queries it usually settles far fewer nodes than one-directional
+        On long point-to-point queries it usually settles fewer nodes than one-directional
         Dijkstra (not benchmarked here).
       </p>
       <div class="callout callout-info">
@@ -920,8 +920,8 @@ except NegativeCycleError:
         <div class="callout-body">
           <strong>When to use:</strong> When you need a single source-to-target distance on
           a <strong>large graph</strong> and don't have coordinate-based heuristics for A*.
-          Ideal for <strong>road network routing</strong>, <strong>social network "degrees of separation"</strong>,
-          and any <strong>large-scale point-to-point query</strong> where Dijkstra alone is too slow.
+          For example <strong>road network routing</strong>, <strong>social network "degrees of separation"</strong>,
+          and other point-to-point queries.
         </div>
       </div>
 
@@ -1336,7 +1336,7 @@ print(path)   # []</code></pre>
     <section id="johnson">
       <h2>Johnson's Algorithm</h2>
       <p>
-        Computes <strong>all-pairs shortest paths</strong> efficiently for
+        Computes <strong>all-pairs shortest paths</strong> for
         <strong>sparse graphs</strong>. Combines Bellman-Ford (for edge reweighting) with
         V runs of Dijkstra. Handles negative edge weights.
       </p>
@@ -1487,7 +1487,7 @@ distances = lg.breaking_barrier_sssp(G, 's')
 print(distances)
 # {'s': 0.0, 'A': 2.0, 'B': 5.0, 'C': 3.0}
 
-# Results match Dijkstra — verify on any graph
+# The same distances as Dijkstra
 dijkstra_dist = lg.dijkstra(G, 's')
 assert distances == dijkstra_dist</code></pre>
       </div>
@@ -1575,7 +1575,7 @@ assert distances == dijkstra_dist</code></pre>
             <tr>
               <td><strong>Constant-degree transform</strong></td>
               <td>§2, Frederickson 1983</td>
-              <td>Graph preprocessing for theoretical guarantees</td>
+              <td>Graph preprocessing the paper's analysis assumes</td>
             </tr>
             <tr>
               <td><strong>Assumption 2.1</strong></td>
@@ -1809,7 +1809,7 @@ G3 = from_edge_list(edges)</code></pre>
         <div class="callout-icon">🎯</div>
         <div class="callout-body">
           <strong>Breaking the Sorting Barrier SSSP</strong> (Duan et al., 2025 — arXiv:2504.17033v2)
-          is the primary research goal of this library. The paper breaks the classical
+          is where this library started. The paper breaks the classical
           <code>O(m + n log n)</code> barrier for directed SSSP. Implemented in v0.5.0; Dijkstra's
           distances since v0.9.0 (oracle graphs up to 40 nodes, plus 12 graphs of 500–1,000 nodes in the unit tests), not yet in the paper's time bound.
         </div>
@@ -1942,9 +1942,8 @@ G3 = from_edge_list(edges)</code></pre>
               <li><strong>Cython acceleration</strong> for <code>breaking_barrier_sssp</code></li>
               <li><code>block_heap.pyx</code> — cdef classes, C-level double arithmetic</li>
               <li><code>breaking_barrier_core.pyx</code> — <code>_should_relax</code> as <code>cdef inline nogil</code>, typed memoryviews</li>
-              <li>Pure-Python optimizations: node ID integer mapping, <code>repr()</code> eliminated (~11% runtime)</li>
+              <li>Pure-Python optimizations: node ID integer mapping, <code>repr()</code> eliminated</li>
               <li>Fallback: pure Python when Cython not compiled</li>
-              <li>5–7× speedup over v0.5.0 (n=1000: 129× → 26× vs Dijkstra)</li>
               <li><strong>Floyd-Warshall</strong> — O(V³) all-pairs shortest paths, negative weights, cycle detection</li>
               <li><strong>Johnson's algorithm</strong> — O(V(V + E) log V) all-pairs SP for sparse graphs</li>
               <li>"When to use" guidance added for all algorithms</li>
@@ -1962,7 +1961,7 @@ G3 = from_edge_list(edges)</code></pre>
             <div class="timeline-version">v0.5.0</div>
             <div class="timeline-date">April 2026</div>
             <ul class="timeline-items">
-              <li><strong>Breaking the Sorting Barrier SSSP</strong> — paper's bound O(m log²/³ n)</li>
+              <li><code>breaking_barrier_sssp</code>, first version: could return wrong distances (fixed in v0.9.0) and does not meet the paper's bound</li>
               <li>Implementation of Duan et al. (2025) — arXiv:2504.17033v2</li>
               <li>BlockHeap (Lemma 3.3; later found to deviate, replaced in v0.9.0), constant-degree transform (Frederickson 1983)</li>
               <li>Assumption 2.1 lexicographic tiebreaking, W-sweep propagation (later found not to be in the paper)</li>
@@ -2002,7 +2001,7 @@ G3 = from_edge_list(edges)</code></pre>
             <ul class="timeline-items">
               <li>A* algorithm with Euclidean, Manhattan, Haversine heuristics</li>
               <li>Bellman-Ford with negative-weight support and cycle detection</li>
-              <li>Bidirectional Dijkstra (~2× speedup for point-to-point)</li>
+              <li>Bidirectional Dijkstra for point-to-point queries</li>
               <li>Algorithm-specific visualizations: A*, Bellman-Ford, BiDijkstra, DFS tree</li>
               <li>Fixed <code>dijkstra_with_path</code> for unreachable nodes</li>
             </ul>
@@ -2058,8 +2057,7 @@ G3 = from_edge_list(edges)</code></pre>
             <div class="timeline-version">v0.5.0 — <span style="color:var(--accent2)">Released</span></div>
             <div class="timeline-date">April 2026</div>
             <ul class="timeline-items">
-              <li><strong>Breaking the Sorting Barrier SSSP</strong> ✓</li>
-              <li>Directed SSSP, paper's bound O(m log²/³ n) — Duan et al. (2025) ✓</li>
+              <li><code>breaking_barrier_sssp</code>, first version, after Duan et al. (2025); the paper's bound is not met</li>
               <li>BlockHeap (replaced in v0.9.0), constant-degree transform ✓</li>
               <li>281 unit tests ✓</li>
             </ul>
@@ -2076,7 +2074,6 @@ G3 = from_edge_list(edges)</code></pre>
             <div class="timeline-date">April 2026</div>
             <ul class="timeline-items">
               <li><strong>Cython acceleration</strong> ✓</li>
-              <li>5–7× speedup over pure Python ✓</li>
               <li>Fallback: pure Python when Cython not compiled ✓</li>
             </ul>
           </div>
@@ -2187,7 +2184,7 @@ G3 = from_edge_list(edges)</code></pre>
     MIT License
   </p>
   <p style="margin-top:.4rem; color: #484f58;">
-    Primary research goal: <em>Breaking the Sorting Barrier for Directed Single-Source Shortest Paths</em>
+    Started as an implementation of <em>Breaking the Sorting Barrier for Directed Single-Source Shortest Paths</em>
     (Duan et al., 2025)
   </p>
 </footer>

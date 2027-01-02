@@ -2,7 +2,7 @@
 Johnson's All-Pairs Shortest Path Algorithm
 ============================================
 
-Johnson's algorithm computes all-pairs shortest paths efficiently for
+Johnson's algorithm computes all-pairs shortest paths for
 *sparse* graphs. It combines Bellman-Ford and Dijkstra:
 
 1. Add a virtual source vertex *q* connected to every node with weight 0.

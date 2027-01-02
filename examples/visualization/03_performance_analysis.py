@@ -38,7 +38,7 @@ for n in sizes:
     times.append(elapsed)
     print(f"  n={n:4d}: {elapsed:.4f}s")
 
-plot_complexity_analysis(sizes, times, complexity_label="O(E + V log V)",
+plot_complexity_analysis(sizes, times, complexity_label="O((V + E) log V)",
                         title="Dijkstra Runtime Analysis")
 
 # Example 2: Compare Multiple Algorithms

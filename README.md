@@ -560,7 +560,7 @@ Key components (as implemented):
 - **Castro et al.'s correction** to Remark 3.8 — nodes a sub-call completes leave the heap
 - **D** (`PullHeap`) — Lemma 3.3's interface (Insert / BatchPrepend / Pull) on a binary heap with
   lazy deletion; not the lemma's block structure, so not its time bounds
-- **Constant-degree transform** (Frederickson 1983) — graph preprocessing for theoretical guarantees
+- **Constant-degree transform** (Frederickson 1983) — graph preprocessing the paper's analysis assumes
 
 ## License
 

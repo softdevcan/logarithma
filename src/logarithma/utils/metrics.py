@@ -211,7 +211,7 @@ def closeness_centrality(
 
 def graph_summary(graph: Union[nx.Graph, nx.DiGraph]) -> Dict[str, Any]:
     """
-    Get comprehensive summary of graph properties.
+    Get a summary of graph properties.
     
     Args:
         graph: NetworkX Graph or DiGraph

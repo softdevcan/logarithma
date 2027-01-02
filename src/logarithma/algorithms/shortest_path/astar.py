@@ -12,8 +12,8 @@ Evaluation function:  f(n) = g(n) + h(n)
     h(n) — estimated cost from n to target (heuristic)
 
 Time Complexity:  O(b^d) worst case, where b = branching factor, d = solution depth.
-                  In practice, with a good admissible heuristic, A* visits far fewer
-                  nodes than Dijkstra.
+                  With a good admissible heuristic, A* usually visits fewer nodes
+                  than Dijkstra.
 Space Complexity: O(V) — open set can hold all vertices in the worst case.
 
 Optimality conditions:
@@ -136,8 +136,7 @@ def astar(
     Find the shortest path from *source* to *target* using the A* algorithm.
 
     Unlike Dijkstra, A* is a *single-pair* algorithm — it terminates as soon
-    as *target* is extracted from the open set, making it highly efficient for
-    point-to-point queries when a good heuristic is available.
+    as *target* is extracted from the open set.
 
     Args:
         graph:     NetworkX Graph or DiGraph with non-negative edge weights.
@@ -163,9 +162,8 @@ def astar(
         NegativeWeightError: If any edge weight is negative.
 
     Time Complexity:
-        O(b^d) worst case. With an admissible and consistent heuristic the
-        effective branching factor drops significantly; in the best case (near-
-        perfect heuristic) approaches O(m) like Dijkstra.
+        O(b^d) worst case. The better an admissible and consistent heuristic, the
+        fewer nodes are expanded.
 
     Example:
         >>> import networkx as nx

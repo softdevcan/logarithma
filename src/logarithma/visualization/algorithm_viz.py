@@ -92,7 +92,7 @@ def plot_complexity_analysis(
         ...     dijkstra(G, 0)
         ...     times.append(time.time() - start)
         ...     sizes.append(n)
-        >>> plot_complexity_analysis(sizes, times, "O(E + V log V)")
+        >>> plot_complexity_analysis(sizes, times, "O((V + E) log V)")
     """
     if not MATPLOTLIB_AVAILABLE:
         raise ImportError("matplotlib is required. Install with: pip install matplotlib")
