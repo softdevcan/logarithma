@@ -1,0 +1,79 @@
+src/logarithma/algorithms/mst/prim.py
+  s_6ab2ee1c523910::t_0a0a17a84bda96 12,16,50,57,60,64
+tests/unit/test_breaking_barrier.py
+  s_6ab2ee1c523910::t_35e435feaa2388 312,322-324,334,339-356
+src/logarithma/algorithms/traversal/dfs.py
+  s_6ab2ee1c523910::t_0a0a17a84bda96 11-12,16,19,42-44,73,113,148-149
+scripts/dev/bb_ops.py
+  s_6ab2ee1c523910::t_35e435feaa2388 7-8,53,55
+tests/unit/test_kruskal.py
+  s_6ab2ee1c523910::t_e31758274bf295 160-190
+.claude/hooks/guard.py
+  s_6ab2ee1c523910::t_35e435feaa2388 33,35
+rust/src/py_live.rs
+  s_6ab2ee1c523910::t_5a790a90370b9d 1-111,114-115,140-207,209-523,533-653
+  s_6ab2ee1c523910::t_e1daed1eb2f675 112-113,116-139,524-532
+  s_6ab2ee1c523910::t_0a0a17a84bda96 208
+rust/src/lib.rs
+  s_6ab2ee1c523910::t_5a790a90370b9d 4-5,11,14,20,22,24
+tests/oracle.py
+  s_6ab2ee1c523910::t_35e435feaa2388 336-343,352-366,379-381,440,442,478,480
+scripts/dev/v1_port.py
+  s_6ab2ee1c523910::t_24c1d7537ee17b 1-141
+src/logarithma/algorithms/graph_properties/tarjan_scc.py
+  s_6ab2ee1c523910::t_0a0a17a84bda96 13,17-18,44
+tests/unit/test_topological_sort.py
+  s_6ab2ee1c523910::t_e31758274bf295 178-182
+rust/src/traversal.rs
+  s_6ab2ee1c523910::t_50d274088aa7a0 1-351,353-462,464-471
+  s_6ab2ee1c523910::t_5a790a90370b9d 352,463
+src/logarithma/algorithms/mst/kruskal.py
+  s_6ab2ee1c523910::t_0a0a17a84bda96 7,13,17,34-35,47,54
+src/logarithma/algorithms/shortest_path/breaking_barrier.py
+  s_6ab2ee1c523910::t_0a0a17a84bda96 16-18,30,35,38-39,90,93-96,98-104
+scripts/dev/check.py
+  s_6ab2ee1c523910::t_35e435feaa2388 41
+tests/benchmarks/results/2027-01-02_v1.0_breaking_barrier_ops_rust.json
+  s_6ab2ee1c523910::t_e31758274bf295 1-84
+tests/unit/test_bfs.py
+  s_6ab2ee1c523910::t_e31758274bf295 15-40
+rust/src/mst.rs
+  s_6ab2ee1c523910::t_50d274088aa7a0 1-155
+src/logarithma/algorithms/network_flow/max_flow.py
+  s_6ab2ee1c523910::t_0a0a17a84bda96 16,20,79-81
+  s_6ab2ee1c523910::t_e31758274bf295 65
+src/logarithma/algorithms/graph_properties/topological_sort.py
+  s_6ab2ee1c523910::t_0a0a17a84bda96 11,14,18,59-62
+tests/unit/test_input_contract.py
+  s_6ab2ee1c523910::t_35e435feaa2388 4,39
+src/logarithma/algorithms/traversal/bfs.py
+  s_6ab2ee1c523910::t_0a0a17a84bda96 12-13,16,64,107-108
+tests/benchmarks/results/2027-01-02_v1.0_rust_port.json
+  s_6ab2ee1c523910::t_e31758274bf295 1-318
+tests/unit/test_max_flow.py
+  s_6ab2ee1c523910::t_e31758274bf295 190-238
+rust/src/flow.rs
+  s_6ab2ee1c523910::t_50d274088aa7a0 1-280
+rust/src/breaking_barrier.rs
+  s_6ab2ee1c523910::t_62cd24787b8bad 1-671,674-677,679-695
+  s_6ab2ee1c523910::t_5a790a90370b9d 672-673
+  s_6ab2ee1c523910::t_0a0a17a84bda96 678
+rust/src/py.rs
+  s_6ab2ee1c523910::t_5a790a90370b9d 19,30,40,72,90,139,1248-1290,1631,1636,1644,1654,1664-1665,1674-1679,1918
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.8",
+  "base_commit_sha": "f2cc35fcb447ac1bbfc009a8d515438901ca3620",
+  "prompts": {},
+  "sessions": {
+    "s_6ab2ee1c523910": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "110c6998-3a4a-4cc1-84bc-64cf231b9f14",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "softdevcan <akyildirimcan@gmail.com>"
+    }
+  }
+}
