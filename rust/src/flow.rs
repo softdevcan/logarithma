@@ -1,6 +1,7 @@
 //! Edmonds-Karp maximum flow behind `lg.max_flow`. Plain Rust, no PyO3.
 //!
-//! Capacities are `i128` when every one is an integer, so large ones stay exact, else `f64`.
+//! Capacities are `i128` when every one is an integer below 2**96, so large ones stay exact,
+//! else `f64`.
 
 use std::collections::HashMap;
 

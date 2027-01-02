@@ -17,6 +17,11 @@ Crate `logarithma-core`, Python'dan `logarithma._core` olarak yüklenir (maturin
 | `src/johnson.rs` | `lg.johnson*` (`Potentials`, `Reweighted`): eski Python döngüsünün adımları (düğüm sırasında Bellman-Ford geçişleri, kaynak başına Dijkstra, kaynaklar paralel); negatif döngüde aynı düğüm ve döngü. Ağırlıklar toplamı taşırabilecek kadar büyükse (`may_overflow`, baştan tek tarama) aynı adımlar `Wide` ile koşar. Backend `johnson`'ı bunu kullanmaz (`bf.rs`) | hayır |
 | `src/lazy_astar.rs` | `lg.astar*` (`search`): CSR yok, `Space` trait'iyle yalnız açılan düğümlerin satırı canlı NetworkX grafından okunur; daha ucuz yol bulunan düğüm yeniden açılır (tutarsız heuristic), her kuyruk girdisi kendi yolunu tutar; `Heap` = CPython `heapq` (NaN önceliklerde de aynı sıra) | hayır |
 | `src/lazy_bidirectional.rs` | NetworkX grafında `lg.bidirectional_dijkstra` (`search`): `sssp::bidirectional_in` ile aynı döngü (testi eşitliği denetler; birini değiştiren ötekini de değiştirir), satırlar `Rows` trait'iyle okundukça gelir. `lg.Graph` ve backend `sssp.rs`'i kullanır | hayır |
+| `src/traversal.rs` | `lg.bfs_path/dfs*/detect_cycle/tarjan_scc/topological_sort`: CSR yok, `Rows` trait'iyle her düğümün satırı gerektiğinde bir kez okunur; özyineleme yok (`Path` = açık yığın). `lg.bfs`'in döngüsü hız için `py_live.rs`'te (sonuç sözlüğü = görülenler kümesi); biri değişince öteki de | hayır |
+| `src/mst.rs` | Kruskal, Prim; anahtar = ağırlık, f64'e tam sığmayan ağırlıkta Python sıralamasından sıra numarası | hayır |
+| `src/flow.rs` | Edmonds-Karp (`Network`): kapasiteler hepsi int ise `i128`, yoksa `f64`; `int`/`edge` alanları Python sürümünün sayı tiplerini korur | hayır |
+| `src/breaking_barrier.rs` | `lg.breaking_barrier_sssp`: makale Alg. 1–3 + sabit dereceli dönüşüm; `Stats` sayaçları her koşuda döner | hayır |
+| `src/py_live.rs` | `traversal`/`mst`/`flow` sınırı: canlı NetworkX grafı okuma (`NxRows`, `Edges`) | evet |
 | `src/py.rs` | `CsrGraph` pyclass (`from_networkx`, `G._adj`/`_pred` yürüyüşü, `ensure_pred`, `reverse_arcs`, `dijkstra`/`bidirectional`/`dijkstra_many`, `bfs`/`bfs_many`/`bfs_predecessor`/`bfs_bidirectional`, scratch havuzu), `FloydWarshall` pyclass (`lg.floyd_warshall*`), `Johnson` pyclass (`lg.johnson*`), `BellmanFord` pyclass (`lg.bellman_ford*`), `LiveGraph` (canlı NetworkX satırları), `lazy_astar`/`NxSpace` (`lg.astar*`), `lazy_bidirectional`/`NxRows`, `lg_error`, `ping`. Ters yön: `pred` (NetworkX `_pred` sırası) varsa o, yoksa `transposed` | evet |
 
 Python tarafı: `src/logarithma/graph.py` (`lg.Graph` sarmalayıcı). Ağırlık kuralı NetworkX ile aynı:
@@ -28,7 +33,7 @@ testleri (`check.py` `nx-backend` kapısı) koşar. NetworkX backend'i: `src/log
 
 ## Sınır kuralı
 - Algoritma modülleri PyO3 bilmez: düz Rust, `cargo test` ile test edilir.
-- Python'a dokunan her şey `src/py.rs`'te: dönüşüm, `py.detach(...)` ile GIL bırakma, hata eşleme.
+- Python'a dokunan her şey `src/py.rs` ve `src/py_live.rs`'te: dönüşüm, `py.detach(...)` ile GIL bırakma, hata eşleme.
 - İnceleme: `rust/` değişikliğinde `hakem-rust` (+ algoritma ise `hakem-dogruluk`) paralel.
 - Rust tarafında panic Python'a sızmaz: girdi doğrulaması Python kabuğunda (`exceptions.py` validator'ları)
   ya da `py.rs`'te `PyResult` hatası olarak; hata sınıfı `logarithma.algorithms.exceptions`'tan.

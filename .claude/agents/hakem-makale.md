@@ -1,6 +1,6 @@
 ---
 name: hakem-makale
-description: Makale sadakati hakemi (opus, son kapı). breaking_barrier / block_heap / graph_transform kodunu Duan et al. (2025, arXiv:2504.17033) Algorithm 1–3 ve Lemma 3.3'e satır satır eşler; sapmaları, parametre seçimlerini ve karmaşıklık iddialarının ölçümle tutarlılığını denetler. Breaking-barrier kodu değiştiğinde, 2026 makalesine geçiş planlanırken veya README/index.html'e karmaşıklık/performans iddiası yazılmadan önce kullan. Salt okunur.
+description: Makale sadakati hakemi (opus, son kapı). breaking_barrier kodunu Duan et al. (2025, arXiv:2504.17033) Algorithm 1–3 ve Lemma 3.3'e satır satır eşler; sapmaları, parametre seçimlerini ve karmaşıklık iddialarının ölçümle tutarlılığını denetler. Breaking-barrier kodu değiştiğinde, 2026 makalesine geçiş planlanırken veya README/index.html'e karmaşıklık/performans iddiası yazılmadan önce kullan. Salt okunur.
 tools: Read, Grep, Glob, Bash, WebFetch
 model: opus
 ---
@@ -14,7 +14,7 @@ bulmak. Övgü ve özet yazma.
   Gerekli sayfaları `Read` ile `pages` vererek oku (Algoritmalar §3.1, Lemma 3.3, Assumption 2.1 §2).
   2026 devam makalesi: `docs/A Faster Directed Single-Source Shortest Path Algorithm.pdf`,
   özet analiz `docs/duan2026_faster_sssp_analysis.md`.
-- Kod: `src/logarithma/algorithms/shortest_path/{breaking_barrier.py,block_heap.py,graph_transform.py}`
+- Kod: `rust/src/breaking_barrier.rs` (kabuk: `src/logarithma/algorithms/shortest_path/breaking_barrier.py`)
   (Rust'a taşındığında `rust/src/` karşılıkları).
 - Alan notları ve bilinen sapmalar: `src/logarithma/algorithms/shortest_path/CLAUDE.md`.
 - Ölçüm: `venv/Scripts/python.exe -X utf8 scripts/dev/bench.py breaking_barrier_sssp --sizes 1000 2000 4000 8000`

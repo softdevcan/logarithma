@@ -444,7 +444,7 @@ impl<E, F: FnMut() -> Result<(), E>> Run<'_, F> {
     /// Algorithm 2: Dijkstra from the single node `x` until k + 1 nodes are complete.
     fn base_case(&mut self, b: Key, x: u32) -> (Key, Vec<u32>) {
         let g = self.g;
-        let mut done: Vec<u32> = Vec::with_capacity(self.k + 1);
+        let mut done: Vec<u32> = Vec::new();
         let mut heap = BinaryHeap::from([Reverse(self.key(x))]);
         while done.len() < self.k + 1 {
             let Some(Reverse(key)) = heap.pop() else {

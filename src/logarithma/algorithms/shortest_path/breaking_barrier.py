@@ -23,7 +23,7 @@ paper's time bound is not met (decision 2026-12-09, see shortest_path/CLAUDE.md)
 
 Evidence: tests/oracle.py breaking_barrier_sssp and its forced-(k, t) checks
 (Dijkstra's distances); relaxation counts and the faithfulness counters in
-tests/benchmarks/results/2026-12-09_v0.9_breaking_barrier_ops_faithful.json
+tests/benchmarks/results/2027-01-02_v1.0_breaking_barrier_ops_rust.json
 (scripts/dev/bb_ops.py).
 """
 
@@ -42,18 +42,18 @@ Node = Any
 
 
 def breaking_barrier_sssp(
-    graph: nx.DiGraph,
+    graph: Union[nx.DiGraph, Graph],
     source: Node,
 ) -> Dict[Node, float]:
     """Shortest paths from source with Duan et al.'s (2025) algorithm (experimental).
 
     SSSP on directed graphs with real non-negative edge weights.  The paper's
     bound, O(m log^{2/3} n), beats Dijkstra's sorting barrier asymptotically;
-    this implementation is not yet in that bound and is much slower than
+    this implementation is not yet in that bound and is slower than
     Dijkstra in practice: use ``dijkstra`` for real work.
 
     Args:
-        graph:  Directed graph (nx.DiGraph) with non-negative edge weights.
+        graph:  Directed graph (nx.DiGraph or ``lg.Graph``) with non-negative edge weights.
                 Edge weights are read from the 'weight' attribute (default 1).
         source: Source vertex.
 
@@ -67,12 +67,13 @@ def breaking_barrier_sssp(
         DirectedGraphRequiredError: If the graph is undirected.
         NodeNotFoundError:          If source is not in the graph.
         NegativeWeightError:        If any edge weight is negative.
+        InvalidWeightError:         If an edge weight is NaN or not a real number.
 
     Time Complexity:
         paper: O(m log^{2/3} n) where m = |E|, n = |V|; not met here (the heap D
-        is not Lemma 3.3's structure). Measured time ~n^1.10, 66-71x NetworkX's
-        Dijkstra at 1,000-8,000 nodes
-        (tests/benchmarks/results/2026-12-09_v0.9_breaking_barrier_faithful.json).
+        is not Lemma 3.3's structure). Measured 1.2-1.8x the time of
+        NetworkX's Dijkstra, which is Python code, at 1,000-100,000 nodes
+        (tests/benchmarks/results/2027-01-02_v1.0_rust_port.json).
 
     Example:
         >>> import networkx as nx

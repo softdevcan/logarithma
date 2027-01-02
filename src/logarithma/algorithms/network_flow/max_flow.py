@@ -44,7 +44,8 @@ def max_flow(
 
     Args:
         graph:    Directed or undirected NetworkX graph with edge capacity
-                  attributes.  Missing capacity defaults to 1.
+                  attributes.  Missing capacity defaults to 1; integers
+                  below 2**96 are exact, other numbers count as floats.
         source:   Flow source node.
         sink:     Flow sink node.
         capacity: Edge attribute name for capacity.  Default: 'capacity'.

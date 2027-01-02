@@ -7,7 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2027-01-02
+
+Every algorithm runs on the Rust core, and the API is stable: from here on incompatible changes
+come only with a new major version (what that covers: README, "Stability").
+
+### Breaking
+- `lg.kruskal_mst` takes edges of equal weight in the order of `graph.edges`, so it returns the
+  edges `nx.minimum_spanning_edges` does. It used to compare the nodes, which picked other edges
+  of the same total weight and raised a `TypeError` for nodes that do not compare (`1` and `"a"`).
+- `lg.kruskal_mst`, `lg.prim_mst` and `lg.max_flow` raise `InvalidWeightError` for a weight or
+  capacity that is NaN, not a number or out of the range of a float. NaN gave arbitrary results
+  before, the others a `TypeError` or `OverflowError`. Total weights and flow values are always
+  Python floats (they were NumPy scalars for NumPy weights).
+- `lg.max_flow` computes with floats unless every capacity is an int below 2**96: flows of `Fraction`,
+  NumPy or larger int capacities are floats now. With float capacities a flow can differ from
+  v0.10.0's in the last digits (`0.2` where it gave `0.19999999999999996`).
+- `lg.breaking_barrier_sssp` checks weights like `lg.dijkstra`: `InvalidWeightError` for NaN,
+  non-numbers and ints beyond 2**53.
+- Removed the helper modules `logarithma.algorithms.shortest_path.block_heap` and
+  `graph_transform` (never exported from `logarithma`).
+
+### Changed
+- `lg.bfs`, `lg.bfs_path`, `lg.dfs`, `lg.dfs_path`, `lg.detect_cycle`, `lg.tarjan_scc`,
+  `lg.topological_sort`, `lg.kruskal_mst`, `lg.prim_mst`, `lg.max_flow` and
+  `lg.breaking_barrier_sssp` run on the Rust core. Apart from what is listed here, results are those
+  of v0.10.0, order and types included; of nodes that are equal but spelled differently (`1` and
+  `1.0`) another spelling may come back. Time against v0.10.0 on random graphs with 4 edges per
+  node, 1k–100k nodes: spanning trees 0.17–0.28×, `tarjan_scc` and `topological_sort` 0.31–0.53×,
+  `detect_cycle` 0.42–0.77×, `bfs_path` 0.52–0.70×, `bfs` 0.55–0.97×, `dfs` 0.75–1.03×, `max_flow`
+  (100 and 1,000 nodes) 0.14–0.17×, `breaking_barrier_sssp` (1k and 10k) 0.022–0.025×
+  (`tests/benchmarks/results/2027-01-02_v1.0_rust_port.json`).
+- `lg.breaking_barrier_sssp` also takes an `lg.Graph`. The algorithm is the same, and so is its
+  status: experimental, its heap D not Lemma 3.3's structure, so not in the paper's time bound.
+
 ### Fixed
+- `lg.max_flow`: `flow_dict` on undirected graphs gave an edge's flow in both directions, or in
+  neither when it ran against the order the edge was added in. Edges of infinite capacity were
+  given no flow, and very large capacities lost small flows. The flow values were right.
+- `lg.max_flow` with a path of infinite capacity returned `inf` with NaN capacities in the
+  residual graph; it now stops at that path, and the flow along it is `inf`.
+- `lg.topological_sort(method="kahn")` raised `NotDAGError` for a graph with parallel edges.
 - `lg.bellman_ford` and `lg.bellman_ford_path` give the right answer when sums of finite weights
   leave the range of a float (weights around `1e308`). A negative cycle could go unreported, with
   distances of `-inf`; `lg.bellman_ford_path` could report one on a cycle of weight zero; and a node
@@ -21,6 +61,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   larger, because Johnson's algorithm adds and subtracts the sums of both.
 - The `NegativeCycleError` of `lg.johnson` and `lg.johnson_path` names the cycle where its `cycle`
   was an empty list, also on graphs with ordinary weights. Only rounding can still leave it empty.
+
+### Known limits
+- `lg.floyd_warshall` can give `-inf` instead of a distance around `-1e308` on a cycle of weight
+  zero, and `lg.johnson` can report such a cycle as negative when weights differ by more than about
+  `1e16` times (rounding). Both as in v0.10.0.
 
 ## [0.10.0] - 2026-12-30
 
