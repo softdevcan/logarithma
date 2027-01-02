@@ -12,6 +12,7 @@ flow['max_flow_value'], result['edges'], edge_prob=..., validate_graph(G)).
 """
 
 import contextlib
+import doctest
 import html
 import io
 import re
@@ -57,6 +58,35 @@ def test_doc_examples_match_api(doc):
 
     plt.close("all")
     assert not drift, "doc examples out of sync with the API:\n" + "\n".join(drift)
+
+
+@pytest.mark.parametrize(
+    "page", sorted((ROOT / "documentation").glob("**/*.md")), ids=lambda p: p.stem
+)
+def test_documentation_site_examples(page, tmp_path, monkeypatch):
+    """Each page's ``pycon`` blocks run as one session and print exactly what the page shows."""
+    pytest.importorskip("matplotlib").use("Agg")
+    monkeypatch.chdir(tmp_path)  # examples may save files
+    text = page.read_text(encoding="utf-8")
+    session = "\n".join(re.findall(r"```pycon\n(.*?)```", text, re.S))
+    test = doctest.DocTestParser().get_doctest(session, {}, page.stem, str(page), 0)
+    report = io.StringIO()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = doctest.DocTestRunner(verbose=False).run(test, out=report.write)
+    import matplotlib.pyplot as plt
+
+    plt.close("all")
+    assert not result.failed, report.getvalue()
+
+
+def test_documentation_site_lists_the_whole_api():
+    import logarithma as lg
+
+    pages = "\n".join(p.read_text(encoding="utf-8") for p in (ROOT / "documentation/api").glob("*.md"))
+    names = {n for n in lg.__all__ if not n.startswith("__")}
+    missing = sorted(n for n in names if not re.search(rf"(autofunction:: |[:,] ){n}\b", pages))
+    assert not missing
 
 
 def test_readme_quick_start_runs_standalone():

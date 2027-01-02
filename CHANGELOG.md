@@ -64,6 +64,9 @@ come only with a new major version (what that covers: README, "Stability").
 - The `NegativeCycleError` of `lg.johnson` and `lg.johnson_path` names the cycle where its `cycle`
   was an empty list, also on graphs with ordinary weights. Only rounding can still leave it empty.
 
+### Documentation
+- A guide and API reference built with Sphinx (`documentation/`, set up for Read the Docs).
+
 ### Known limits
 - `lg.floyd_warshall` can give `-inf` instead of a distance around `-1e308` on a cycle of weight
   zero, and `lg.johnson` can report such a cycle as negative when weights differ by more than about

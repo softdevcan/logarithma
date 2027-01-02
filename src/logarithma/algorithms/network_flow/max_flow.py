@@ -54,11 +54,12 @@ def max_flow(
 
     Returns:
         Dictionary with keys:
-          'flow_value'    : float — total maximum flow from source to sink
-          'flow_dict'     : Dict[Any, Dict[Any, float]] — flow on each edge (an int where
-                            only int capacities were involved).  An undirected edge has
-                            its flow in the direction it goes and 0 in the other.
-          'residual_graph': nx.DiGraph — residual network after max flow
+
+        - 'flow_value': float — total maximum flow from source to sink
+        - 'flow_dict': Dict[Any, Dict[Any, float]] — flow on each edge (an int where
+          only int capacities were involved).  An undirected edge has its flow in
+          the direction it goes and 0 in the other.
+        - 'residual_graph': nx.DiGraph — residual network after max flow
 
     Raises:
         EmptyGraphError:       Graph has no nodes.

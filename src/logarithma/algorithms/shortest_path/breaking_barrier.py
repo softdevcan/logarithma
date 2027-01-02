@@ -70,7 +70,7 @@ def breaking_barrier_sssp(
         InvalidWeightError:         If an edge weight is NaN or not a real number.
 
     Time Complexity:
-        paper: O(m log^{2/3} n) where m = |E|, n = |V|; not met here (the heap D
+        paper: O(m log^{2/3} n) for m edges and n nodes; not met here (the heap D
         is not Lemma 3.3's structure). Measured 1.2-1.8x the time of
         NetworkX's Dijkstra, which is Python code, at 1,000-100,000 nodes
         (tests/benchmarks/results/2027-01-02_v1.0_rust_port.json).

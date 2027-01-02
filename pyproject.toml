@@ -40,6 +40,11 @@ viz = [
     "matplotlib>=3.5",
     "plotly>=5.0",
 ]
+docs = [
+    "sphinx>=9",
+    "myst-parser>=5",
+    "furo",
+]
 
 [project.entry-points."networkx.backends"]
 logarithma = "logarithma.nx_backend:backend_interface"

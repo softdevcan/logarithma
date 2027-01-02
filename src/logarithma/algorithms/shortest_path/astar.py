@@ -205,9 +205,10 @@ def astar_with_stats(
     quality analysis.
 
     Returns the same result as :func:`astar` plus:
-        'nodes_expanded': int — number of expansions; a node counts again each time an
-                          inconsistent heuristic makes the search reopen it.
-        'nodes_generated': int — total nodes pushed onto the open set.
+
+    - 'nodes_expanded': int — number of expansions; a node counts again each time an
+      inconsistent heuristic makes the search reopen it.
+    - 'nodes_generated': int — total nodes pushed onto the open set.
 
     The ratio ``nodes_expanded / |V|`` measures heuristic effectiveness:
     closer to 0 means the heuristic guides search more precisely.
