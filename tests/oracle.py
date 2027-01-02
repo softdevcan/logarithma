@@ -281,14 +281,14 @@ def _dfs_path(g, s, seed):
     for t in _targets(g, s, seed):
         path = lg.dfs_path(g, s, t)
         if t != s and t not in parent:
-            ref = None
+            ref = []
         else:
             ref = [t]
             while ref[-1] != s:
                 ref.append(parent[ref[-1]])
             ref.reverse()
         if path != ref:
-            return f"dfs_path {s!r}->{t!r}: {(path or [])[:10]} != ref {(ref or [])[:10]}"
+            return f"dfs_path {s!r}->{t!r}: {path and path[:10]} != ref {ref[:10]}"
     return None
 
 

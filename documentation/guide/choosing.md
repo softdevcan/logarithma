@@ -26,8 +26,7 @@ The functions do not all return the same shape, and they report an unreachable n
 | `bidirectional_dijkstra`, `astar`, `bellman_ford_path` | `{'distance': ..., 'path': ...}` | `inf` and `[]` |
 | `bellman_ford` | `{'distances': ..., 'predecessors': ...}` | `inf` |
 | `floyd_warshall`, `johnson` | the same two keys, one dictionary per source | `inf` |
-| `floyd_warshall_path`, `johnson_path` | the list of nodes | `[]` |
-| `dfs_path` | the list of nodes | `None` |
+| `floyd_warshall_path`, `johnson_path`, `dfs_path` | the list of nodes | `[]` |
 
 ```pycon
 >>> import networkx as nx
@@ -45,8 +44,8 @@ The functions do not all return the same shape, and they report an unreachable n
 {'a': 0.0, 'b': 1.0, 'c': inf}
 >>> lg.johnson_path(G, "a", "c")
 []
->>> lg.dfs_path(G, "a", "c") is None
-True
+>>> lg.dfs_path(G, "a", "c")
+[]
 ```
 
 ## A* with coordinates

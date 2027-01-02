@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+- `lg.dfs_path` returns `[]` when there is no path, like `lg.johnson_path` and
+  `lg.floyd_warshall_path`; it returned `None`. `if not path` works with both, `path is None` no
+  longer does.
+
 ### Documentation
 - The guide and API reference are at https://logarithma.readthedocs.io; README, project page and PyPI
   link to them. The notes of 0.3.1 to 0.5.0 are in English now.

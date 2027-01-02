@@ -28,7 +28,7 @@ Yeni algoritma/fonksiyon eklemenin sırası: `/algoritma-ekle` skill'i. Bu dosya
 | `astar`, `bidirectional_dijkstra`, `bellman_ford_path` | `{'distance', 'path'}` (+ `astar_with_stats`: `nodes_expanded`, `nodes_generated`) | `inf`, `[]` |
 | `floyd_warshall`, `johnson` | `{'distances': {u: {v: d}}, 'predecessors'}` | `inf` |
 | `floyd_warshall_path`, `johnson_path` | `list` (dict değil — tutarsız) | `[]` |
-| `dfs` / `dfs_path` / `detect_cycle` | `list` / `list or None` / `(bool, cycle or None)` | — |
+| `dfs` / `dfs_path` / `detect_cycle` | `list` / `list` (yol yoksa `[]`) / `(bool, cycle or None)` | — |
 | `kruskal_mst`, `prim_mst` | `{'mst_edges', 'total_weight', 'num_components'}` (orman) | — |
 | `max_flow` | `{'flow_value', 'flow_dict', 'residual_graph'}` | — |
 | `tarjan_scc` / `topological_sort` | `List[List]` / `List` | — |

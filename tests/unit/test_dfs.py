@@ -62,8 +62,8 @@ class TestDfsPath:
     def test_unreachable(self):
         G = nx.DiGraph([(0, 1)])
         G.add_node(2)
-        assert lg.dfs_path(G, 0, 2) is None
-        assert lg.dfs_path(G, 1, 0) is None
+        assert lg.dfs_path(G, 0, 2) == []
+        assert lg.dfs_path(G, 1, 0) == []
 
     def test_node_zero_target(self):
         G = nx.DiGraph([(1, 0)])

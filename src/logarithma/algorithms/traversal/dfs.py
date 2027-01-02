@@ -77,7 +77,7 @@ def dfs_path(
     graph: Union[nx.Graph, nx.DiGraph],
     source: Union[int, str],
     target: Union[int, str]
-) -> Optional[List[Union[int, str]]]:
+) -> List[Union[int, str]]:
     """
     Find a path from source to target using DFS.
 
@@ -90,7 +90,7 @@ def dfs_path(
 
     Returns:
         List of vertices representing a path from source to target,
-        or None if no path exists
+        or ``[]`` if there is none
 
     Raises:
         UnsupportedInputError: If graph is not a NetworkX graph.
@@ -105,12 +105,15 @@ def dfs_path(
         >>> G = nx.Graph([('A', 'B'), ('B', 'C'), ('A', 'D')])
         >>> dfs_path(G, 'A', 'C')
         ['A', 'B', 'C']
+        >>> G.add_node('E')
+        >>> dfs_path(G, 'A', 'E')
+        []
     """
     # Validate input
     validate_graph(graph, "dfs_path")
     validate_source(graph, source)
     validate_target(graph, target)
-    return _core.dfs_path(graph, source, target)
+    return _core.dfs_path(graph, source, target) or []
 
 
 def detect_cycle(
