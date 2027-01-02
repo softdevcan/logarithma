@@ -78,9 +78,10 @@ def check_version():
     pyproject = re.search(r'^version\s*=\s*"([^"]+)"', (ROOT / "pyproject.toml").read_text(encoding="utf-8"), re.M).group(1)
     init = re.search(r'__version__\s*=\s*"([^"]+)"', (SRC / "__init__.py").read_text(encoding="utf-8")).group(1)
     html = (ROOT / "index.html").read_text(encoding="utf-8")
-    badges = re.findall(r'class="(?:nav-badge|badge badge-blue)">v([\d.]+)<', html)
-    changelog = re.search(r"^## \[([\d.]+)\]", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), re.M)
+    badges = re.findall(r'class="(?:nav-badge|badge badge-blue)">v([\w.]+)<', html)
+    changelog = re.search(r"^## \[(\d[\w.]*)\]", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), re.M)
     cargo = re.search(r'^version\s*=\s*"([^"]+)"', (RUST / "Cargo.toml").read_text(encoding="utf-8"), re.M).group(1)
+    cargo = cargo.replace("-rc.", "rc")  # SemVer 1.0.0-rc.1 is 1.0.0rc1 in Python
     found = {"pyproject.toml": pyproject, "__init__.__version__": init, "rust/Cargo.toml": cargo,
              "CHANGELOG top": changelog.group(1) if changelog else None}
     found.update({f"index.html badge#{i + 1}": b for i, b in enumerate(badges)})

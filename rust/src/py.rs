@@ -1911,7 +1911,7 @@ fn ping() -> &'static str {
 
 #[pymodule]
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add("__version__", crate::VERSION)?;
+    m.add("__version__", crate::VERSION.replace("-rc.", "rc"))?; // as Python spells it
     m.add_function(wrap_pyfunction!(ping, m)?)?;
     m.add_function(wrap_pyfunction!(lazy_astar, m)?)?;
     m.add_function(wrap_pyfunction!(lazy_bidirectional, m)?)?;

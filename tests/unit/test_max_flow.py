@@ -97,7 +97,7 @@ def test_capacity_constraints(classic_flow_graph):
     flow_dict = result['flow_dict']
     for u, v, data in classic_flow_graph.edges(data=True):
         f = flow_dict.get(u, {}).get(v, 0.0)
-        assert f <= data.get('capacity', 1) + 1e-9, f"Capacity exceeded on ({u},{v})"
+        assert f <= data.get('capacity', float('inf')) + 1e-9, f"Capacity exceeded on ({u},{v})"
         assert f >= -1e-9, f"Negative flow on ({u},{v})"
 
 
@@ -120,12 +120,32 @@ def test_disconnected_source_sink():
     assert result['flow_value'] == pytest.approx(0.0)
 
 
-def test_missing_capacity_defaults_to_1():
-    G = nx.DiGraph()
+@pytest.mark.parametrize("cls", [nx.DiGraph, nx.Graph])
+@pytest.mark.parametrize("big", [7, 2 ** 60 + 1, 2.5])
+def test_missing_capacity_is_unlimited_as_in_networkx(cls, big):
+    G = cls()
     G.add_edge('a', 'b')  # no capacity attribute
-    G.add_edge('b', 'c')
-    result = max_flow(G, 'a', 'c')
-    assert result['flow_value'] == pytest.approx(1.0)
+    G.add_edge('b', 'c', capacity=big)
+    r = max_flow(G, 'a', 'c')
+    assert r['flow_value'] == float(nx.maximum_flow_value(G, 'a', 'c'))
+    assert repr(r['flow_dict']['a']['b']) == repr(big)  # exact, and an int stays one
+    assert r['residual_graph']['a']['b']['capacity'] == float('inf')
+
+
+def test_unlimited_edge_next_to_capacities_beyond_the_exact_range():
+    G = nx.DiGraph([('a', 'b')])
+    G.add_edge('b', 'c', capacity=2 ** 100)
+    G.add_edge('a', 'c', capacity=3)
+    r = max_flow(G, 'a', 'c')
+    assert r['flow_value'] == float(2 ** 100 + 3)
+    assert r['flow_dict'] == {'a': {'b': 2.0 ** 100, 'c': 3}, 'b': {'c': 2.0 ** 100}, 'c': {}}
+
+
+def test_path_of_unlimited_edges():
+    G = nx.DiGraph([('a', 'b'), ('b', 'c')])
+    r = max_flow(G, 'a', 'c')  # NetworkX raises NetworkXUnbounded
+    assert r['flow_value'] == float('inf')
+    assert r['flow_dict']['a']['b'] == float('inf')
 
 
 def test_parallel_paths():

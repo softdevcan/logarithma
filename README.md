@@ -47,7 +47,7 @@ pip builds the Rust core: install a Rust toolchain first (https://rustup.rs).
 
 **Requirements:** Python 3.12+, NumPy ≥ 1.26, NetworkX ≥ 3.4
 
-**Stability:** since 1.0.0 logarithma follows [semantic versioning](https://semver.org): the
+**Stability:** from 1.0.0 on logarithma follows [semantic versioning](https://semver.org): the
 functions in `logarithma.__all__`, `lg.Graph`, the exceptions and the NetworkX backend change
 incompatibly only in a new major version, and so do the function signatures of `logarithma.utils`
 and `logarithma.visualization` (what the plots look like may change). Not covered: `breaking_barrier_sssp` (experimental),
@@ -417,7 +417,7 @@ print(result['flow_value'])   # total max flow
 print(result['flow_dict'])    # flow on each edge
 ```
 
-> A missing capacity counts as 1 (NetworkX: unlimited). Use `float('inf')` for an unlimited edge.
+> An edge without a capacity is unlimited, as in NetworkX. If a path has only such edges, the flow is `inf` (NetworkX raises `NetworkXUnbounded`).
 
 ### Graph Properties
 

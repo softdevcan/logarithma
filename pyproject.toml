@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "logarithma"
-version = "1.0.0"
+version = "1.0.0rc1"
 description = "Faster shortest paths and centrality for NetworkX, with identical results. A Rust-core NetworkX backend (Dijkstra, BFS, Bellman-Ford, Johnson, Floyd-Warshall, A*, betweenness/closeness)."
 readme = "README.md"
 license = {file = "LICENSE"}

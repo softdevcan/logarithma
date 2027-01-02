@@ -85,7 +85,7 @@ def plot_mst(
         mst_result = kruskal_mst(graph)
 
     mst_edge_set = {
-        (min(u, v), max(u, v)) for u, v, _ in mst_result['mst_edges']
+        frozenset((u, v)) for u, v, _ in mst_result['mst_edges']
     }
 
     pos = _get_layout(graph, layout)
@@ -98,11 +98,11 @@ def plot_mst(
     # Split edges
     mst_edges = [
         (u, v) for u, v in graph.edges()
-        if (min(u, v), max(u, v)) in mst_edge_set
+        if frozenset((u, v)) in mst_edge_set
     ]
     other_edges = [
         (u, v) for u, v in graph.edges()
-        if (min(u, v), max(u, v)) not in mst_edge_set
+        if frozenset((u, v)) not in mst_edge_set
     ]
 
     nx.draw_networkx_nodes(graph, pos, ax=ax, node_color=_C_NODE, node_size=600)
@@ -120,7 +120,7 @@ def plot_mst(
     alg_label = algorithm.capitalize()
     default_title = (
         f"{alg_label} MST  |  "
-        f"Total weight: {mst_result['total_weight']:.2g}  |  "
+        f"Total weight: {mst_result['total_weight']:g}  |  "
         f"Components: {mst_result['num_components']}"
     )
     ax.set_title(title or default_title, fontsize=13, fontweight='bold', pad=12)
@@ -236,7 +236,7 @@ def plot_kruskal_steps(
 
         last_u, last_v = last_edge
         ax.set_title(
-            f"Step {i + 1}: Add ({last_u}–{last_v}, w={last_w:.2g})",
+            f"Step {i + 1}: Add ({last_u}–{last_v}, w={last_w:g})",
             fontsize=10, fontweight='bold'
         )
         ax.axis('off')

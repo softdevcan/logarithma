@@ -262,7 +262,7 @@ enum Keep {
     Lightest,
 }
 
-/// The edges of a graph with one numeric attribute, missing values counting as 1.
+/// The edges of a graph with one numeric attribute.
 struct Edges<'py> {
     nodes: Vec<Bound<'py, PyAny>>,
     index: Bound<'py, PyDict>,
@@ -274,14 +274,11 @@ struct Edges<'py> {
     raw: Vec<Bound<'py, PyAny>>,
     value: Vec<f64>,
     all_exact: bool,
-    all_int: bool,
 }
 
 #[derive(Clone, Copy)]
 struct Number {
     value: f64,
-    /// A Python int or bool.
-    int: bool,
     /// Python's arithmetic and comparisons with it are those of `value`.
     exact: bool,
 }
@@ -299,7 +296,6 @@ fn number<'py>(
         Ok((value, kind)) => {
             return Ok(Number {
                 value,
-                int: matches!(kind, Kind::Int | Kind::Bool),
                 exact: kind != Kind::Other,
             })
         }
@@ -307,7 +303,6 @@ fn number<'py>(
             Ok(value) => {
                 return Ok(Number {
                     value,
-                    int: true,
                     exact: false,
                 })
             }
@@ -322,7 +317,13 @@ fn number<'py>(
 }
 
 impl<'py> Edges<'py> {
-    fn read(graph: &Bound<'py, PyAny>, attr: &Bound<'py, PyAny>, keep: Keep) -> PyResult<Self> {
+    /// `missing`: the value of an edge without the attribute.
+    fn read(
+        graph: &Bound<'py, PyAny>,
+        attr: &Bound<'py, PyAny>,
+        missing: &Bound<'py, PyAny>,
+        keep: Keep,
+    ) -> PyResult<Self> {
         let py = graph.py();
         let directed: bool = graph.call_method0("is_directed")?.extract()?;
         let multigraph: bool = graph.call_method0("is_multigraph")?.extract()?;
@@ -340,15 +341,13 @@ impl<'py> Edges<'py> {
             raw: Vec::new(),
             value: Vec::new(),
             all_exact: true,
-            all_int: true,
         };
-        let one = PyInt::new(py, 1).into_any();
         let get = |data: &Bound<'py, PyAny>| -> PyResult<Bound<'py, PyAny>> {
             if data.is_exact_instance_of::<PyDict>() {
                 let found = data.cast::<PyDict>()?.get_item(attr)?;
-                return Ok(found.unwrap_or_else(|| one.clone()));
+                return Ok(found.unwrap_or_else(|| missing.clone()));
             }
-            data.call_method1("get", (attr, 1))
+            data.call_method1("get", (attr, missing))
         };
         let (mut nbrs, mut keyed) = (Items::new(), Items::new());
         for (i, (u, nbr_map)) in rows.iter().enumerate() {
@@ -398,7 +397,6 @@ impl<'py> Edges<'py> {
         self.raw.push(raw);
         self.value.push(x.value);
         self.all_exact &= x.exact;
-        self.all_int &= x.int;
         Ok(())
     }
 
@@ -466,7 +464,8 @@ fn forest<'py>(py: Python<'py>, edges: &Edges<'py>, taken: &[u32]) -> PyResult<F
 #[pyfunction]
 fn kruskal<'py>(graph: Bound<'py, PyAny>, weight: Bound<'py, PyAny>) -> PyResult<Forest<'py>> {
     let py = graph.py();
-    let edges = Edges::read(&graph, &weight, Keep::Edges)?;
+    let one = PyInt::new(py, 1).into_any();
+    let edges = Edges::read(&graph, &weight, &one, Keep::Edges)?;
     let keys = edges.sort_keys(py)?;
     let (n, ends) = (edges.nodes.len(), &edges.ends);
     let taken = py.detach(|| mst::kruskal(n, ends, &keys));
@@ -481,7 +480,8 @@ fn prim<'py>(
     weight: Bound<'py, PyAny>,
 ) -> PyResult<Forest<'py>> {
     let py = graph.py();
-    let edges = Edges::read(&graph, &weight, Keep::Lightest)?;
+    let one = PyInt::new(py, 1).into_any();
+    let edges = Edges::read(&graph, &weight, &one, Keep::Lightest)?;
     let keys = edges.sort_keys(py)?;
     let start: u32 = match start {
         Some(node) => edges.index.as_any().get_item(node)?.extract()?,
@@ -504,7 +504,7 @@ trait ToPython: Amount + Send + Sync {
     fn to_int<'py>(self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>>;
 
     fn to_python<'py>(self, py: Python<'py>, int: bool) -> PyResult<Bound<'py, PyAny>> {
-        if int {
+        if int && !self.unlimited() {
             self.to_int(py)
         } else {
             Ok(PyFloat::new(py, self.as_f64()).into_any())
@@ -523,7 +523,7 @@ impl ToPython for f64 {
 impl ToPython for i128 {
     /// An int also where the float would be rounded.
     fn to_python<'py>(self, py: Python<'py>, int: bool) -> PyResult<Bound<'py, PyAny>> {
-        if int || self.as_f64() as i128 != self {
+        if !self.unlimited() && (int || self.as_f64() as i128 != self) {
             self.to_int(py)
         } else {
             Ok(PyFloat::new(py, self.as_f64()).into_any())
@@ -551,28 +551,27 @@ fn max_flow<'py>(
 ) -> PyResult<Flow<'py>> {
     const LARGE: f64 = (1u128 << 96) as f64; // i128 sums of fewer than 2**31 stay in range
     let both_ways = !graph.call_method0("is_directed")?.extract::<bool>()?;
-    let edges = Edges::read(&graph, &capacity, Keep::Edges)?;
+    let unlimited = PyFloat::new(graph.py(), f64::INFINITY).into_any();
+    let edges = Edges::read(&graph, &capacity, &unlimited, Keep::Edges)?;
     let id = |node| edges.index.as_any().get_item(node)?.extract::<u32>();
     let ends = (id(source)?, id(sink)?);
-    if edges.all_int && edges.value.iter().all(|x| x.abs() < LARGE) {
-        let capacities = edges.raw.iter().map(|x| Ok((x.extract()?, true)));
-        let capacities = capacities.collect::<PyResult<Vec<(i128, bool)>>>()?;
-        return solve_flow(&edges, &capacities, both_ways, ends, &residual);
+    // an unlimited edge does not turn the flow of int capacities into floats
+    let capacities = || edges.raw.iter().zip(edges.value.iter().copied());
+    let unlimited = |x: f64| x == f64::INFINITY;
+    if capacities().all(|(raw, x)| unlimited(x) || raw.is_instance_of::<PyInt>() && x.abs() < LARGE)
+    {
+        let exact = capacities().map(|(raw, x)| match unlimited(x) {
+            true => Ok((i128::UNLIMITED, true)),
+            false => Ok((raw.extract()?, true)),
+        });
+        let exact = exact.collect::<PyResult<Vec<(i128, bool)>>>()?;
+        return solve_flow(&edges, &exact, both_ways, ends, &residual);
     }
-    let capacities = edges.raw.iter().zip(&edges.value);
-    let capacities = capacities.map(|(raw, &x)| {
-        (
-            x,
-            matches!(weight_value(raw), Ok((_, Kind::Int | Kind::Bool))),
-        )
-    });
-    solve_flow(
-        &edges,
-        &capacities.collect::<Vec<(f64, bool)>>(),
-        both_ways,
-        ends,
-        &residual,
-    )
+    // ints beyond 2**53 come back as floats here
+    let small_int = |raw| matches!(weight_value(raw), Ok((_, Kind::Int | Kind::Bool)));
+    let rounded = capacities().map(|(raw, x)| (x, unlimited(x) || small_int(raw)));
+    let rounded: Vec<(f64, bool)> = rounded.collect();
+    solve_flow(&edges, &rounded, both_ways, ends, &residual)
 }
 
 fn solve_flow<'py, A: ToPython>(

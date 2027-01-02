@@ -30,6 +30,12 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 mod tests {
     #[test]
     fn version_is_semver() {
-        assert_eq!(super::VERSION.split('.').count(), 3);
+        assert_eq!(
+            super::VERSION
+                .split(['.', '-'])
+                .take_while(|x| *x != "rc")
+                .count(),
+            3
+        );
     }
 }

@@ -347,10 +347,15 @@ def _flow(g, s, seed):
     rnd = random.Random(seed)
     t = rnd.choice([v for v in g if v != s])
     for u, v in g.edges():
-        g[u][v]["capacity"] = rnd.randint(0, 10)
-    ref = nx.maximum_flow_value(g, s, t)
+        g[u][v].pop("capacity", None)
+        if seed % 2 or rnd.random() < 0.8:  # without one: unlimited
+            g[u][v]["capacity"] = rnd.randint(0, 10)
     r = lg.max_flow(g, s, t)
     got, flow = r["flow_value"], r["flow_dict"]
+    try:
+        ref = nx.maximum_flow_value(g, s, t)
+    except nx.NetworkXUnbounded:
+        return None if got == math.inf else f"flow {s!r}->{t!r}: {got}, NetworkX: unbounded"
     if not math.isclose(ref, got):
         return f"flow {s!r}->{t!r}: {got} != {ref}"
     net = dict.fromkeys(g, 0)
@@ -358,7 +363,7 @@ def _flow(g, s, seed):
         if set(row) != set(g[u]):
             return f"flow_dict[{u!r}] has keys {list(row)}, neighbours are {list(g[u])}"
         for v, x in row.items():
-            if not 0 <= x <= g[u][v]["capacity"]:
+            if not 0 <= x <= g[u][v].get("capacity", math.inf):
                 return f"flow {x} on {u!r}->{v!r} outside the capacity"
             net[u] += x
             net[v] -= x

@@ -297,7 +297,7 @@
   <a class="nav-brand" href="#">
     <div class="logo">λ</div>
     Logarithma
-    <span class="nav-badge">v1.0.0</span>
+    <span class="nav-badge">v1.0.0rc1</span>
   </a>
   <div class="nav-links">
     <a href="#installation">Installation</a>
@@ -384,10 +384,10 @@
         same distances, same paths, same floats, same exceptions.
       </p>
       <div class="hero-badges">
-        <span class="badge badge-blue">v1.0.0</span>
+        <span class="badge badge-blue">v1.0.0rc1</span>
         <span class="badge badge-green">Python 3.12+</span>
         <span class="badge badge-yellow">MIT License</span>
-        <span class="badge badge-blue">1820 Unit Tests</span>
+        <span class="badge badge-blue">1828 Unit Tests</span>
       </div>
       <div class="hero-actions">
         <a href="#installation" class="btn btn-primary">Get Started</a>
@@ -1825,14 +1825,14 @@ G3 = from_edge_list(edges)</code></pre>
             <div class="timeline-line"></div>
           </div>
           <div class="timeline-content">
-            <div class="timeline-version">v1.0.0 — <span style="color:var(--accent)">Current</span></div>
+            <div class="timeline-version">v1.0.0rc1 — <span style="color:var(--accent)">Release candidate</span></div>
             <div class="timeline-date">January 2027</div>
             <ul class="timeline-items">
               <li><strong>Every algorithm on the Rust core</strong>: BFS, DFS, cycle detection, Tarjan SCC, topological sort, Kruskal, Prim, maximum flow and <code>breaking_barrier_sssp</code> moved (<code>2027-01-02_v1.0_rust_port.json</code>)</li>
-              <li><strong>Stable API</strong>: semantic versioning from here on</li>
-              <li><strong>Breaking:</strong> <code>lg.kruskal_mst</code> breaks ties by edge order, as NetworkX does; NaN and non-numeric weights and capacities raise <code>InvalidWeightError</code></li>
+              <li><strong>Stable API</strong>: semantic versioning from 1.0.0 on</li>
+              <li><strong>Breaking:</strong> <code>lg.kruskal_mst</code> breaks ties by edge order, as NetworkX does; NaN and non-numeric weights and capacities raise <code>InvalidWeightError</code>; in <code>lg.max_flow</code> an edge without a capacity is unlimited (it counted as 1)</li>
               <li>Fixed: <code>flow_dict</code> of <code>lg.max_flow</code> on undirected graphs and with infinite capacities; <code>lg.topological_sort(method='kahn')</code> with parallel edges; <code>lg.bellman_ford</code> and <code>lg.johnson</code> with weights around 1e308</li>
-              <li>1820 unit tests</li>
+              <li>1828 unit tests</li>
             </ul>
           </div>
         </div>
@@ -2147,7 +2147,7 @@ G3 = from_edge_list(edges)</code></pre>
             <div class="timeline-line"></div>
           </div>
           <div class="timeline-content">
-            <div class="timeline-version">v1.0.0 — <span style="color:var(--accent2)">Released</span></div>
+            <div class="timeline-version">v1.0.0 — <span style="color:var(--accent2)">Release candidate out</span></div>
             <div class="timeline-date">January 2027</div>
             <ul class="timeline-items">
               <li>Remaining algorithms on the Rust core</li>

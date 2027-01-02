@@ -392,14 +392,17 @@ def plot_distance_heatmap(
     if not MATPLOTLIB_AVAILABLE:
         raise ImportError("matplotlib is required. Install with: pip install matplotlib")
     
-    nodes = sorted(distances.keys())
+    try:
+        nodes = sorted(distances)
+    except TypeError:  # labels that do not compare, such as 1 and 'a'
+        nodes = list(distances)
     dists = [distances[n] for n in nodes]
     
     plt.figure(figsize=figsize)
     plt.bar(range(len(nodes)), dists, color='steelblue', alpha=0.7)
     plt.xlabel('Node', fontsize=12)
     plt.ylabel('Distance', fontsize=12)
-    plt.xticks(range(len(nodes)), nodes, rotation=45 if len(nodes) > 20 else 0)
+    plt.xticks(range(len(nodes)), [str(n) for n in nodes], rotation=45 if len(nodes) > 20 else 0)
     
     if title:
         plt.title(title, fontsize=16, fontweight='bold')

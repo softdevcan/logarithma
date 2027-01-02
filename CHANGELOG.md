@@ -7,12 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.0.0] - 2027-01-02
+## [1.0.0rc1] - 2027-01-02
 
-Every algorithm runs on the Rust core, and the API is stable: from here on incompatible changes
-come only with a new major version (what that covers: README, "Stability").
+Release candidate for 1.0.0: `pip install --pre logarithma`. Every algorithm runs on the Rust core.
+The API is meant to be final; from 1.0.0 on incompatible changes come only with a new major version (what that covers: README, "Stability").
 
 ### Breaking
+- `lg.max_flow`: an edge without a capacity is unlimited, as in NetworkX. It counted as 1, so flows
+  through such edges change; set `capacity=1` to keep them. If a path has only unlimited edges the
+  flow is `inf`, where NetworkX raises `NetworkXUnbounded`. The flow plots show `inf` for such edges.
 - `lg.kruskal_mst` takes edges of equal weight in the order of `graph.edges`, so it returns the
   edges `nx.minimum_spanning_edges` does. It used to compare the nodes, which picked other edges
   of the same total weight and raised a `TypeError` for nodes that do not compare (`1` and `"a"`).
@@ -20,7 +23,7 @@ come only with a new major version (what that covers: README, "Stability").
   capacity that is NaN, not a number or out of the range of a float. NaN gave arbitrary results
   before, the others a `TypeError` or `OverflowError`. Total weights and `flow_value` are always
   Python floats (they were NumPy scalars for NumPy weights).
-- `lg.max_flow` computes with floats unless every capacity is an int below 2**96: flows of `Fraction`,
+- `lg.max_flow` computes with floats unless every capacity is an int below about 2**96 or unlimited: flows of `Fraction`,
   NumPy or larger int capacities are floats now. With float capacities a flow can differ from
   v0.10.0's in the last digits (`0.2` where it gave `0.19999999999999996`).
 - `lg.breaking_barrier_sssp` checks weights like `lg.dijkstra`: `InvalidWeightError` for NaN,
@@ -47,7 +50,8 @@ come only with a new major version (what that covers: README, "Stability").
   given no flow, and very large capacities lost small flows. The flow values were right.
 - `lg.max_flow` with a path of infinite capacity returned `inf` with NaN capacities in the
   residual graph; it now stops at that path, and the flow along it is `inf`.
-- `plot_kruskal_steps` no longer fails for nodes that do not compare, and the flow plots show an
+- `plot_kruskal_steps`, `plot_mst`, `plot_mst_comparison` and `plot_distance_heatmap` no longer fail
+  for nodes that do not compare, plots show weights and distances like 123 as `123`, not `1.2e+02`, and the flow plots show an
   undirected edge whose flow runs against the order it was added in.
 - `lg.topological_sort(method="kahn")` raised `NotDAGError` for a graph with parallel edges.
 - `lg.bellman_ford` and `lg.bellman_ford_path` give the right answer when sums of finite weights

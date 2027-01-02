@@ -44,8 +44,9 @@ def max_flow(
 
     Args:
         graph:    Directed or undirected NetworkX graph with edge capacity
-                  attributes.  Missing capacity defaults to 1; integers
-                  below 2**96 are exact, other numbers count as floats.
+                  attributes.  An edge without one has unlimited capacity, as in
+                  NetworkX.  Integers below 2**95 are exact; if any edge has
+                  another number, all count as floats.
         source:   Flow source node.
         sink:     Flow sink node.
         capacity: Edge attribute name for capacity.  Default: 'capacity'.
@@ -55,10 +56,11 @@ def max_flow(
     Returns:
         Dictionary with keys:
 
-        - 'flow_value': float — total maximum flow from source to sink
-        - 'flow_dict': Dict[Any, Dict[Any, float]] — flow on each edge (an int where
-          only int capacities were involved).  An undirected edge has its flow in
-          the direction it goes and 0 in the other.
+        - 'flow_value': float — total maximum flow from source to sink; ``inf``
+          if a path has only unlimited edges (NetworkX raises NetworkXUnbounded)
+        - 'flow_dict': Dict[Any, Dict[Any, float]] — flow on each edge, as an int or a
+          float of the same value.  An undirected edge has its flow in the direction
+          it goes and 0 in the other.
         - 'residual_graph': nx.DiGraph — residual network after max flow
 
     Raises:

@@ -54,10 +54,14 @@ tree per component.
 {'a': 2, 'b': 2}
 ```
 
-:::{warning}
-An edge without a capacity counts as **1** here, but as unlimited in NetworkX. Write
-`capacity=float("inf")` for an unlimited edge.
-:::
+An edge without a capacity is unlimited, as in NetworkX. If a whole path is unlimited, the flow is
+`inf` (NetworkX raises an error there):
+
+```pycon
+>>> pipes.add_edge("s", "t")
+>>> lg.max_flow(pipes, "s", "t")["flow_value"]
+inf
+```
 
 ## Components and topological order
 

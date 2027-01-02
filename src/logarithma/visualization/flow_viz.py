@@ -57,7 +57,7 @@ def _edge_flows(graph: nx.Graph, flow_dict: Dict[Any, Dict[Any, Any]], capacity:
         back = 0.0 if graph.is_directed() else flow_dict.get(v, {}).get(u, 0.0)
         if back > flow:
             u, v, flow = v, u, back
-        out.append((u, v, flow, data.get(capacity, 1)))
+        out.append((u, v, flow, data.get(capacity, float('inf'))))
     return out
 
 
@@ -136,7 +136,7 @@ def plot_flow_network(
         else:
             edge_colors.append(_C_EMPTY)
 
-        edge_labels[(u, v)] = f"{f:.4g}/{cap}"
+        edge_labels[(u, v)] = f"{f:g}/{cap}"
 
     nx.draw_networkx_edges(
         graph, pos, ax=ax, edgelist=[(u, v) for u, v, _, _ in flows],
@@ -223,7 +223,7 @@ def plot_flow_paths(
         if f > 0:
             active_edges.append((u, v))
             widths.append(1.5 + 6 * (f / max_f))
-            labels[(u, v)] = f"{f:.4g}/{cap}"
+            labels[(u, v)] = f"{f:g}/{cap}"
         else:
             inactive.append((u, v))
     nx.draw_networkx_edges(graph, pos, edgelist=inactive, ax=ax,
@@ -238,7 +238,7 @@ def plot_flow_paths(
                                      ax=ax, font_size=8, label_pos=0.4)
 
     ax.set_title(
-        f"Flow Paths  |  Total flow: {flow_result['flow_value']:.4g}  "
+        f"Flow Paths  |  Total flow: {flow_result['flow_value']:g}  "
         f"({source} → {sink})",
         fontsize=13, fontweight='bold', pad=12
     )

@@ -1,7 +1,7 @@
 //! Edmonds-Karp maximum flow behind `lg.max_flow`. Plain Rust, no PyO3.
 //!
-//! Capacities are `i128` when every one is an integer below 2**96, so large ones stay exact,
-//! else `f64`.
+//! Capacities are `i128` when every one is an integer below 2**96 or unlimited, so large ones
+//! stay exact, else `f64`.
 
 use std::collections::HashMap;
 
@@ -9,22 +9,24 @@ use crate::sssp::NONE;
 
 pub trait Amount: Copy + PartialOrd {
     const ZERO: Self;
+    /// Stays what it is when a finite amount is added or taken away.
+    const UNLIMITED: Self;
     fn add(self, other: Self) -> Self;
     fn sub(self, other: Self) -> Self;
-    fn unlimited(self) -> bool;
+    fn unlimited(self) -> bool {
+        self == Self::UNLIMITED
+    }
     fn as_f64(self) -> f64;
 }
 
 impl Amount for f64 {
     const ZERO: f64 = 0.0;
+    const UNLIMITED: f64 = f64::INFINITY;
     fn add(self, other: f64) -> f64 {
         self + other
     }
     fn sub(self, other: f64) -> f64 {
         self - other
-    }
-    fn unlimited(self) -> bool {
-        self == f64::INFINITY
     }
     fn as_f64(self) -> f64 {
         self
@@ -34,16 +36,23 @@ impl Amount for f64 {
 /// Callers keep capacities below 2**96, so sums over all arcs fit.
 impl Amount for i128 {
     const ZERO: i128 = 0;
+    const UNLIMITED: i128 = i128::MAX;
     fn add(self, other: i128) -> i128 {
+        if self.unlimited() || other.unlimited() {
+            return Self::UNLIMITED;
+        }
         self + other
     }
     fn sub(self, other: i128) -> i128 {
+        if self.unlimited() {
+            return self;
+        }
         self - other
     }
-    fn unlimited(self) -> bool {
-        false
-    }
     fn as_f64(self) -> f64 {
+        if self.unlimited() {
+            return f64::INFINITY;
+        }
         self as f64
     }
 }
@@ -272,6 +281,12 @@ mod tests {
         let big = 1i128 << 90;
         let (_, net) = solve(&[(0, 1, big), (1, 2, 3)], false, 0, 2);
         assert_eq!(net.flow(0, 1, big), (3, true));
+        let inf = i128::UNLIMITED;
+        let odd = (1i128 << 60) + 1; // not a float
+        let (value, net) = solve(&[(0, 1, inf), (1, 2, odd)], true, 0, 2);
+        assert_eq!((value, net.flow(0, 1, inf).0), (odd, odd));
+        let (value, net) = solve(&[(0, 1, inf), (1, 2, inf)], false, 0, 2);
+        assert_eq!((value, net.flow(0, 1, inf).0), (inf, inf));
         let inf = f64::INFINITY;
         let (value, net) = solve(&[(0, 1, inf), (1, 2, 3.0)], false, 0, 2);
         assert_eq!((value, net.flow(0, 1, inf).0), (3.0, 3.0));

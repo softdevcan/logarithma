@@ -151,6 +151,9 @@ def test_kruskal_steps_with_mixed_nodes_and_ties():
     titles = [ax.get_title() for ax in fig.axes if ax.get_visible()]
     assert titles == ["Step 1: Add (1–a, w=2)", "Step 2: Add (1–3, w=2)"]
     plot_kruskal_steps(nx.empty_graph(2))  # no step to show
+    G[1]["a"]["weight"] = 123
+    G[1][3]["weight"] = 123
+    assert "w=123)" in plot_kruskal_steps(G).axes[1].get_title()  # not 1.2e+02
     plt.close("all")
 
 
@@ -167,4 +170,21 @@ def test_undirected_flow_against_edge_order_is_drawn():
     result = max_flow(G, "S", "T")
     for fig in (plot_flow_network(G, result, "S", "T"), plot_flow_paths(G, result, "S", "T")):
         assert {"5/5", "5/7"} <= _labels(fig)
+    plt.close("all")
+
+
+def test_plots_with_labels_that_do_not_compare(monkeypatch):
+    pytest.importorskip("matplotlib").use("Agg")
+    import matplotlib.pyplot as plt
+
+    from logarithma import dijkstra
+    from logarithma.visualization import plot_distance_heatmap, plot_mst, plot_mst_comparison
+
+    monkeypatch.setattr(plt, "show", lambda: None)
+    G = nx.Graph()
+    G.add_weighted_edges_from([(1, "a", 2), ("a", (2, 3), 2), (1, (2, 3), 3)])
+    plot_mst(G)
+    plot_mst_comparison(G)
+    plot_distance_heatmap(dijkstra(G, 1))
+    assert [t.get_text() for t in plt.gca().get_xticklabels()] == ["1", "a", "(2, 3)"]
     plt.close("all")
