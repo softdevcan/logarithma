@@ -216,3 +216,6 @@ src/logarithma/_core*.so
 
 # Images written to the repo root by the example scripts
 /*.png
+
+# Documentation site build
+documentation/_build/

@@ -127,3 +127,64 @@ class TestVisualizationModule:
         
         for func in expected_functions:
             assert hasattr(viz, func), f"{func} not available in visualization module"
+
+
+# ---------------------------------------------------------------------------
+# Plots that read algorithm internals or results edge by edge (v1.0)
+# ---------------------------------------------------------------------------
+
+def _labels(fig):
+    return {t.get_text() for ax in fig.axes for t in ax.texts}
+
+
+def test_kruskal_steps_with_mixed_nodes_and_ties():
+    pytest.importorskip("matplotlib").use("Agg")
+    import matplotlib.pyplot as plt
+
+    from logarithma.visualization import plot_kruskal_steps
+
+    G = nx.Graph()
+    G.add_edge(1, "a", weight=2)
+    G.add_edge("a", 3, weight=2)
+    G.add_edge(1, 3, weight=2)
+    fig = plot_kruskal_steps(G)
+    titles = [ax.get_title() for ax in fig.axes if ax.get_visible()]
+    assert titles == ["Step 1: Add (1–a, w=2)", "Step 2: Add (1–3, w=2)"]
+    plot_kruskal_steps(nx.empty_graph(2))  # no step to show
+    G[1]["a"]["weight"] = 123
+    G[1][3]["weight"] = 123
+    assert "w=123)" in plot_kruskal_steps(G).axes[1].get_title()  # not 1.2e+02
+    plt.close("all")
+
+
+def test_undirected_flow_against_edge_order_is_drawn():
+    pytest.importorskip("matplotlib").use("Agg")
+    import matplotlib.pyplot as plt
+
+    from logarithma import max_flow
+    from logarithma.visualization import plot_flow_network, plot_flow_paths
+
+    G = nx.Graph()
+    G.add_edge("A", "S", capacity=5)
+    G.add_edge("A", "T", capacity=7)
+    result = max_flow(G, "S", "T")
+    for fig in (plot_flow_network(G, result, "S", "T"), plot_flow_paths(G, result, "S", "T")):
+        assert {"5/5", "5/7"} <= _labels(fig)
+    plt.close("all")
+
+
+def test_plots_with_labels_that_do_not_compare(monkeypatch):
+    pytest.importorskip("matplotlib").use("Agg")
+    import matplotlib.pyplot as plt
+
+    from logarithma import dijkstra
+    from logarithma.visualization import plot_distance_heatmap, plot_mst, plot_mst_comparison
+
+    monkeypatch.setattr(plt, "show", lambda: None)
+    G = nx.Graph()
+    G.add_weighted_edges_from([(1, "a", 2), ("a", (2, 3), 2), (1, (2, 3), 3)])
+    plot_mst(G)
+    plot_mst_comparison(G)
+    plot_distance_heatmap(dijkstra(G, 1))
+    assert [t.get_text() for t in plt.gca().get_xticklabels()] == ["1", "a", "(2, 3)"]
+    plt.close("all")

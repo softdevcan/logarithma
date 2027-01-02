@@ -97,7 +97,7 @@ def test_capacity_constraints(classic_flow_graph):
     flow_dict = result['flow_dict']
     for u, v, data in classic_flow_graph.edges(data=True):
         f = flow_dict.get(u, {}).get(v, 0.0)
-        assert f <= data.get('capacity', 1) + 1e-9, f"Capacity exceeded on ({u},{v})"
+        assert f <= data.get('capacity', float('inf')) + 1e-9, f"Capacity exceeded on ({u},{v})"
         assert f >= -1e-9, f"Negative flow on ({u},{v})"
 
 
@@ -120,12 +120,32 @@ def test_disconnected_source_sink():
     assert result['flow_value'] == pytest.approx(0.0)
 
 
-def test_missing_capacity_defaults_to_1():
-    G = nx.DiGraph()
+@pytest.mark.parametrize("cls", [nx.DiGraph, nx.Graph])
+@pytest.mark.parametrize("big", [7, 2 ** 60 + 1, 2.5])
+def test_missing_capacity_is_unlimited_as_in_networkx(cls, big):
+    G = cls()
     G.add_edge('a', 'b')  # no capacity attribute
-    G.add_edge('b', 'c')
-    result = max_flow(G, 'a', 'c')
-    assert result['flow_value'] == pytest.approx(1.0)
+    G.add_edge('b', 'c', capacity=big)
+    r = max_flow(G, 'a', 'c')
+    assert r['flow_value'] == float(nx.maximum_flow_value(G, 'a', 'c'))
+    assert repr(r['flow_dict']['a']['b']) == repr(big)  # exact, and an int stays one
+    assert r['residual_graph']['a']['b']['capacity'] == float('inf')
+
+
+def test_unlimited_edge_next_to_capacities_beyond_the_exact_range():
+    G = nx.DiGraph([('a', 'b')])
+    G.add_edge('b', 'c', capacity=2 ** 100)
+    G.add_edge('a', 'c', capacity=3)
+    r = max_flow(G, 'a', 'c')
+    assert r['flow_value'] == float(2 ** 100 + 3)
+    assert r['flow_dict'] == {'a': {'b': 2.0 ** 100, 'c': 3}, 'b': {'c': 2.0 ** 100}, 'c': {}}
+
+
+def test_path_of_unlimited_edges():
+    G = nx.DiGraph([('a', 'b'), ('b', 'c')])
+    r = max_flow(G, 'a', 'c')  # NetworkX raises NetworkXUnbounded
+    assert r['flow_value'] == float('inf')
+    assert r['flow_dict']['a']['b'] == float('inf')
 
 
 def test_parallel_paths():
@@ -184,3 +204,55 @@ def test_multigraph_raises_unsupported_input():  # was a bare TypeError (found 2
     M.add_edge(0, 1, capacity=2)
     with pytest.raises(lg.UnsupportedInputError):
         lg.max_flow(M, 0, 1)
+
+
+# ---------------------------------------------------------------------------
+# flow_dict (v1.0: these three were wrong before)
+# ---------------------------------------------------------------------------
+
+def test_undirected_flow_goes_one_way():
+    G = nx.Graph()
+    G.add_edge("a", "b", capacity=5)
+    G.add_edge("b", "c", capacity=3)
+    r = max_flow(G, "c", "a")  # against the order the edges were added in
+    assert r["flow_value"] == 3
+    assert r["flow_dict"] == {"a": {"b": 0}, "b": {"a": 3, "c": 0}, "c": {"b": 3}}
+
+
+def test_infinite_capacity_edges_carry_flow():
+    inf = float("inf")
+    G = nx.DiGraph()
+    G.add_edge("s", "a", capacity=inf)
+    G.add_edge("a", "t", capacity=3)
+    assert max_flow(G, "s", "t")["flow_dict"] == {"s": {"a": 3}, "a": {"t": 3}, "t": {}}
+    G["a"]["t"]["capacity"] = inf
+    r = max_flow(G, "s", "t")
+    assert r["flow_value"] == inf and r["flow_dict"]["a"]["t"] == inf
+
+
+def test_large_integer_capacities_stay_exact():
+    G = nx.DiGraph()
+    G.add_edge("s", "a", capacity=10 ** 18)
+    G.add_edge("a", "t", capacity=3)
+    r = max_flow(G, "s", "t")
+    assert r["flow_dict"]["s"]["a"] == 3
+    assert r["residual_graph"]["s"]["a"]["capacity"] == 10 ** 18 - 3
+
+
+def test_residual_graph():
+    G = nx.DiGraph()
+    G.add_edge("s", "t", capacity=4)
+    G.add_edge("s", "x", capacity=True)
+    R = max_flow(G, "s", "t")["residual_graph"]
+    assert repr(list(R.edges(data=True))) == repr([
+        ("s", "t", {"capacity": 0, "flow": 4.0}), ("s", "x", {"capacity": True, "flow": 0.0}),
+        ("t", "s", {"capacity": 4.0, "flow": 0.0}), ("x", "s", {"capacity": 0.0, "flow": 0.0})])
+    assert R.pred["s"]["t"] is R["t"]["s"]
+
+
+def test_invalid_capacity_raises():
+    import logarithma as lg
+
+    for bad in (float("nan"), "x", None):
+        with pytest.raises(lg.InvalidWeightError):
+            max_flow(nx.DiGraph([(0, 1, {"capacity": bad})]), 0, 1)

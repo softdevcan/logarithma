@@ -297,7 +297,7 @@
   <a class="nav-brand" href="#">
     <div class="logo">λ</div>
     Logarithma
-    <span class="nav-badge">v0.10.0</span>
+    <span class="nav-badge">v1.0.0rc1</span>
   </a>
   <div class="nav-links">
     <a href="#installation">Installation</a>
@@ -384,10 +384,10 @@
         same distances, same paths, same floats, same exceptions.
       </p>
       <div class="hero-badges">
-        <span class="badge badge-blue">v0.10.0</span>
+        <span class="badge badge-blue">v1.0.0rc1</span>
         <span class="badge badge-green">Python 3.12+</span>
         <span class="badge badge-yellow">MIT License</span>
-        <span class="badge badge-blue">1805 Unit Tests</span>
+        <span class="badge badge-blue">1828 Unit Tests</span>
       </div>
       <div class="hero-actions">
         <a href="#installation" class="btn btn-primary">Get Started</a>
@@ -531,7 +531,7 @@ print(result['distances']['A']['D'])   # same result, faster on sparse graphs</c
         <div class="algo-card">
           <div class="algo-card-name">Breaking Barrier SSSP</div>
           <div class="algo-card-complexity">paper's bound O(m log²/³ n)</div>
-          <div class="algo-card-desc">Experimental implementation of Duan et al. 2025, for study. Same distances as Dijkstra in the oracle sweep; much slower in practice.</div>
+          <div class="algo-card-desc">Experimental implementation of Duan et al. 2025, for study. Same distances as Dijkstra in the oracle sweep; slower in practice.</div>
           <div class="algo-card-usecase"><strong>Use for:</strong> Research, large-scale directed sparse graphs, benchmarking against Dijkstra.</div>
         </div>
         <div class="algo-card">
@@ -543,7 +543,7 @@ print(result['distances']['A']['D'])   # same result, faster on sparse graphs</c
         <div class="algo-card">
           <div class="algo-card-name">DFS</div>
           <div class="algo-card-complexity">O(V + E)</div>
-          <div class="algo-card-desc">Depth-first traversal. Cycle detection. Recursive &amp; iterative modes.</div>
+          <div class="algo-card-desc">Depth-first traversal. Cycle detection. No recursion limit.</div>
           <div class="algo-card-usecase"><strong>Use for:</strong> Maze solving, topological ordering, cycle detection, backtracking problems.</div>
         </div>
         <div class="algo-card">
@@ -1006,7 +1006,7 @@ print(result['paths']['E'])      # ['A', 'D', 'E']</code></pre>
     <!-- DFS -->
     <section id="dfs">
       <h2>DFS — Depth-First Search</h2>
-      <p>Explores as deep as possible before backtracking. Supports recursive and iterative modes.</p>
+      <p>Explores as deep as possible before backtracking. Visits in the order of a recursive DFS, without recursion.</p>
       <div class="callout callout-info">
         <div class="callout-icon">🎯</div>
         <div class="callout-body">
@@ -1032,9 +1032,6 @@ G.add_edges_from([('A','B'), ('B','C'), ('C','D'), ('A','D')])
 # DFS traversal order
 visited = dfs(G, 'A')
 # e.g. ['A', 'B', 'C', 'D']
-
-# Iterative mode
-visited = dfs(G, 'A', mode='iterative')
 
 # Find any path (not necessarily shortest)
 path = dfs_path(G, 'A', 'D')
@@ -1114,7 +1111,7 @@ except UndirectedGraphRequiredError as e:
 print(result['total_weight'])   # same as Kruskal on same graph
 print(result['mst_edges'])      # list of (u, v, weight) tuples
 
-# start=None → random start node
+# start=None → the graph's first node
 result = lg.prim_mst(G)</code></pre>
       </div>
     </section>
@@ -1465,7 +1462,7 @@ print(path)   # ['A', 'B', 'C', 'D']</code></pre>
           <strong>When to use:</strong> studying the algorithm on <strong>directed sparse graphs</strong>
           with non-negative weights. The paper's bound (<code>O(m log²/³ n)</code> vs
           <code>O(m + n log n)</code>) is asymptotic; this implementation's heap is not Lemma 3.3's
-          structure, and it measures 66–71× slower than Dijkstra at 1,000–8,000 nodes.
+          structure, and it takes 1.2–1.8× the time of NetworkX's (Python) Dijkstra at 1,000–100,000 nodes.
         </div>
       </div>
 
@@ -1499,14 +1496,15 @@ assert distances == dijkstra_dist</code></pre>
         prebuilt wheels with a Rust core. In v0.8.0 the Dijkstra family moved to it; v0.9.0 added
         the unweighted and Bellman-Ford families, Johnson and betweenness / closeness centrality
         on the NetworkX backend. v0.10.0 added Floyd-Warshall and A* on the backend and moved the
-        <code>lg.*</code> shortest-path functions; <code>breaking_barrier_sssp</code> and the
-        algorithms outside shortest paths are still pure Python.
+        <code>lg.*</code> shortest-path functions. Since v1.0.0 every algorithm runs on it, including
+        <code>breaking_barrier_sssp</code>, traversals, spanning trees, maximum flow, SCC and
+        topological sort.
       </p>
 
       <h3>Performance — Breaking Barrier vs Dijkstra</h3>
       <p>
         Random directed graphs with 4 edges per node, against NetworkX's Dijkstra
-        (<code>tests/benchmarks/results/2026-12-09_v0.9_breaking_barrier_faithful.json</code>).
+        (<code>tests/benchmarks/results/2027-01-02_v1.0_rust_port.json</code>).
       </p>
       <div class="table-wrap">
         <table>
@@ -1519,10 +1517,9 @@ assert distances == dijkstra_dist</code></pre>
             </tr>
           </thead>
           <tbody>
-            <tr><td><strong>1,000</strong></td><td><code>1.6 ms</code></td><td><code>106 ms</code></td><td>66×</td></tr>
-            <tr><td><strong>2,000</strong></td><td><code>3.5 ms</code></td><td><code>229 ms</code></td><td>66×</td></tr>
-            <tr><td><strong>4,000</strong></td><td><code>6.8 ms</code></td><td><code>485 ms</code></td><td>71×</td></tr>
-            <tr><td><strong>8,000</strong></td><td><code>15.8 ms</code></td><td><code>1,053 ms</code></td><td>67×</td></tr>
+            <tr><td><strong>1,000</strong></td><td><code>1.8 ms</code></td><td><code>3.1 ms</code></td><td>1.8×</td></tr>
+            <tr><td><strong>10,000</strong></td><td><code>24 ms</code></td><td><code>40 ms</code></td><td>1.6×</td></tr>
+            <tr><td><strong>100,000</strong></td><td><code>534 ms</code></td><td><code>665 ms</code></td><td>1.2×</td></tr>
           </tbody>
         </table>
       </div>
@@ -1530,13 +1527,14 @@ assert distances == dijkstra_dist</code></pre>
         <div class="callout-icon">⚠️</div>
         <div class="callout-body">
           <strong>Not the paper's bound:</strong> the paper's <code>O(m log²/³ n)</code> needs Lemma
-          3.3's block structure; this implementation's heap D has its interface only. Its time
-          measures about <code>n^1.10</code>. With the paper's parameters (n = 500 to 64,000;
-          k = 2, l = 3 throughout) edge relaxations per transformed node stay between 8.0 and 9.0,
-          which cannot show a log factor; with (k, t) forced to (4, 3) they rise from 10.6 to 15.5
-          as l goes from 4 to 6 (<code>2026-12-09_v0.9_breaking_barrier_ops_faithful_kt43.json</code>). The paper's invariants (disjoint
+          3.3's block structure; this implementation's heap D has its interface only. The
+          ratio falls with n because NetworkX's Dijkstra is Python and this is Rust, not because of
+          the bound. With the paper's parameters (n = 1,000 to 64,000;
+          k = 2, l = 3 throughout) edge relaxations per transformed node stay between 8.0 and 8.7,
+          which cannot show a log factor; with (k, t) forced to (4, 3) they rise from 10.5 to 17.9
+          as l goes from 4 to 7 (<code>2027-01-02_v1.0_breaking_barrier_ops_rust_kt43.json</code>). The paper's invariants (disjoint
           U<sub>i</sub>, |P| ≤ |W|/k, Lemma 3.9's |U| ≤ 4k·2<sup>lt</sup>) hold in every run
-          (<code>2026-12-09_v0.9_breaking_barrier_ops_faithful.json</code>). Independent implementations also measure the algorithm slower than
+          (<code>2027-01-02_v1.0_breaking_barrier_ops_rust.json</code>). Independent implementations also measure the algorithm slower than
           Dijkstra in practice (Castro et al., arXiv:2511.03007).
         </div>
       </div>
@@ -1797,7 +1795,7 @@ G3 = from_edge_list(edges)</code></pre>
             </tr>
             <tr>
               <td><strong>Breaking Barrier SSSP</strong> 🎯</td>
-              <td><code>O(m log²/³ n)</code> (paper; implementation measured ≈ n<sup>1.10</sup>)</td>
+              <td><code>O(m log²/³ n)</code> (paper; not met by this implementation)</td>
               <td><code>O(n)</code></td>
               <td>✗</td>
               <td>Directed SSSP (paper: beyond the sorting barrier)</td>
@@ -1827,7 +1825,25 @@ G3 = from_edge_list(edges)</code></pre>
             <div class="timeline-line"></div>
           </div>
           <div class="timeline-content">
-            <div class="timeline-version">v0.10.0 — <span style="color:var(--accent)">Current</span></div>
+            <div class="timeline-version">v1.0.0rc1 — <span style="color:var(--accent)">Release candidate</span></div>
+            <div class="timeline-date">January 2027</div>
+            <ul class="timeline-items">
+              <li><strong>Every algorithm on the Rust core</strong>: BFS, DFS, cycle detection, Tarjan SCC, topological sort, Kruskal, Prim, maximum flow and <code>breaking_barrier_sssp</code> moved (<code>2027-01-02_v1.0_rust_port.json</code>)</li>
+              <li><strong>Stable API</strong>: semantic versioning from 1.0.0 on</li>
+              <li><strong>Breaking:</strong> <code>lg.kruskal_mst</code> breaks ties by edge order, as NetworkX does; NaN and non-numeric weights and capacities raise <code>InvalidWeightError</code>; in <code>lg.max_flow</code> an edge without a capacity is unlimited (it counted as 1)</li>
+              <li>Fixed: <code>flow_dict</code> of <code>lg.max_flow</code> on undirected graphs and with infinite capacities; <code>lg.topological_sort(method='kahn')</code> with parallel edges; <code>lg.bellman_ford</code> and <code>lg.johnson</code> with weights around 1e308</li>
+              <li>1828 unit tests</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="timeline-item">
+          <div class="timeline-dot-col">
+            <div class="timeline-dot done"></div>
+            <div class="timeline-line"></div>
+          </div>
+          <div class="timeline-content">
+            <div class="timeline-version">v0.10.0</div>
             <div class="timeline-date">December 2026</div>
             <ul class="timeline-items">
               <li><strong>NetworkX backend</strong>: <code>floyd_warshall</code>, <code>floyd_warshall_predecessor_and_distance</code>, <code>astar_path</code> and <code>astar_path_length</code></li>
@@ -2127,15 +2143,28 @@ G3 = from_edge_list(edges)</code></pre>
 
         <div class="timeline-item">
           <div class="timeline-dot-col">
+            <div class="timeline-dot done"></div>
+            <div class="timeline-line"></div>
+          </div>
+          <div class="timeline-content">
+            <div class="timeline-version">v1.0.0 — <span style="color:var(--accent2)">Release candidate out</span></div>
+            <div class="timeline-date">January 2027</div>
+            <ul class="timeline-items">
+              <li>Remaining algorithms on the Rust core</li>
+              <li>Stable API</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="timeline-item">
+          <div class="timeline-dot-col">
             <div class="timeline-dot future"></div>
           </div>
           <div class="timeline-content">
-            <div class="timeline-version">v1.0.0</div>
+            <div class="timeline-version">Later</div>
             <div class="timeline-date">Planned</div>
             <ul class="timeline-items">
-              <li>Remaining algorithms on the Rust core</li>
               <li>Path-finding features beyond NetworkX (repeated route queries)</li>
-              <li>Stable API</li>
             </ul>
           </div>
         </div>

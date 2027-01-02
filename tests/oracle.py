@@ -333,16 +333,42 @@ def _mst(fn):
     return run
 
 
+def _kruskal_edges(g, s, seed):
+    for i, (u, v, d) in enumerate(g.edges(data=True)):  # many ties
+        d["weight"] = [1, 2, 2.0][(i * 7 + seed) % 3]
+    ref = [(u, v, d["weight"]) for u, v, d in nx.minimum_spanning_edges(g, keys=False, data=True)]
+    got = lg.kruskal_mst(g)["mst_edges"]
+    return None if repr(ref) == repr(got) else f"edges {got[:5]} != {ref[:5]}"
+
+
 def _flow(g, s, seed):
     if len(g) < 2:
         return None
     rnd = random.Random(seed)
     t = rnd.choice([v for v in g if v != s])
     for u, v in g.edges():
-        g[u][v]["capacity"] = rnd.randint(0, 10)
-    ref = nx.maximum_flow_value(g, s, t)
-    got = lg.max_flow(g, s, t)["flow_value"]
-    return None if math.isclose(ref, got) else f"flow {s!r}->{t!r}: {got} != {ref}"
+        g[u][v].pop("capacity", None)
+        if seed % 2 or rnd.random() < 0.8:  # without one: unlimited
+            g[u][v]["capacity"] = rnd.randint(0, 10)
+    r = lg.max_flow(g, s, t)
+    got, flow = r["flow_value"], r["flow_dict"]
+    try:
+        ref = nx.maximum_flow_value(g, s, t)
+    except nx.NetworkXUnbounded:
+        return None if got == math.inf else f"flow {s!r}->{t!r}: {got}, NetworkX: unbounded"
+    if not math.isclose(ref, got):
+        return f"flow {s!r}->{t!r}: {got} != {ref}"
+    net = dict.fromkeys(g, 0)
+    for u, row in flow.items():
+        if set(row) != set(g[u]):
+            return f"flow_dict[{u!r}] has keys {list(row)}, neighbours are {list(g[u])}"
+        for v, x in row.items():
+            if not 0 <= x <= g[u][v].get("capacity", math.inf):
+                return f"flow {x} on {u!r}->{v!r} outside the capacity"
+            net[u] += x
+            net[v] -= x
+    bad = {v: x for v, x in net.items() if x != {s: got, t: -got}.get(v, 0)}  # integer capacities
+    return f"flow not conserved: {bad}" if bad else None
 
 
 def _scc(g, s, seed):
@@ -355,6 +381,9 @@ def _topo(method):
     def run(g, s, seed):
         dag = nx.DiGraph((u, v) for u, v in g.edges() if repr(u) < repr(v))
         dag.add_nodes_from(g)
+        if g.is_multigraph() and seed % 2:  # parallel edges must not count as a cycle
+            dag = nx.MultiDiGraph([*dag.edges(), *dag.edges()])
+            dag.add_nodes_from(g)
         order = lg.topological_sort(dag, method=method)
         if sorted(map(repr, order)) != sorted(map(repr, dag)):
             return "order is not a permutation of the nodes"
@@ -413,9 +442,9 @@ BB_FORCED_KT = [(1, 1), (2, 1), (2, 2), (3, 2), (4, 3)]
 
 
 def _bb_forced(k: int, t: int):
-    from logarithma.algorithms.shortest_path.breaking_barrier import _sssp as bb_core
+    from logarithma.algorithms.shortest_path.breaking_barrier import _run as bb_core
 
-    return lambda g, s: bb_core(g, s, kt=(k, t))
+    return lambda g, s: bb_core(g, s, kt=(k, t))[0]
 
 
 CHECKS: Dict[str, Check] = {
@@ -451,8 +480,9 @@ CHECKS: Dict[str, Check] = {
         Check("dfs_path", _dfs_path, FAMILIES + DEEP),
         Check("detect_cycle", _detect_cycle, FAMILIES + DEEP),
         Check("kruskal_mst", _mst(lg.kruskal_mst), ["undirected", "multiundirected"]),
+        Check("kruskal_mst[edges]", _kruskal_edges, ["undirected", "multiundirected", "selfloopundirected"]),
         Check("prim_mst", _mst(lg.prim_mst), ["undirected", "multiundirected"]),
-        Check("max_flow", _flow, ["pos", "sparse", "strnodes", "mixednodes"]),
+        Check("max_flow", _flow, ["pos", "sparse", "strnodes", "mixednodes", "selfloop", "undirected", "selfloopundirected"]),
         Check("tarjan_scc", _scc, ["pos", "sparse", "selfloop", "strnodes", "multi", "mixednodes", "deep"]),
         Check("topological_sort[dfs]", _topo("dfs"), ["pos", "sparse", "strnodes", "multi", "mixednodes", "deep"]),
         Check("topological_sort[kahn]", _topo("kahn"), ["pos", "sparse", "strnodes", "multi", "mixednodes", "deep"]),

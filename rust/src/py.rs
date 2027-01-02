@@ -14,18 +14,20 @@ use pyo3::{PyTraverseError, PyVisit};
 
 use crate::astar::{self, Outcome};
 use crate::bf;
-use crate::bf_passes::Passes;
+use crate::bf_passes::{self, Passes};
 use crate::bfs;
+use crate::breaking_barrier;
 use crate::centrality;
+use crate::distance::{Distance, Wide};
 use crate::fw::{self, Fw, NONE};
 use crate::graph::{CsrBuilder, CsrGraph};
-use crate::johnson::{Potentials, Reweighted};
+use crate::johnson::{may_overflow, Potentials, Reweighted, Solved};
 use crate::lazy_astar::{search, Found, Space};
 use crate::lazy_bidirectional::{search as search_both_ways, Arc, Rows};
 use crate::sssp::{self, Reached, Run, Scratch};
 
 /// Build an exception from `logarithma.algorithms.exceptions.<class>(*args)`.
-fn lg_error(py: Python<'_>, class: &str, args: Vec<Bound<'_, PyAny>>) -> PyErr {
+pub(crate) fn lg_error(py: Python<'_>, class: &str, args: Vec<Bound<'_, PyAny>>) -> PyErr {
     let make = || -> PyResult<PyErr> {
         let cls = py
             .import("logarithma.algorithms.exceptions")?
@@ -35,7 +37,7 @@ fn lg_error(py: Python<'_>, class: &str, args: Vec<Bound<'_, PyAny>>) -> PyErr {
     make().unwrap_or_else(|e| e)
 }
 
-type Items<'py> = Vec<(Bound<'py, PyAny>, Bound<'py, PyAny>)>;
+pub(crate) type Items<'py> = Vec<(Bound<'py, PyAny>, Bound<'py, PyAny>)>;
 
 /// `(cycle node, dist, pred, paths)` of a Bellman-Ford run.
 type BfResult<'py> = (
@@ -67,7 +69,7 @@ type MaybeDicts<'py> = (Option<Bound<'py, PyDict>>, Option<Bound<'py, PyDict>>);
 /// (`__float__`, `__hash__`, `__eq__`) may mutate the graph. Plain dicts take the
 /// fast path (no Python code runs while copying); views (`FilterAdjacency`, ...)
 /// go through `.items()`, which keeps their order.
-fn items_into<'py>(obj: &Bound<'py, PyAny>, out: &mut Items<'py>) -> PyResult<()> {
+pub(crate) fn items_into<'py>(obj: &Bound<'py, PyAny>, out: &mut Items<'py>) -> PyResult<()> {
     out.clear();
     // Exact dicts only: a dict subclass may reorder items (OrderedDict.move_to_end,
     // overridden __iter__/items), so it goes through `.items()` like a view.
@@ -85,7 +87,7 @@ fn items_into<'py>(obj: &Bound<'py, PyAny>, out: &mut Items<'py>) -> PyResult<()
 /// exact `float` (float sums), or another numeric type (Fraction, Decimal,
 /// numpy scalars...) whose arithmetic and result type the core does not reproduce.
 #[derive(Clone, Copy, PartialEq)]
-enum Kind {
+pub(crate) enum Kind {
     Int,
     /// `True`/`False`: sums like an int, but NetworkX keeps the object where it
     /// copies a weight without adding (Floyd-Warshall).
@@ -134,7 +136,7 @@ impl Stats {
 }
 
 /// A weight value as f64 and its kind, or the reason it is not usable.
-fn weight_value(raw: &Bound<'_, PyAny>) -> Result<(f64, Kind), &'static str> {
+pub(crate) fn weight_value(raw: &Bound<'_, PyAny>) -> Result<(f64, Kind), &'static str> {
     if raw.is_exact_instance_of::<PyFloat>() {
         return Ok((
             raw.cast::<PyFloat>().map(|f| f.value()).unwrap_or(f64::NAN),
@@ -1243,6 +1245,49 @@ impl PyCsrGraph {
         Ok(("ok", Some((self.node_path(py, &ids)?, weights)), vec![]))
     }
 
+    /// Duan et al.'s SSSP (`breaking_barrier::sssp`; weights must not be negative):
+    /// `({node: distance} in node order, counts of the run)`. `kt` forces (k, t).
+    #[pyo3(signature = (source, kt=None))]
+    fn breaking_barrier<'py>(
+        &self,
+        py: Python<'py>,
+        source: Bound<'py, PyAny>,
+        kt: Option<(u32, u32)>,
+    ) -> PyResult<(Bound<'py, PyDict>, Bound<'py, PyDict>)> {
+        let s = self.index_of(py, &source)?;
+        let solved = py.detach(|| {
+            breaking_barrier::sssp(&self.csr, s, kt, || Python::attach(|py| py.check_signals()))
+        })?;
+        let Some((dist, st)) = solved else {
+            return Err(PyMemoryError::new_err(
+                "the constant-degree graph has more than 2**32 nodes",
+            ));
+        };
+        let out = PyDict::new(py);
+        for (node, d) in self.nodes.bind(py).iter().zip(dist) {
+            if d < f64::INFINITY {
+                out.set_item(node, d)?;
+            }
+        }
+        let stats = PyDict::new(py);
+        for (name, count) in [
+            ("nodes", st.nodes),
+            ("k", st.k.into()),
+            ("t", st.t.into()),
+            ("l", st.l.into()),
+            ("relax", st.relax),
+            ("repull", st.repull),
+            ("overlap", st.overlap),
+            ("pivots_over", st.pivots_over),
+            ("lemma39", st.lemma39),
+            ("prepend_violation", st.prepend_violation),
+            ("pseudocode_diverged", st.pseudocode_diverged),
+        ] {
+            stats.set_item(name, count)?;
+        }
+        Ok((out, stats))
+    }
+
     /// Bidirectional BFS (NetworkX `bidirectional_shortest_path`): the path, or
     /// None if `target` is unreachable.
     fn bfs_bidirectional<'py>(
@@ -1372,10 +1417,31 @@ fn row_dicts<'py>(
 #[pyclass(module = "logarithma._core", frozen)]
 struct BellmanFord {
     run: Passes,
-    source: u32,
     /// Negative cycle (see `Passes::negative_cycle`), else None.
     #[pyo3(get)]
     cycle: Option<Vec<u32>>,
+}
+
+/// The passes of Bellman-Ford over `arcs`, whose ends and `source` are below `n`.
+fn bellman_ford_passes<D: Distance>(
+    py: Python<'_>,
+    n: usize,
+    source: u32,
+    arcs: &[bf_passes::Arc],
+) -> PyResult<Passes<D>> {
+    let mut run = Passes::new(n, source);
+    // Ctrl+C is checked between blocks of about 2**26 arcs (at least one pass)
+    let block = ((1usize << 26) / arcs.len().max(1)).max(1);
+    let mut left = n - 1;
+    while left > 0 {
+        let passes = left.min(block);
+        if !py.detach(|| (0..passes).all(|_| run.pass(arcs))) {
+            break;
+        }
+        left -= passes;
+        py.check_signals()?;
+    }
+    Ok(run)
 }
 
 #[pymethods]
@@ -1395,41 +1461,41 @@ impl BellmanFord {
         {
             return Err(PyIndexError::new_err("node out of range"));
         }
-        let (arcs, mut run) = py.detach(|| {
-            let arcs = if both_ways {
+        let arcs: Vec<bf_passes::Arc> = py.detach(|| {
+            if both_ways {
                 let both = |(u, v, w)| [(u, v, w), (v, u, w)];
                 edges.into_iter().flat_map(both).collect()
             } else {
                 edges
-            };
-            (arcs, Passes::new(n, source as usize))
-        });
-        // Ctrl+C is checked between blocks of about 2**26 arcs (at least one pass)
-        let block = ((1usize << 26) / arcs.len().max(1)).max(1);
-        let mut left = n - 1;
-        while left > 0 {
-            let passes = left.min(block);
-            if !py.detach(|| (0..passes).all(|_| run.pass(&arcs))) {
-                break;
             }
-            left -= passes;
-            py.check_signals()?;
+        });
+        let mut run = bellman_ford_passes::<f64>(py, n, source, &arcs)?;
+        if py.detach(|| run.overflowed(&arcs)) {
+            let mut wide = bellman_ford_passes::<Wide>(py, n, source, &arcs)?;
+            let cycle = py.detach(|| wide.negative_cycle(&arcs));
+            let run = wide.into();
+            return Ok(BellmanFord { run, cycle });
         }
         let cycle = py.detach(|| run.negative_cycle(&arcs));
-        Ok(BellmanFord { run, source, cycle })
+        Ok(BellmanFord { run, cycle })
     }
 
-    /// Distance of node `v`; infinity if not reached.
+    /// Distance of node `v`; infinity if not reached or beyond the range of f64.
     fn distance(&self, v: usize) -> PyResult<f64> {
         let d = self.run.dist.get(v).copied();
         d.ok_or_else(|| PyIndexError::new_err("node out of range"))
+    }
+
+    fn reached(&self, v: u32) -> PyResult<bool> {
+        self.distance(v as usize)?;
+        Ok(self.run.reached(v))
     }
 
     /// Positions of the nodes on the path to a reached node `v`; None if the
     /// predecessors form a cycle (see `Passes::path`).
     fn path(&self, v: u32) -> PyResult<Option<Vec<u32>>> {
         self.distance(v as usize)?;
-        Ok(self.run.path(self.source, v))
+        Ok(self.run.path(v))
     }
 
     /// `({v: distance}, {v: predecessor or None})`, keyed by `nodes`.
@@ -1450,11 +1516,35 @@ impl BellmanFord {
 /// positions `0..n`; the Python side reads the graph and its weights.
 #[pyclass(module = "logarithma._core", frozen)]
 struct Johnson {
-    graph: Reweighted,
+    graph: Solved,
     n: usize,
     /// `(node, cycle)` of a negative cycle (see `Potentials::negative_cycle`), else None.
     #[pyo3(get)]
     negative: Option<(usize, Vec<u32>)>,
+}
+
+fn solve_johnson<D: Distance>(py: Python<'_>, csr: &CsrGraph) -> PyResult<Johnson>
+where
+    Solved: From<Reweighted<D>>,
+{
+    let n = csr.n();
+    let mut pot = Potentials::<D>::new(n);
+    // Ctrl+C is checked between blocks of about 2**26 arcs (at least one pass)
+    let block = ((1usize << 26) / (csr.arcs() + n).max(1)).max(1);
+    let mut left = n.saturating_sub(1);
+    while left > 0 {
+        let passes = left.min(block);
+        if !py.detach(|| (0..passes).all(|_| pot.pass(csr))) {
+            break;
+        }
+        left -= passes;
+        py.check_signals()?;
+    }
+    let (negative, graph) = py.detach(|| {
+        let negative = pot.negative_cycle(csr);
+        (negative, Reweighted::new(csr, pot.h).into())
+    });
+    Ok(Johnson { graph, n, negative })
 }
 
 #[pymethods]
@@ -1465,23 +1555,16 @@ impl Johnson {
         if n >= NONE as usize || arcs.iter().any(|a| a.0.max(a.1) as usize >= n) {
             return Err(PyIndexError::new_err("arc end out of range"));
         }
-        let (csr, mut pot) = py.detach(|| (CsrGraph::from_arcs(n, &arcs), Potentials::new(n)));
-        // Ctrl+C is checked between blocks of about 2**26 arcs (at least one pass)
-        let block = ((1usize << 26) / (csr.arcs() + n).max(1)).max(1);
-        let mut left = n.saturating_sub(1);
-        while left > 0 {
-            let passes = left.min(block);
-            if !py.detach(|| (0..passes).all(|_| pot.pass(&csr))) {
-                break;
-            }
-            left -= passes;
-            py.check_signals()?;
-        }
-        let (negative, graph) = py.detach(|| {
-            let negative = pot.negative_cycle(&csr);
-            (negative, Reweighted::new(&csr, pot.h))
+        let (csr, large) = py.detach(|| {
+            let csr = CsrGraph::from_arcs(n, &arcs);
+            let large = may_overflow(&csr);
+            (csr, large)
         });
-        Ok(Johnson { graph, n, negative })
+        if large {
+            solve_johnson::<Wide>(py, &csr)
+        } else {
+            solve_johnson::<f64>(py, &csr)
+        }
     }
 
     /// `({v: distance}, {v: predecessor or None})` from node `u`, keyed by `nodes`.
@@ -1545,12 +1628,12 @@ fn py_add(g: f64, x: &Bound<'_, PyAny>) -> PyResult<f64> {
 }
 
 /// The part of a NetworkX graph a search has met, read row by row from the live graph.
-struct LiveGraph<'py> {
+pub(crate) struct LiveGraph<'py> {
     py: Python<'py>,
     /// node -> id
     index: Bound<'py, PyDict>,
     /// id -> node
-    nodes: Vec<Bound<'py, PyAny>>,
+    pub(crate) nodes: Vec<Bound<'py, PyAny>>,
     /// neighbours and edge data of the row `load` read last
     row: Items<'py>,
     /// when other threads last had a chance to run
@@ -1558,7 +1641,7 @@ struct LiveGraph<'py> {
 }
 
 impl<'py> LiveGraph<'py> {
-    fn new(py: Python<'py>) -> Self {
+    pub(crate) fn new(py: Python<'py>) -> Self {
         LiveGraph {
             py,
             index: PyDict::new(py),
@@ -1568,7 +1651,7 @@ impl<'py> LiveGraph<'py> {
         }
     }
 
-    fn id(&mut self, node: &Bound<'py, PyAny>) -> PyResult<u32> {
+    pub(crate) fn id(&mut self, node: &Bound<'py, PyAny>) -> PyResult<u32> {
         if let Some(id) = self.index.get_item(node)? {
             return id.extract();
         }
@@ -1578,8 +1661,8 @@ impl<'py> LiveGraph<'py> {
         Ok(id)
     }
 
-    /// Read `adj[u]` into `row`.
-    fn load(&mut self, adj: &Bound<'py, PyAny>, u: u32) -> PyResult<()> {
+    /// Let other threads run and see Ctrl+C, now and then.
+    pub(crate) fn breathe(&mut self) -> PyResult<()> {
         // When no Python code runs in the search, nothing else lets go of the GIL.
         // Not more often: a waiting thread is only sure to get it after asking for it, which
         // it does 5 ms (Windows: up to a 16 ms timer tick) after the last release.
@@ -1588,6 +1671,12 @@ impl<'py> LiveGraph<'py> {
             self.py.check_signals()?;
             self.yielded = Instant::now();
         }
+        Ok(())
+    }
+
+    /// Read `adj[u]` into `row`.
+    fn load(&mut self, adj: &Bound<'py, PyAny>, u: u32) -> PyResult<()> {
+        self.breathe()?;
         items_into(&adj.get_item(&self.nodes[u as usize])?, &mut self.row)
     }
 }
@@ -1822,10 +1911,11 @@ fn ping() -> &'static str {
 
 #[pymodule]
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add("__version__", crate::VERSION)?;
+    m.add("__version__", crate::VERSION.replace("-rc.", "rc"))?; // as Python spells it
     m.add_function(wrap_pyfunction!(ping, m)?)?;
     m.add_function(wrap_pyfunction!(lazy_astar, m)?)?;
     m.add_function(wrap_pyfunction!(lazy_bidirectional, m)?)?;
+    crate::py_live::register(m)?;
     m.add_class::<PyCsrGraph>()?;
     m.add_class::<FloydWarshall>()?;
     m.add_class::<Johnson>()?;

@@ -4,9 +4,9 @@ NetworkX üzerine kurulu Python graf algoritmaları kütüphanesi (PyPI `logarit
 Ana hedef: Duan et al. (2025, arXiv:2504.17033) "Breaking the Sorting Barrier" SSSP'sinin Python
 implementasyonu; yanında klasik shortest-path, traversal, MST, max-flow, SCC/topo ve görselleştirme.
 
-**Durum (2026-12-30): v0.10.0.**
+**Durum (2027-01-02): v1.0.0rc1** (aday sürüm; sorun çıkmazsa 1.0.0).
 NetworkX backend Rust çekirdeğinde: Dijkstra, ağırlıksız ve Bellman-Ford aileleri, johnson, betweenness/closeness, v0.10'da Floyd-Warshall ve A* (NetworkX 3.4–3.7 ile birebir, dict sırası dahil).
-`lg.*` en kısa yol fonksiyonları da Rust'ta; `breaking_barrier_sssp`, BFS/DFS, MST, max-flow, SCC ve topolojik sıralama hâlâ Python. Klasik algoritmalar NetworkX oracle'ıyla tutarlı; izlenen bilinen hata yok.
+`lg.*` algoritmalarının hepsi Rust'ta (v1.0); Python yalnız doğrulama kabuğu. API donduruldu: kırıcı değişiklik yalnız yeni major sürümde (README "Stability"). Klasik algoritmalar NetworkX oracle'ıyla tutarlı; izlenen bilinen hata yok.
 `breaking_barrier_sssp` **makaleye sadık (Alg. 1–3 + Castro), oracle'da doğru; D Lemma 3.3 değil → makale süre sınırı yok** — ayrıntı
 `src/logarithma/algorithms/shortest_path/CLAUDE.md`. Bilinen hatalar `tests/unit/test_known_bugs.py`'de
 strict-xfail olarak izlenir; liste oradadır.
@@ -69,6 +69,6 @@ Kullanıcı hangi dilde yazarsa o dilde yanıt ver.
 | 7 | v0.8 | ✅ `lg.Graph` (CSR), Dijkstra ailesi Rust'ta, NetworkX backend, konumlandırma |
 | 8 | v0.9 | ✅ Backend: ağırlıksız + Bellman-Ford aileleri, johnson, centrality; bilinen hatalar kapandı; breaking barrier makaleye sadık |
 | 9 | v0.10 | ✅ Floyd-Warshall ve A* backend'de; `lg.*` en kısa yol fonksiyonları Rust'ta (`breaking_barrier_sssp` hariç); erteleme süresi makineye göre. Lemma 3.3 ertelendi |
-| 10 | v1.0 | 📋 Kalan algoritmalar Rust'ta, API dondurma — tarih yeniden planlanacak |
+| 10 | v1.0 | ✅ Kalan algoritmalar Rust'ta (`breaking_barrier_sssp` dahil), API dondurma. Lemma 3.3 hâlâ ertelenmiş |
 
 Faz planı ve açık kararlar: `docs/v0.8_rust_backend_plan.md` (yerel).

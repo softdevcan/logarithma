@@ -4,8 +4,8 @@
     python scripts/dev/bb_ops.py --sizes 1000 16000 --save
 
 Same graphs as scripts/dev/bench.py (random directed G(n, m = degree*n), uniform(0,1)
-weights, seed 1, source 0). Counts come from the core's debug hook
-(``breaking_barrier._STATS``): ``relax`` = edge relaxation tests, plus the
+weights, seed 1, source 0). Counts come from the core's counts
+(``breaking_barrier._run``): ``relax`` = edge relaxation tests, plus the
 faithfulness counters ``repull`` / ``overlap`` / ``pivots_over`` / ``lemma39`` /
 ``prepend_violation`` (all 0 when the paper's invariants hold), plus the informational
 ``pseudocode_diverged`` (runs where line 22's min() would differ from B' = B). Each row also gives
@@ -21,7 +21,6 @@ paper's bound. ``slope`` is the least-squares exponent b in relax ~ n'^b.
 import argparse
 import datetime
 import json
-import math
 import platform
 import sys
 import time
@@ -34,8 +33,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bench import make, slope  # noqa: E402
 
 from logarithma.algorithms.shortest_path import breaking_barrier as bb  # noqa: E402
-from logarithma.algorithms.shortest_path.graph_transform import to_constant_degree  # noqa: E402
-
 
 COUNTERS = ("repull", "overlap", "pivots_over", "lemma39", "prepend_violation", "pseudocode_diverged")
 
@@ -51,17 +48,11 @@ def main() -> int:
     rows = []
     for n in a.sizes:
         g = make(n, a.degree)
-        n_prime = bb._build_int_graph(to_constant_degree(g, 0)[0])[0]
         kt = tuple(a.kt) if a.kt else None
-        if kt is None:
-            k, t, levels = bb._compute_params(n_prime)
-        else:
-            k, t, levels = kt[0], kt[1], max(1, math.ceil(math.log2(n_prime) / kt[1]))
-        bb._STATS = {}
         start = time.perf_counter()
-        bb._sssp(g, 0, kt=kt)
+        _, stats = bb._run(g, 0, kt=kt)
         seconds = time.perf_counter() - start
-        stats, bb._STATS = bb._STATS, None
+        n_prime, k, t, levels = (stats[x] for x in ("nodes", "k", "t", "l"))
         counters = {c: stats.get(c, 0) for c in COUNTERS}
         rows.append({"n": n, "m": g.number_of_edges(), "n_prime": n_prime, "k": k, "t": t, "l": levels,
                      "relax": stats.get("relax", 0), "relax_per_n_prime": stats.get("relax", 0) / n_prime,

@@ -331,7 +331,7 @@ def plot_astar_search(
         mpatches.Patch(color=_C_EXPANDED, label=f"Expanded ({len(closed_set)})"),
         mpatches.Patch(color=_C_OPEN, label=f"Open set ({len(open_set_nodes)})"),
         mpatches.Patch(color=_C_UNEXPLORED, label="Unexplored"),
-        mpatches.Patch(color=_C_PATH, label=f"Path (d={distance:.2g})"),
+        mpatches.Patch(color=_C_PATH, label=f"Path (d={distance:g})"),
     ]
     ax.legend(handles=legend_handles, loc="upper right", fontsize=9)
 
@@ -418,7 +418,7 @@ def plot_bellman_ford_result(
 
     # Node labels include distance
     dist_labels = {
-        n: f"{n}\n(d={distances[n]:.4g})" if distances[n] != float('inf')
+        n: f"{n}\n(d={distances[n]:g})" if distances[n] != float('inf')
         else f"{n}\n(∞)"
         for n in graph.nodes()
     }
@@ -551,12 +551,12 @@ def plot_negative_cycle(
         mpatches.Patch(color=_C_PATH, label="Cycle node"),
         mpatches.Patch(color=_C_UNEXPLORED, label="Other node"),
         Line2D([0], [0], color=_C_NEG_EDGE, linewidth=4.0,
-               label=f"Cycle edge (total w={total_weight:.4g})"),
+               label=f"Cycle edge (total w={total_weight:g})"),
     ]
     ax.legend(handles=legend_handles, loc="upper right", fontsize=9)
 
     default_title = (
-        f"Negative Cycle Detected  (total weight = {total_weight:.4g})\n"
+        f"Negative Cycle Detected  (total weight = {total_weight:g})\n"
         f"Cycle: {' → '.join(str(n) for n in cycle)}"
     )
     ax.set_title(title or default_title, fontsize=13, fontweight="bold")
@@ -669,7 +669,7 @@ def plot_bidirectional_search(
         mpatches.Patch(color=_C_BWD, label=f"Backward only ({len(bwd_visited - both)})"),
         mpatches.Patch(color="#8e44ad", label=f"Both frontiers ({len(both)})"),
         mpatches.Patch(color=_C_UNEXPLORED, label="Unexplored"),
-        mpatches.Patch(color=_C_PATH, label=f"Path (d={distance:.2g})"),
+        mpatches.Patch(color=_C_PATH, label=f"Path (d={distance:g})"),
     ]
     ax.legend(handles=legend_handles, loc="upper right", fontsize=9)
 
@@ -818,7 +818,7 @@ def plot_shortest_path_comparison(
             nx.draw_networkx_edge_labels(graph, pos, edge_labels=edge_labels, ax=ax,
                                          font_size=7)
 
-        subtitle = f"d = {info['distance']:.4g}"
+        subtitle = f"d = {info['distance']:g}"
         if info["expanded"] is not None:
             subtitle += f"  |  expanded: {info['expanded']}"
         ax.set_title(f"{info['label']}\n{subtitle}", fontsize=12, fontweight="bold")
@@ -938,7 +938,7 @@ def plot_breaking_barrier_result(
             elif d == int(d):
                 dist_labels[n] = f"{n}\n(d={int(d)})"
             else:
-                dist_labels[n] = f"{n}\n(d={d:.2g})"
+                dist_labels[n] = f"{n}\n(d={d:g})"
         nx.draw_networkx_labels(graph, pos, dist_labels, font_size=8, ax=ax)
     else:
         nx.draw_networkx_labels(graph, pos, ax=ax)

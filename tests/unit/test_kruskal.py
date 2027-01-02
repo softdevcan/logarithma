@@ -157,3 +157,34 @@ def test_kruskal_matches_prim(simple_graph):
     p = prim_mst(simple_graph)
     assert k['total_weight'] == pytest.approx(p['total_weight'])
     assert k['num_components'] == p['num_components']
+
+
+# ---------------------------------------------------------------------------
+# Weights and ties (v1.0)
+# ---------------------------------------------------------------------------
+
+def test_ties_follow_edge_order_and_never_compare_nodes():
+    G = nx.Graph()  # was a TypeError: '<' between 'str' and 'int'
+    G.add_edge(1, "a", weight=2)
+    G.add_edge("a", 3, weight=2)
+    G.add_edge(1, 3, weight=2)
+    assert kruskal_mst(G)["mst_edges"] == [(1, "a", 2), (1, 3, 2)]
+
+
+@pytest.mark.parametrize("name", ["kruskal_mst", "prim_mst"])
+def test_weight_types(name):
+    import logarithma as lg
+    from fractions import Fraction
+
+    mst = getattr(lg, name)
+    for bad in (float("nan"), "x", None, 10 ** 400):
+        with pytest.raises(lg.InvalidWeightError):
+            mst(nx.Graph([(0, 1, {"weight": bad})]))
+    # weights f64 cannot tell apart are still ordered exactly, and come back unchanged
+    big = 10 ** 20
+    G = nx.Graph()
+    G.add_edge(0, 1, weight=big + 1)
+    G.add_edge(1, 2, weight=big + 2)
+    G.add_edge(0, 2, weight=big)
+    assert sorted(w for *_, w in mst(G)["mst_edges"]) == [big, big + 1]
+    assert mst(nx.Graph([(0, 1, {"weight": Fraction(1, 3)})]))["mst_edges"] == [(0, 1, Fraction(1, 3))]

@@ -9,10 +9,11 @@ Time Complexity: O(V + E)
 Space Complexity: O(V)
 """
 
-from collections import deque
-from typing import Dict, List, Optional, Set, Union
+from typing import Dict, List, Optional, Union
+
 import networkx as nx
 
+from logarithma import _core
 from logarithma.algorithms.exceptions import (
     validate_graph,
     validate_source,
@@ -60,23 +61,7 @@ def bfs(
     # Validate input
     validate_graph(graph, "bfs")
     validate_source(graph, source)
-
-    # Initialize
-    distances = {source: 0}
-    queue = deque([source])
-    
-    # BFS traversal
-    while queue:
-        current = queue.popleft()
-        current_dist = distances[current]
-        
-        # Visit all neighbors
-        for neighbor in graph.neighbors(current):
-            if neighbor not in distances:
-                distances[neighbor] = current_dist + 1
-                queue.append(neighbor)
-    
-    return distances
+    return _core.bfs(graph, source)
 
 
 def bfs_path(
@@ -99,7 +84,8 @@ def bfs_path(
         Dictionary with two keys:
             - 'distances': Dict mapping vertices to distances
             - 'paths': Dict mapping vertices to shortest paths (list of vertices)
-                      Empty list for unreachable vertices
+                      (with a target: only its path, an empty list if
+                      it is unreachable)
 
     Raises:
         UnsupportedInputError: If graph is not a NetworkX graph.
@@ -110,55 +96,17 @@ def bfs_path(
         O(V + E), may be faster with target specified
 
     Example:
+        >>> G = nx.Graph([('A', 'B'), ('B', 'C'), ('A', 'D')])
         >>> result = bfs_path(G, 'A', 'C')
-        >>> print(result['distances']['C'])  # Distance: 2
-        >>> print(result['paths']['C'])      # Path: ['A', 'B', 'C']
+        >>> result['distances']['C']
+        2
+        >>> result['paths']['C']
+        ['A', 'B', 'C']
     """
     # Validate input
     validate_graph(graph, "bfs_path")
     validate_source(graph, source)
     if target is not None:
         validate_target(graph, target)
-    
-    # Initialize
-    distances = {source: 0}
-    previous = {source: None}
-    queue = deque([source])
-    
-    # BFS traversal
-    while queue:
-        current = queue.popleft()
-        
-        # Early termination if target found
-        if target is not None and current == target:
-            break
-        
-        # Visit all neighbors
-        for neighbor in graph.neighbors(current):
-            if neighbor not in distances:
-                distances[neighbor] = distances[current] + 1
-                previous[neighbor] = current
-                queue.append(neighbor)
-    
-    # Reconstruct paths
-    def get_path(target_node):
-        if target_node not in distances:
-            return []
-        
-        path = []
-        current = target_node
-        while current is not None:
-            path.append(current)
-            current = previous[current]
-        return path[::-1]
-    
-    # Build paths dictionary
-    if target is not None:
-        paths = {target: get_path(target)}
-    else:
-        paths = {node: get_path(node) for node in distances.keys()}
-    
-    return {
-        'distances': distances,
-        'paths': paths
-    }
+    distances, paths = _core.bfs_path(graph, source, target)
+    return {'distances': distances, 'paths': paths}

@@ -86,10 +86,13 @@ def bellman_ford(
 
     Returns:
         Dictionary with two keys:
-            'distances':    Dict[node, float] — shortest distance from source.
-                            Unreachable nodes have distance float('inf').
-            'predecessors': Dict[node, node|None] — predecessor on the shortest
-                            path (for path reconstruction). Source has None.
+
+        - 'distances': Dict[node, float] — shortest distance from source.
+          Unreachable nodes have distance float('inf'). So does a distance
+          beyond the range of a float (-inf below it), but that node has a
+          predecessor.
+        - 'predecessors': Dict[node, node|None] — predecessor on the shortest
+          path (for path reconstruction). Source has None.
 
     Raises:
         UnsupportedInputError: If graph is not a NetworkX graph.
@@ -97,10 +100,11 @@ def bellman_ford(
         NodeNotFoundError:  If source is not in the graph.
         NegativeCycleError: If a negative-weight cycle reachable from source is
                             detected. The exception carries a `cycle` attribute
-                            with the reconstructed cycle nodes.
+                            with the reconstructed cycle nodes. Not detected
+                            when a weight of -inf reaches the cycle.
 
     Time Complexity:
-        O(V · E) where V = |vertices|, E = |edges|.
+        O(V · E) where V = number of vertices, E = number of edges.
 
     Example — graph with negative edge:
         >>> import networkx as nx
@@ -147,8 +151,10 @@ def bellman_ford_path(
 
     Returns:
         Dictionary with keys:
-            'distance': float — shortest distance (float('inf') if unreachable).
-            'path':     List[node] — shortest path, or [] if unreachable.
+
+        - 'distance': float — shortest distance (float('inf') if unreachable).
+        - 'path': List[node] — shortest path, or [] if unreachable. A distance
+          beyond the range of a float is inf or -inf with its path.
 
     Raises:
         UnsupportedInputError: If graph is not a NetworkX graph.
@@ -168,7 +174,7 @@ def bellman_ford_path(
 
     nodes, idx, solved = _solve(graph, source)
     distance = solved.distance(idx[target])
-    if distance == float('inf'):
+    if not solved.reached(idx[target]):
         return {'distance': distance, 'path': []}
 
     path = solved.path(idx[target])
@@ -210,7 +216,7 @@ def _solve(
 
     solved = _core.BellmanFord(len(nodes), idx[source], edges, both_ways)
     for u, error in unusable:  # an error only where the search reads the weight
-        if solved.distance(u) != float('inf'):
+        if solved.reached(u):
             raise error
     if solved.cycle is not None:
         raise NegativeCycleError(source, cycle=[nodes[i] for i in solved.cycle])

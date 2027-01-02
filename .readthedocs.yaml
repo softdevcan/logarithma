@@ -1,0 +1,20 @@
+# https://docs.readthedocs.com/platform/stable/config-file/v2.html
+version: 2
+
+build:
+  os: ubuntu-26.04
+  tools:
+    python: "3.14"
+    rust: "1.96"  # the package is compiled from this commit, not taken from PyPI
+
+sphinx:
+  configuration: documentation/conf.py
+  fail_on_warning: true
+
+python:
+  install:
+    - method: pip
+      path: .
+      extra_requirements:
+        - docs
+        - viz

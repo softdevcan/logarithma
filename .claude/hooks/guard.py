@@ -30,9 +30,9 @@ GENERATED_DIRS = [ROOT / "build", ROOT / "dist", ROOT / "venv", ROOT / "src" / "
 RAISE = re.compile(r"^\s*raise (ValueError|TypeError)\b", re.M)
 
 # module stem -> (unit test stems, oracle -k expression)
-BB = (["breaking_barrier", "graph_transform"], "breaking_barrier")
+BB = (["breaking_barrier"], "breaking_barrier")
 MAP = {
-    "breaking_barrier": BB, "block_heap": BB, "graph_transform": BB,
+    "breaking_barrier": BB,
     "dijkstra": (["dijkstra"], "dijkstra"),
     "bidirectional_dijkstra": (["bidirectional_dijkstra"], "bidirectional"),
     "astar": (["astar"], "astar"),

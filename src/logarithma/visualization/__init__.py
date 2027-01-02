@@ -1,6 +1,6 @@
 """
 Visualization Module
-===================
+====================
 
 Graph and algorithm visualization tools using Matplotlib and Plotly.
 

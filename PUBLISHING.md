@@ -21,6 +21,9 @@ a local build produces a wheel for one platform only.
    git tag vX.Y.Z && git push origin vX.Y.Z
    gh release create vX.Y.Z --generate-notes
    ```
+   For a release candidate the version is `X.Y.ZrcN` (`X.Y.Z-rc.N` in `rust/Cargo.toml`), and
+   `gh release create` takes `--prerelease`.
+
    Publishing the GitHub release triggers the build and the PyPI upload.
 6. Verify: `pip index versions logarithma`, then `pip install logarithma==X.Y.Z` in a clean env.
 

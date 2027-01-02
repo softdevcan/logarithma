@@ -11,6 +11,8 @@ Test philosophy
 6. Path reconstruction — bellman_ford_path must return a valid walk.
 """
 
+import random
+
 import networkx as nx
 import pytest
 
@@ -434,3 +436,103 @@ def test_numpy_weights_give_python_floats():
 def test_nan_edges_are_ignored():
     G = nx.DiGraph([(0, 1, {"weight": float("nan")}), (0, 2, {"weight": 1}), (2, 1, {"weight": 1})])
     assert bellman_ford_path(G, 0, 1) == {"distance": 2.0, "path": [0, 2, 1]}
+
+
+# ---------------------------------------------------------------------------
+# Sums beyond the range of float64
+# ---------------------------------------------------------------------------
+
+_BIG = 1e308
+
+
+def _digraph(*edges):
+    G = nx.DiGraph()
+    G.add_weighted_edges_from(edges)
+    return G
+
+
+@pytest.mark.parametrize('edges', [
+    [(0, 1, 1), (1, 2, -_BIG), (2, 1, -_BIG)],
+    [(0, 1, 1), (1, 2, -_BIG), (2, 1, -_BIG), (2, 3, 1)],
+    [(0, 1, _BIG), (1, 2, _BIG), (2, 3, -_BIG), (3, 2, -_BIG)],
+])
+def test_overflow_does_not_hide_a_negative_cycle(edges):
+    G = _digraph(*edges)
+    for call in (lambda: bellman_ford(G, 0), lambda: bellman_ford_path(G, 0, 2)):
+        with pytest.raises(NegativeCycleError) as error:
+            call()
+        cycle = error.value.cycle
+        assert cycle[0] == cycle[-1] and len(cycle) == 3
+
+
+def test_overflow_on_a_zero_weight_cycle_is_no_negative_cycle():
+    G = _digraph((0, 1, -_BIG), (1, 2, -_BIG), (2, 1, _BIG), (2, 3, 1))
+    result = bellman_ford(G, 0)
+    assert result['distances'] == {0: 0, 1: -_BIG, 2: float('-inf'), 3: float('-inf')}
+    assert result['predecessors'] == {0: None, 1: 0, 2: 1, 3: 2}
+    assert bellman_ford_path(G, 0, 3)['path'] == [0, 1, 2, 3]
+
+
+def test_path_through_a_distance_beyond_the_range():
+    G = _digraph((0, 1, _BIG), (1, 2, _BIG), (2, 3, -_BIG))
+    assert bellman_ford_path(G, 0, 3) == {'distance': _BIG, 'path': [0, 1, 2, 3]}
+    assert bellman_ford_path(G, 0, 2) == {'distance': float('inf'), 'path': [0, 1, 2]}
+
+
+def test_overflow_elsewhere_keeps_the_smallest_weights():
+    far = [(0, 2, _BIG), (2, 3, _BIG)]
+    assert bellman_ford(_digraph((0, 1, 5e-324), *far), 0)['distances'][1] == 5e-324
+    with pytest.raises(NegativeCycleError):
+        bellman_ford(_digraph((0, 1, -5e-324), (1, 0, 0), *far), 0)
+
+
+def test_unusable_weight_behind_an_overflow_raises():
+    with pytest.raises(TypeError):
+        bellman_ford(_digraph((0, 1, _BIG), (1, 2, _BIG), (2, 3, 'x')), 0)
+
+
+def test_infinite_weights_without_overflow():
+    inf = float('inf')
+    G = _digraph((0, 1, -inf), (1, 2, _BIG), (0, 3, inf))
+    assert bellman_ford(G, 0) == {'distances': {0: 0, 1: -inf, 2: -inf, 3: inf},
+                                  'predecessors': {0: None, 1: 0, 2: 1, 3: None}}
+
+
+def test_huge_weights_match_exact_arithmetic():
+    """Weights k * 2**1020: every sum is exact, so integers give the right answer."""
+    unit = 2.0 ** 1020
+    cycles = overflows = 0
+    for seed in range(1500):
+        rnd = random.Random(seed)
+        n = rnd.randint(2, 7)
+        low = rnd.choice([-15, -4, 0])
+        directed = rnd.random() < 0.7
+        exact = nx.gnp_random_graph(n, rnd.random(), seed=seed, directed=directed)
+        for _, _, data in exact.edges(data=True):
+            data['weight'] = rnd.randint(low, 15)
+        G = nx.DiGraph() if directed else nx.Graph()
+        G.add_nodes_from(exact)
+        G.add_weighted_edges_from((u, v, w * unit) for u, v, w in exact.edges(data='weight'))
+        try:
+            want = nx.single_source_bellman_ford_path_length(exact, 0)
+        except nx.NetworkXUnbounded:
+            cycles += 1
+            with pytest.raises(NegativeCycleError) as error:
+                bellman_ford(G, 0)
+            cycle = error.value.cycle
+            assert sum(exact[u][v]['weight'] for u, v in zip(cycle, cycle[1:])) < 0
+            continue
+        result = bellman_ford(G, 0)
+        for v in exact:
+            d = want.get(v)
+            if d is None:
+                assert result['distances'][v] == float('inf')
+                assert result['predecessors'][v] is None
+                continue
+            in_range = abs(d) < 16
+            overflows += not in_range
+            assert result['distances'][v] == (d * unit if in_range else d * float('inf'))
+            path = bellman_ford_path(G, 0, v)['path']
+            assert (path[0], path[-1]) == (0, v)
+            assert sum(exact[a][b]['weight'] for a, b in zip(path, path[1:])) == d
+    assert cycles > 100 and overflows > 100

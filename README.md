@@ -27,8 +27,7 @@ Centrality, random directed graph with 4,000 nodes, first call (conversion inclu
 10× / 16× (`2026-12-09_v0.9_centrality*.json`).
 
 logarithma also ships its own implementations of other classic algorithms (A*, Bellman-Ford,
-Floyd-Warshall, Johnson, BFS/DFS, MST, max-flow, SCC, topological sort; the shortest-path ones run
-on the Rust core), visualization helpers, and an experimental implementation of Duan et al.'s (2025) "Breaking the Sorting Barrier" SSSP.
+Floyd-Warshall, Johnson, BFS/DFS, MST, max-flow, SCC, topological sort), all on the Rust core, visualization helpers, and an experimental implementation of Duan et al.'s (2025) "Breaking the Sorting Barrier" SSSP.
 
 ## Installation
 
@@ -47,6 +46,13 @@ Windows x64 and macOS x86_64/arm64. On other platforms, and when installing from
 pip builds the Rust core: install a Rust toolchain first (https://rustup.rs).
 
 **Requirements:** Python 3.12+, NumPy ≥ 1.26, NetworkX ≥ 3.4
+
+**Stability:** from 1.0.0 on logarithma follows [semantic versioning](https://semver.org): the
+functions in `logarithma.__all__`, `lg.Graph`, the exceptions and the NetworkX backend change
+incompatibly only in a new major version, and so do the function signatures of `logarithma.utils`
+and `logarithma.visualization` (what the plots look like may change). Not covered: `breaking_barrier_sssp` (experimental),
+names starting with an underscore, which of several equally good answers a function picks where
+its documentation does not say, and following NetworkX when NetworkX itself changes.
 
 ## Quick Start
 
@@ -296,7 +302,7 @@ print(path)   # ['A', 'C', 'D']
 **Breaking the Sorting Barrier SSSP** — directed graphs, non-negative weights (paper's bound:
 `O(m log²/³ n)`)
 
-**Experimental.** A Python implementation of Duan, Mao, Mao, Shu, Yin (2025) — arXiv:2504.17033v2,
+**Experimental.** An implementation (Rust) of Duan, Mao, Mao, Shu, Yin (2025) — arXiv:2504.17033v2,
 whose algorithm breaks Dijkstra's sorting barrier asymptotically. Since 0.9.0 it follows Algorithms
 1–3 and Assumption 2.1 of the paper, with Castro et al.'s correction (arXiv:2511.03007), and returns
 the same distances as Dijkstra on every graph of the oracle sweep (1,000 random graphs in each
@@ -319,17 +325,35 @@ distances = lg.breaking_barrier_sssp(G, 's')
 # {'s': 0.0, 'A': 2.0, 'B': 5.0, 'C': 3.0}   (lg.* functions return floats)
 ```
 
-**Performance** (random directed graphs with 4 edges per node, `tests/benchmarks/results/2026-12-09_v0.9_breaking_barrier_faithful.json`):
-66–71× slower than NetworkX's Dijkstra from n = 1,000 to 8,000 (time ≈ n^1.10). With the paper's
-parameters, from n = 500 to 64,000 (n' = 4,000 to 512,000 nodes after the constant-degree
-transform), edge relaxations per transformed node stay between 8.0 and 9.0, but k = 2 and l = 3
-throughout, so this cannot show a log factor; with (k, t) forced to (4, 3) they rise from 10.6 to
-15.5 as l goes from 4 to 6 (`2026-12-09_v0.9_breaking_barrier_ops_faithful_kt43.json`). The paper's invariants (disjoint U_i, |P| ≤ |W|/k,
-Lemma 3.9's |U| ≤ 4k·2^{lt}) hold in every run (`2026-12-09_v0.9_breaking_barrier_ops_faithful.json`, `scripts/dev/bb_ops.py`). None of this
+**Performance** (random directed graphs with 4 edges per node, `tests/benchmarks/results/2027-01-02_v1.0_rust_port.json`):
+1.8×, 1.6× and 1.2× the time of NetworkX's Python Dijkstra at n = 1,000, 10,000 and 100,000; the Rust
+version takes 0.022–0.025× the time of v0.10.0's Python one (1,000 and 10,000 nodes). With the paper's
+parameters, from n = 1,000 to 64,000 (n' = 8,000 to 512,000 nodes after the constant-degree
+transform), edge relaxations per transformed node stay between 8.0 and 8.7, but k = 2 and l = 3
+throughout, so this cannot show a log factor; with (k, t) forced to (4, 3) they rise from 10.5 to
+17.9 as l goes from 4 to 7 (n = 500 to 64,000, `2027-01-02_v1.0_breaking_barrier_ops_rust_kt43.json`). The paper's invariants (disjoint U_i, |P| ≤ |W|/k,
+Lemma 3.9's |U| ≤ 4k·2^{lt}) hold in every run (`2027-01-02_v1.0_breaking_barrier_ops_rust.json`, `scripts/dev/bb_ops.py`). None of this
 is the paper's bound; the heap's operations are O(log n) each. Independent implementations also
 measure the algorithm slower than Dijkstra in practice (Castro et al., arXiv:2511.03007).
 
 ### Graph Traversal
+
+These functions, and the spanning-tree, flow and graph-property ones below, run on the Rust core and
+read the NetworkX graph directly. Time against v0.10.0's Python versions and against NetworkX's
+functions, on random graphs with 4 edges per node (best of 3, one run, speed probe within 1.16×,
+`tests/benchmarks/results/2027-01-02_v1.0_rust_port.json`, `scripts/dev/v1_port.py`):
+
+| 1k / 10k / 100k nodes | vs v0.10.0 | vs NetworkX |
+|---|---|---|
+| `bfs` | 0.55 / 0.64 / 0.97× | 0.55 / 0.62 / 1.04× |
+| `bfs_path` | 0.52 / 0.52 / 0.70× | 1.04 / 1.07 / 1.17× |
+| `dfs` | 0.75 / 0.85 / 1.03× | 0.35 / 0.39 / 0.63× |
+| `detect_cycle` (acyclic graph) | 0.42 / 0.45 / 0.77× | 0.32 / 0.37 / 0.65× |
+| `tarjan_scc` | 0.31 / 0.31 / 0.53× | 0.38 / 0.38 / 0.70× |
+| `topological_sort` | 0.32 / 0.37 / 0.52× | 0.34 / 0.38 / 0.59× |
+| `kruskal_mst` | 0.17 / 0.22 / 0.28× | 0.12 / 0.14 / 0.14× |
+| `prim_mst` | 0.18 / 0.23 / 0.22× | 0.21 / 0.26 / 0.16× |
+| `max_flow` (100 / 100 / 1,000 nodes, against `edmonds_karp`) | 0.14 / 0.14 / 0.17× | 0.21 / 0.21 / 0.22× |
 
 **BFS** and **DFS** with path reconstruction and cycle detection:
 
@@ -339,8 +363,7 @@ distances = lg.bfs(G, source='A')
 result = lg.bfs_path(G, source='A', target='D')
 
 # DFS — traversal order, path finding, cycle detection
-visited = lg.dfs(G, source='A')                    # recursive (default)
-visited = lg.dfs(G, source='A', mode='iterative')
+visited = lg.dfs(G, source='A')                    # order of a recursive DFS, without recursion
 path = lg.dfs_path(G, source='A', target='D')
 
 has_cycle, cycle = lg.detect_cycle(G)
@@ -369,7 +392,7 @@ print(graph_summary(G))
 
 ### MST (Minimum Spanning Tree)
 
-**Kruskal** — `O(E log E)`, Union-Find with path compression
+**Kruskal** — `O(E log E)`, Union-Find; picks the same edges as `nx.minimum_spanning_edges`
 
 ```python
 result = lg.kruskal_mst(G)
@@ -393,6 +416,8 @@ result = lg.max_flow(G, source='s', sink='t')
 print(result['flow_value'])   # total max flow
 print(result['flow_dict'])    # flow on each edge
 ```
+
+> An edge without a capacity is unlimited, as in NetworkX. If a path has only such edges, the flow is `inf` (NetworkX raises `NetworkXUnbounded`).
 
 ### Graph Properties
 
@@ -481,7 +506,7 @@ from logarithma.algorithms.exceptions import (
     NotDAGError,                   # topological_sort called on cyclic graph (.cycle)
     UndirectedGraphRequiredError,  # DiGraph passed to MST algorithm
     DirectedGraphRequiredError,    # Graph passed to topological_sort / breaking_barrier_sssp
-    InvalidWeightError,            # NaN / non-numeric / inexact edge weight (.u, .v, .reason)
+    InvalidWeightError,            # NaN / non-numeric / inexact edge weight or capacity (.u, .v, .reason)
     UnsupportedInputError,         # input of an unsupported kind (.parameter)
 )
 
@@ -507,7 +532,7 @@ of input).
 | Bidirectional Dijkstra | `O((V + E) log V)` | point-to-point |
 | Floyd-Warshall | `O(V³)` | all-pairs SP, dense graphs, negative weights |
 | Johnson's | `O(V(V + E) log V)` | all-pairs SP, sparse graphs, negative weights |
-| Breaking Barrier SSSP | paper's bound `O(m log²/³ n)`, not met by this implementation (measured ≈ n^1.10) | directed, experimental |
+| Breaking Barrier SSSP | paper's bound `O(m log²/³ n)`, not met by this implementation | directed, experimental |
 | BFS / DFS | `O(V + E)` | traversal |
 | Kruskal MST | `O(E log E)` | undirected, spanning forest |
 | Prim MST | `O((V + E) log V)` | undirected, spanning forest |
