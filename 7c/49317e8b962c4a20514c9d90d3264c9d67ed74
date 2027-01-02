@@ -1,0 +1,70 @@
+documentation/api/visualization.md
+  s_6ab2ee1c523910::t_9749f482673ebe 1-9
+documentation/index.md
+  s_6ab2ee1c523910::t_9749f482673ebe 1-51
+documentation/guide/errors.md
+  s_6ab2ee1c523910::t_9749f482673ebe 1-33
+.gitignore
+  s_6ab2ee1c523910::t_5b01f5c5bf226a 219-221
+src/logarithma/algorithms/shortest_path/breaking_barrier.py
+  s_6ab2ee1c523910::t_5b01f5c5bf226a 73
+documentation/guide/other-algorithms.md
+  s_6ab2ee1c523910::t_9749f482673ebe 1-73
+src/logarithma/visualization/__init__.py
+  s_6ab2ee1c523910::t_5b01f5c5bf226a 3
+pyproject.toml
+  s_6ab2ee1c523910::t_9749f482673ebe 43-47
+documentation/api/algorithms.md
+  s_6ab2ee1c523910::t_9749f482673ebe 1-69
+documentation/api/utils.md
+  s_6ab2ee1c523910::t_9749f482673ebe 1-7
+CHANGELOG.md
+  s_6ab2ee1c523910::t_5b01f5c5bf226a 67-69
+documentation/guide/networkx-backend.md
+  s_6ab2ee1c523910::t_9749f482673ebe 1-93
+documentation/guide/repeated-queries.md
+  s_6ab2ee1c523910::t_9749f482673ebe 1-45
+documentation/api/exceptions.md
+  s_6ab2ee1c523910::t_9749f482673ebe 1-7
+documentation/guide/choosing.md
+  s_6ab2ee1c523910::t_9749f482673ebe 1-92
+src/logarithma/algorithms/shortest_path/astar.py
+  s_6ab2ee1c523910::t_5b01f5c5bf226a 208-211
+documentation/guide/getting-started.md
+  s_6ab2ee1c523910::t_9749f482673ebe 1-61
+tests/unit/test_docs.py
+  s_6ab2ee1c523910::t_9749f482673ebe 15,63-89
+src/logarithma/algorithms/network_flow/max_flow.py
+  s_6ab2ee1c523910::t_5b01f5c5bf226a 57-62
+documentation/api/graph.md
+  s_6ab2ee1c523910::t_9749f482673ebe 1-6
+src/logarithma/algorithms/shortest_path/bellman_ford.py
+  s_6ab2ee1c523910::t_5b01f5c5bf226a 90-95,107,154-157
+index.html
+  s_6ab2ee1c523910::t_5d8fffc456ae65 390,1835
+documentation/guide/visualization.md
+  s_6ab2ee1c523910::t_9749f482673ebe 1-36
+.github/workflows/tests.yml
+  s_6ab2ee1c523910::t_5b01f5c5bf226a 39-43
+.readthedocs.yaml
+  s_6ab2ee1c523910::t_5b01f5c5bf226a 8
+  s_6ab2ee1c523910::t_9749f482673ebe 1-7,9-20
+documentation/conf.py
+  s_6ab2ee1c523910::t_9749f482673ebe 1-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.8",
+  "base_commit_sha": "7c49317e8b962c4a20514c9d90d3264c9d67ed74",
+  "prompts": {},
+  "sessions": {
+    "s_6ab2ee1c523910": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "110c6998-3a4a-4cc1-84bc-64cf231b9f14",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "softdevcan <akyildirimcan@gmail.com>"
+    }
+  }
+}
