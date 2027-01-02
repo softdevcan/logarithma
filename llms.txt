@@ -20,7 +20,8 @@ Use it when NetworkX shortest-path or centrality calls are a bottleneck:
 
 - [README](https://github.com/softdevcan/logarithma/blob/main/README.md): installation, backend usage, API overview
 - [CHANGELOG](https://github.com/softdevcan/logarithma/blob/main/CHANGELOG.md): versions, breaking changes, known issues
-- [Documentation site](https://softdevcan.github.io/logarithma/)
+- [Guide and API reference](https://logarithma.readthedocs.io/): getting started, NetworkX backend, choosing a function, errors
+- [Project page](https://softdevcan.github.io/logarithma/): overview of every algorithm
 
 ## Optional
 

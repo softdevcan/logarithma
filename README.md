@@ -2,6 +2,7 @@
 
 > Faster shortest paths and centrality for NetworkX, with identical results.
 
+[![Documentation](https://readthedocs.org/projects/logarithma/badge/?version=latest)](https://logarithma.readthedocs.io/)
 [![PyPI version](https://img.shields.io/pypi/v/logarithma.svg)](https://pypi.org/project/logarithma/)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
@@ -542,7 +543,9 @@ of input).
 
 ## Documentation
 
-Full documentation and examples: **[softdevcan.github.io/logarithma](https://softdevcan.github.io/logarithma/)**
+Guide and API reference: **[logarithma.readthedocs.io](https://logarithma.readthedocs.io/)**
+
+Project page with an overview of every algorithm: [softdevcan.github.io/logarithma](https://softdevcan.github.io/logarithma/)
 
 ## Research
 
@@ -563,4 +566,4 @@ Key components (as implemented):
 
 MIT — see [LICENSE](LICENSE) for details.
 
-**Author:** Can AKYILDIRIM · [GitHub](https://github.com/softdevcan/logarithma) · [PyPI](https://pypi.org/project/logarithma/)
+**Author:** Can AKYILDIRIM · [Documentation](https://logarithma.readthedocs.io/) · [GitHub](https://github.com/softdevcan/logarithma) · [PyPI](https://pypi.org/project/logarithma/)

@@ -54,6 +54,7 @@ logarithma = "_logarithma_nx:get_info"
 
 [project.urls]
 Homepage = "https://github.com/softdevcan/logarithma"
+Documentation = "https://logarithma.readthedocs.io/"
 Repository = "https://github.com/softdevcan/logarithma"
 "Bug Tracker" = "https://github.com/softdevcan/logarithma/issues"
 
