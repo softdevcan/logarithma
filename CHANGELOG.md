@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Documentation
 - The guide and API reference are at https://logarithma.readthedocs.io; README, project page and PyPI
   link to them. The notes of 0.3.1 to 0.5.0 are in English now.
+- Removed claims without a measurement behind them from old release notes, the project page,
+  docstrings and examples (`breaking_barrier_sssp` "breaking" Dijkstra's bound, speedups of 0.3 and
+  0.6).
 
 ## [1.0.0rc1] - 2027-01-02
 
@@ -493,20 +496,12 @@ Rust core in v0.8.0.
 ### Changed
 
 - **`breaking_barrier.py` — pure-Python tier optimizations (v0.6.0)**
-  - Node ID mapping: all original nodes mapped to contiguous integers `0..n-1` — eliminates `repr()` calls in hot-path tiebreaking (was ~11% of total runtime)
+  - Node ID mapping: all original nodes mapped to contiguous integers `0..n-1` — eliminates `repr()` calls in hot-path tiebreaking
   - `dist_est`, `pred`, `alpha` switched from `dict` to pre-allocated `list` — O(1) index vs dict lookup, removes `.get()` overhead
   - `_should_relax` uses integer comparison (`u < pred[v]`) instead of `repr(u) < repr(pred.get(v))`
 
 - **`graph_transform.py` — NetworkX overhead reduction**
   - `to_constant_degree` collects all nodes/edges into plain lists first, then calls `add_nodes_from` + `add_weighted_edges_from` once — avoids per-edge NetworkX `add_edge` overhead
-
-### Performance (sparse graphs, m ≈ 2n)
-
-| n | v0.5.0 vs Dijkstra | v0.6.0 vs Dijkstra | Improvement |
-|---|---|---|---|
-| 500 | 99x | 75x | ~24% faster |
-| 1000 | 129x | 26x | **~5x faster** |
-| 2000 | 162x | 21x | **~7x faster** |
 
 ### Updated
 - `__version__` → `"0.6.0"`
@@ -518,13 +513,10 @@ Rust core in v0.8.0.
 
 ### Added
 
-- **Breaking the Sorting Barrier SSSP** — main goal completed
-  - `breaking_barrier_sssp(graph, source)` — O(m log^{2/3} n) deterministic SSSP
-  - Duan, Mao, Mao, Shu, Yin (2025) — arXiv:2504.17033v2
+- **`breaking_barrier_sssp(graph, source)`** — first version of an implementation of Duan, Mao, Mao,
+  Shu, Yin (2025), "Breaking the Sorting Barrier", arXiv:2504.17033v2
+  - It could return wrong distances (fixed in 0.9.0) and does not meet the paper's time bound
   - Directed graphs, non-negative real weights
-  - First Python implementation to break Dijkstra's Ω(n log n) sorting barrier
-  - *Correction (2027): this version could return wrong distances and was not in the paper's time
-    bound. The distances are right since 0.9.0; the bound is still not met.*
 
 - **New data structures** (`src/logarithma/algorithms/shortest_path/`)
   - `block_heap.py` — BlockHeap (Lemma 3.3): D0/D1 block-linked-list, Insert/BatchPrepend/Pull
@@ -558,7 +550,7 @@ Rust core in v0.8.0.
 
 - **MST algorithms** (`src/logarithma/algorithms/mst/`)
   - `kruskal_mst(graph, weight='weight')` — Kruskal's MST with Union-Find (path compression + union by rank), O(E log E)
-  - `prim_mst(graph, start=None, weight='weight')` — Prim's MST with a min-heap, O(E + V log V)
+  - `prim_mst(graph, start=None, weight='weight')` — Prim's MST with a min-heap, O((V + E) log V)
   - Both return a spanning forest on a disconnected graph; `num_components` reports the number of components
 
 - **Network Flow** (`src/logarithma/algorithms/network_flow/`)
@@ -682,7 +674,7 @@ Rust core in v0.8.0.
 - **Bidirectional Dijkstra** (`bidirectional_dijkstra`)
   - Simultaneous forward/backward search for point-to-point queries
   - Backward search on DiGraph follows reversed edges (predecessors)
-  - ~2× fewer node expansions vs standard Dijkstra (Pohl 1971 criterion)
+  - Stopping criterion of Pohl (1971)
   - Supports directed and undirected graphs, non-negative weights
   - 23 unit tests
 
@@ -704,7 +696,7 @@ Rust core in v0.8.0.
   - DFS (Depth-First Search) with recursive and iterative implementations
   - Cycle detection for directed and undirected graphs
 
-- **Comprehensive Utils Module**
+- **Utils Module**
   - **Graph Generators**: 9 functions for creating various graph types
     - Random graphs, grid graphs, complete graphs, trees, etc.
   - **Validators**: 8 functions for graph property validation
@@ -717,7 +709,7 @@ Rust core in v0.8.0.
 - **Examples and Documentation**
   - Example scripts for Dijkstra, BFS/DFS, and utils module
   - Benchmark framework for performance testing
-  - Comprehensive documentation updates
+  - Documentation updates
 
 ### Improved
 - **Dijkstra Algorithm Enhancements**
@@ -725,22 +717,22 @@ Rust core in v0.8.0.
   - Negative weight validation with proper error handling
   - Enhanced error messages for missing nodes
   - Improved docstrings with detailed examples
-  - Better time complexity documentation (O(E + V log V))
+  - Time complexity documented
 
 - **Test Coverage**
   - Expanded Dijkstra tests from 2 to 17+ test cases
   - Added edge case testing (disconnected graphs, single nodes, etc.)
-  - Comprehensive error handling tests
+  - Error handling tests
 
 - **Code Quality**
-  - Removed debug print statements for production readiness
+  - Removed debug print statements
   - Added type hints throughout the codebase
   - Improved module organization and imports
   - Better docstring coverage
 
 ### Documentation
 - Updated README with v0.2.0 features
-- Created comprehensive development guides
+- Created development guides
 - Added algorithm roadmap for future implementations
 - Documented the Breaking the Sorting Barrier SSSP (2025) as primary goal
 
