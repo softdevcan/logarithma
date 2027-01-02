@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+- The guide and API reference are at https://logarithma.readthedocs.io; README, project page and PyPI
+  link to them. The notes of 0.3.1 to 0.5.0 are in English now.
+
 ## [1.0.0rc1] - 2027-01-02
 
 Release candidate for 1.0.0: `pip install --pre logarithma`. Every algorithm runs on the Rust core.
@@ -514,35 +518,37 @@ Rust core in v0.8.0.
 
 ### Added
 
-- **Breaking the Sorting Barrier SSSP** — Ana hedef tamamlandı
-  - `breaking_barrier_sssp(graph, source)` — O(m log^{2/3} n) deterministik SSSP
+- **Breaking the Sorting Barrier SSSP** — main goal completed
+  - `breaking_barrier_sssp(graph, source)` — O(m log^{2/3} n) deterministic SSSP
   - Duan, Mao, Mao, Shu, Yin (2025) — arXiv:2504.17033v2
   - Directed graphs, non-negative real weights
-  - Dijkstra'nın Ω(n log n) sorting barrier'ını kıran ilk Python implementasyonu
+  - First Python implementation to break Dijkstra's Ω(n log n) sorting barrier
+  - *Correction (2027): this version could return wrong distances and was not in the paper's time
+    bound. The distances are right since 0.9.0; the bound is still not met.*
 
-- **Yeni veri yapıları** (`src/logarithma/algorithms/shortest_path/`)
+- **New data structures** (`src/logarithma/algorithms/shortest_path/`)
   - `block_heap.py` — BlockHeap (Lemma 3.3): D0/D1 block-linked-list, Insert/BatchPrepend/Pull
   - `graph_transform.py` — `to_constant_degree()` + `map_distances_back()` (Frederickson 1983)
 
 - **Assumption 2.1 + tiebreaking** (`breaking_barrier.py`)
-  - `_should_relax()` — leksikografik tuple karşılaştırma (distance, alpha, node)
-  - `pred[]` + `alpha[]` map'leri — deterministik predecessor forest
-  - W-sweep propagation — constant-degree transform için edge relaxation
+  - `_should_relax()` — lexicographic tuple comparison (distance, alpha, node)
+  - `pred[]` + `alpha[]` maps — deterministic predecessor forest
+  - W-sweep propagation — edge relaxation for the constant-degree transform
 
-- **1 yeni visualization fonksiyonu** (toplam 24)
-  - `plot_breaking_barrier_result(graph, source, distances, ...)` — mesafe gradient renklendirme, hedef path highlight
+- **1 new visualization function** (24 in total)
+  - `plot_breaking_barrier_result(graph, source, distances, ...)` — distance gradient colouring, target path highlight
 
-- **99 yeni unit test** (toplam 281)
-  - `tests/unit/test_breaking_barrier.py` (63 test) — Dijkstra karşılaştırmalı doğrulama
-  - `tests/unit/test_graph_transform.py` (36 test) — constant-degree transform
+- **99 new unit tests** (281 in total)
+  - `tests/unit/test_breaking_barrier.py` (63 tests) — verification against Dijkstra
+  - `tests/unit/test_graph_transform.py` (36 tests) — constant-degree transform
 
-- **Benchmark scripti**
-  - `tests/benchmarks/benchmark_breaking_barrier.py` — Dijkstra vs breaking_barrier_sssp, n scaling, plot desteği
+- **Benchmark script**
+  - `tests/benchmarks/benchmark_breaking_barrier.py` — Dijkstra vs breaking_barrier_sssp, n scaling, plot support
 
 ### Updated
 - `__version__` → `"0.5.0"`
-- Public API: `lg.breaking_barrier_sssp` top-level'da kullanılabilir
-- `plot_breaking_barrier_result` visualization modülüne eklendi
+- Public API: `lg.breaking_barrier_sssp` available at top level
+- `plot_breaking_barrier_result` added to the visualization module
 
 ---
 
@@ -550,52 +556,52 @@ Rust core in v0.8.0.
 
 ### Added
 
-- **MST Algoritmaları** (`src/logarithma/algorithms/mst/`)
-  - `kruskal_mst(graph, weight='weight')` — Kruskal's MST, Union-Find ile (path compression + union by rank), O(E log E)
-  - `prim_mst(graph, start=None, weight='weight')` — Prim's MST, min-heap ile, O(E + V log V)
-  - Her ikisi de disconnected graph'ta spanning forest döndürür; `num_components` ile bileşen sayısı raporlanır
+- **MST algorithms** (`src/logarithma/algorithms/mst/`)
+  - `kruskal_mst(graph, weight='weight')` — Kruskal's MST with Union-Find (path compression + union by rank), O(E log E)
+  - `prim_mst(graph, start=None, weight='weight')` — Prim's MST with a min-heap, O(E + V log V)
+  - Both return a spanning forest on a disconnected graph; `num_components` reports the number of components
 
 - **Network Flow** (`src/logarithma/algorithms/network_flow/`)
-  - `max_flow(graph, source, sink, capacity='capacity', method='edmonds_karp')` — Edmonds-Karp algoritması, O(V·E²)
-  - `method='ford_fulkerson'` alias olarak da kabul edilir
-  - Residual graph, flow_dict ve flow_value döndürür
-  - Directed ve undirected graph desteği
+  - `max_flow(graph, source, sink, capacity='capacity', method='edmonds_karp')` — Edmonds-Karp algorithm, O(V·E²)
+  - `method='ford_fulkerson'` is accepted as an alias
+  - Returns the residual graph, flow_dict and flow_value
+  - Directed and undirected graph support
 
 - **Graph Properties** (`src/logarithma/algorithms/graph_properties/`)
-  - `tarjan_scc(graph)` — Tarjan'ın SCC algoritması, iteratif implementasyon, O(V+E)
-  - `topological_sort(graph, method='dfs')` — DFS (post-order) ve Kahn (BFS/in-degree) metodları, O(V+E)
-  - Her ikisi de directed ve undirected graph desteğiyle
+  - `tarjan_scc(graph)` — Tarjan's SCC algorithm, iterative implementation, O(V+E)
+  - `topological_sort(graph, method='dfs')` — DFS (post-order) and Kahn (BFS/in-degree) methods, O(V+E)
+  - Both with directed and undirected graph support
 
-- **2 yeni exception** (`exceptions.py`)
-  - `NotDAGError` — topological_sort döngülü grafa uygulandığında; `.cycle` attribute ile tespit edilen döngü
-  - `UndirectedGraphRequiredError` — directed grafa undirected-only algoritma uygulandığında
-  - `validate_undirected()` validator helper eklendi
+- **2 new exceptions** (`exceptions.py`)
+  - `NotDAGError` — topological_sort applied to a cyclic graph; the cycle found is in the `.cycle` attribute
+  - `UndirectedGraphRequiredError` — an undirected-only algorithm applied to a directed graph
+  - `validate_undirected()` validator helper added
 
-- **7 yeni visualization fonksiyonu** (toplam 23)
-  - `plot_mst(graph, mst_result, algorithm, ...)` — MST kenarları yeşil/kalın, non-MST gri
-  - `plot_mst_comparison(graph)` — Kruskal ve Prim yan yana subplot
-  - `plot_kruskal_steps(graph, max_steps)` — adım adım Kruskal (her adım ayrı subplot)
-  - `plot_flow_network(graph, flow_result, source, sink)` — doymuş/kısmi/boş kenar renk kodlaması
-  - `plot_flow_paths(graph, flow_result, source, sink)` — aktif flow path'leri (kalınlık ∝ flow)
-  - `plot_scc(graph, scc_result, show_condensation)` — her SCC farklı renk; opsiyonel condensation DAG
-  - `plot_topological_order(graph, order, layout='layered')` — soldan sağa hizalama, rank numaraları
+- **7 new visualization functions** (23 in total)
+  - `plot_mst(graph, mst_result, algorithm, ...)` — MST edges green/thick, non-MST grey
+  - `plot_mst_comparison(graph)` — Kruskal and Prim side by side
+  - `plot_kruskal_steps(graph, max_steps)` — Kruskal step by step (one subplot per step)
+  - `plot_flow_network(graph, flow_result, source, sink)` — colour coding for saturated/partial/empty edges
+  - `plot_flow_paths(graph, flow_result, source, sink)` — active flow paths (width ∝ flow)
+  - `plot_scc(graph, scc_result, show_condensation)` — a different colour per SCC; optional condensation DAG
+  - `plot_topological_order(graph, order, layout='layered')` — left-to-right alignment, rank numbers
 
-- **70 yeni unit test** (toplam 182)
-  - `tests/unit/test_kruskal.py` (14 test)
-  - `tests/unit/test_prim.py` (15 test)
-  - `tests/unit/test_max_flow.py` (14 test)
-  - `tests/unit/test_tarjan_scc.py` (12 test)
-  - `tests/unit/test_topological_sort.py` (15 test)
+- **70 new unit tests** (182 in total)
+  - `tests/unit/test_kruskal.py` (14 tests)
+  - `tests/unit/test_prim.py` (15 tests)
+  - `tests/unit/test_max_flow.py` (14 tests)
+  - `tests/unit/test_tarjan_scc.py` (12 tests)
+  - `tests/unit/test_topological_sort.py` (15 tests)
 
-- **3 yeni örnek dosyası**
+- **3 new example files**
   - `examples/mst_examples.py`
   - `examples/network_flow_examples.py`
   - `examples/graph_properties_examples.py`
 
 ### Updated
 - `__version__` → `"0.4.0"`
-- Public API: `lg.kruskal_mst`, `lg.prim_mst`, `lg.max_flow`, `lg.tarjan_scc`, `lg.topological_sort` top-level'da kullanılabilir
-- `NotDAGError`, `UndirectedGraphRequiredError` top-level export'a eklendi
+- Public API: `lg.kruskal_mst`, `lg.prim_mst`, `lg.max_flow`, `lg.tarjan_scc`, `lg.topological_sort` available at top level
+- `NotDAGError`, `UndirectedGraphRequiredError` added to the top-level exports
 
 ---
 
@@ -603,56 +609,56 @@ Rust core in v0.8.0.
 
 ### Added
 - **Algorithm-specific visualization module** (`src/logarithma/visualization/shortest_path_viz.py`)
-  - `plot_astar_search` — expanded (closed set) / open set node renk kodlaması, opsiyonel heuristic değer etiketleri
-  - `plot_bellman_ford_result` — negatif kenarlar kesik kırmızı, her node'da mesafe etiketi, hedef path highlight
-  - `plot_negative_cycle` — döngü node/kenarları kalın kırmızı, toplam döngü ağırlığı başlıkta
-  - `plot_bidirectional_search` — forward (mavi) / backward (yeşil) frontier, buluşma noktası (sarı), overlap (mor)
-  - `plot_shortest_path_comparison` — Dijkstra / A\* / Bidirectional Dijkstra yan yana subplot karşılaştırma
-  - Dahili `_astar_trace`, `_bidirectional_trace` helper'ları (public API'ye dokunulmadan step-by-step veri toplar)
+  - `plot_astar_search` — colour coding for expanded (closed set) / open set nodes, optional heuristic value labels
+  - `plot_bellman_ford_result` — negative edges dashed red, a distance label on every node, target path highlight
+  - `plot_negative_cycle` — cycle nodes/edges in thick red, total cycle weight in the title
+  - `plot_bidirectional_search` — forward (blue) / backward (green) frontier, meeting point (yellow), overlap (purple)
+  - `plot_shortest_path_comparison` — Dijkstra / A\* / Bidirectional Dijkstra compared side by side
+  - Internal `_astar_trace`, `_bidirectional_trace` helpers (collect step-by-step data without touching the public API)
 
 - **DFS tree visualization** (`src/logarithma/visualization/traversal_viz.py`)
-  - `plot_dfs_tree` — tree edges (siyah), back edges (kesik kırmızı), cross/forward edges (kesik gri, DiGraph)
-  - Node rengi: source=yeşil, döngü node'u=kırmızı, diğerleri derinliğe göre mavi gradyan
-  - `show_discovery_finish=True`: discovery/finish zaman damgaları (parenthesis teoremi)
-  - `show_depth=True`: recursion derinliği etiketi
-  - Ziyaret sırası altta metin olarak gösterilir
+  - `plot_dfs_tree` — tree edges (black), back edges (dashed red), cross/forward edges (dashed grey, DiGraph)
+  - Node colour: source=green, cycle node=red, others a blue gradient by depth
+  - `show_discovery_finish=True`: discovery/finish timestamps (parenthesis theorem)
+  - `show_depth=True`: recursion depth label
+  - The visit order is shown as text at the bottom
 
 - **`_get_layout()` helper** (`graph_plotter.py`)
-  - Tüm visualization dosyaları ortak layout dict'i bu helper üzerinden kullanır (DRY)
+  - All visualization files use the shared layout dict through this helper (DRY)
 
-- **Yeni örnek dosyası** (`examples/visualization/04_algorithm_specific_viz.py`)
-  - 6 demo: A\* search, Bellman-Ford, negatif döngü, BiDijkstra, karşılaştırma, DFS tree
+- **New example file** (`examples/visualization/04_algorithm_specific_viz.py`)
+  - 6 demos: A\* search, Bellman-Ford, negative cycle, BiDijkstra, comparison, DFS tree
 
 ### Updated
-- `graph_plotter.py` — `plot_graph`, `plot_shortest_path`, `plot_traversal`, `plot_graph_interactive` fonksiyonlarındaki tekrar eden layout dict'leri kaldırıldı, `_get_layout()` kullanılıyor
-- `visualization/__init__.py` — 6 yeni fonksiyon export'a eklendi (toplam 16 fonksiyon)
-- `CLAUDE.md`, `README.md`, `docs/ALGORITHM_ROADMAP.md` — visualization ve error handling dokümantasyonu güncellendi
+- `graph_plotter.py` — repeated layout dicts removed from `plot_graph`, `plot_shortest_path`, `plot_traversal`, `plot_graph_interactive`; they use `_get_layout()`
+- `visualization/__init__.py` — 6 new functions exported (16 functions in total)
+- `CLAUDE.md`, `README.md`, `docs/ALGORITHM_ROADMAP.md` — visualization and error handling documentation updated
 
 ## [0.3.2] - 2026-03-30
 
 ### Added
 - **Centralized error handling** (`src/logarithma/algorithms/exceptions.py`)
-  - Exception hiyerarşisi: `GraphError` (base) → `EmptyGraphError`, `NodeNotFoundError`, `NegativeWeightError`, `NegativeCycleError`, `InvalidModeError`
-  - Tüm exception'lar hem `GraphError` hem `ValueError` subclass'ı — geriye dönük uyumluluk korundu
-  - `NegativeCycleError.cycle` attribute ile döngü node listesi taşınıyor
-  - 4 validator helper: `validate_graph`, `validate_source`, `validate_target`, `validate_weight`
-  - Tüm algoritmalar (Dijkstra, A\*, Bellman-Ford, BiDijkstra, BFS, DFS) bu yapıya taşındı
+  - Exception hierarchy: `GraphError` (base) → `EmptyGraphError`, `NodeNotFoundError`, `NegativeWeightError`, `NegativeCycleError`, `InvalidModeError`
+  - Every exception subclasses both `GraphError` and `ValueError` — backward compatible
+  - The `NegativeCycleError.cycle` attribute carries the list of cycle nodes
+  - 4 validator helpers: `validate_graph`, `validate_source`, `validate_target`, `validate_weight`
+  - All algorithms (Dijkstra, A\*, Bellman-Ford, BiDijkstra, BFS, DFS) moved to this structure
 
-- **Yeni örnek dosyaları** (`examples/basic_usage/`)
-  - `04_astar_examples.py` — A\* heuristic karşılaştırması, grid pathfinding, stats
-  - `05_bellman_ford_examples.py` — negatif ağırlıklar, NegativeCycleError kullanımı
-  - `06_bidirectional_dijkstra_examples.py` — büyük graf benchmark, BiDijkstra vs Dijkstra
+- **New example files** (`examples/basic_usage/`)
+  - `04_astar_examples.py` — A\* heuristic comparison, grid pathfinding, stats
+  - `05_bellman_ford_examples.py` — negative weights, using NegativeCycleError
+  - `06_bidirectional_dijkstra_examples.py` — large graph benchmark, BiDijkstra vs Dijkstra
 
 ### Updated
-- Tüm algoritma modülleri exception import'ları `exceptions.py`'ye taşındı
-- `__init__.py` — tüm exception sınıfları top-level'da export ediliyor
-- `index.html` versiyon güncellendi
+- Exception imports of all algorithm modules moved to `exceptions.py`
+- `__init__.py` — all exception classes exported at top level
+- `index.html` version updated
 
 ## [0.3.1] - 2026-03-30
 
 ### Fixed
-- PyPI badge URL README.md'de güncellendi
-- GitHub Pages `index.html` versiyon etiketi v0.3.1'e güncellendi
+- PyPI badge URL updated in README.md
+- GitHub Pages `index.html` version label updated to v0.3.1
 
 ## [0.3.0] - 2026-03-30
 
