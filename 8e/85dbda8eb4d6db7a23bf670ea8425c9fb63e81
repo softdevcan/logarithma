@@ -1,0 +1,55 @@
+rust/Cargo.toml
+  s_6ab2ee1c523910::t_8507971a199080 3
+rust/src/flow.rs
+  s_6ab2ee1c523910::t_219498b54c6253 3-4
+README.md
+  s_6ab2ee1c523910::t_8507971a199080 30,50-55,304,327-331,334,340-356,365,394,419-420,508,534
+  s_6ab2ee1c523910::t_9f082b444ccabe 332-333
+src/logarithma/algorithms/shortest_path/CLAUDE.md
+  s_6ab2ee1c523910::t_8507971a199080 7-8,22,30
+  s_6ab2ee1c523910::t_9f082b444ccabe 18-20
+llms.txt
+  s_6ab2ee1c523910::t_8507971a199080 16,27
+  s_6ab2ee1c523910::t_9f082b444ccabe 28
+CLAUDE.md
+  s_6ab2ee1c523910::t_8507971a199080 7,9,72
+tests/benchmarks/results/2027-01-02_v1.0_breaking_barrier_ops_rust_kt43.json
+  s_6ab2ee1c523910::t_e80b36eebca4d0 1-105
+index.html
+  s_6ab2ee1c523910::t_8507971a199080 300,387,1117,1502-1504,1510,1523-1525,1533-1536,1540,1831-1837,1839-1849,2147-2161,2167
+  s_6ab2ee1c523910::t_434acd63d431db 390,1838
+  s_6ab2ee1c523910::t_9f082b444ccabe 534,1468,1537-1538,1801
+src/logarithma/algorithms/shortest_path/breaking_barrier.py
+  s_6ab2ee1c523910::t_9f082b444ccabe 26,45,52,56,70,74-76
+rust/CLAUDE.md
+  s_6ab2ee1c523910::t_8507971a199080 20-24,36
+src/logarithma/__init__.py
+  s_6ab2ee1c523910::t_8507971a199080 37
+src/logarithma/algorithms/network_flow/max_flow.py
+  s_6ab2ee1c523910::t_219498b54c6253 47-48
+pyproject.toml
+  s_6ab2ee1c523910::t_8507971a199080 7,16
+.claude/agents/hakem-makale.md
+  s_6ab2ee1c523910::t_8507971a199080 3,17
+CHANGELOG.md
+  s_6ab2ee1c523910::t_434acd63d431db 23-25
+  s_6ab2ee1c523910::t_8507971a199080 10-22,26-43,45-50,65-68
+rust/src/breaking_barrier.rs
+  s_6ab2ee1c523910::t_219498b54c6253 447
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.8",
+  "base_commit_sha": "8e85dbda8eb4d6db7a23bf670ea8425c9fb63e81",
+  "prompts": {},
+  "sessions": {
+    "s_6ab2ee1c523910": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "110c6998-3a4a-4cc1-84bc-64cf231b9f14",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "softdevcan <akyildirimcan@gmail.com>"
+    }
+  }
+}
