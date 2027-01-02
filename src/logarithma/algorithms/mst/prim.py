@@ -38,7 +38,7 @@ def prim_mst(
 
     Returns:
         Dictionary with keys:
-          'mst_edges'      : List[Tuple[Any, Any, float]] — (u, v, weight)
+          'mst_edges'      : List[Tuple[Any, Any, Any]] — (u, v, weight as the graph holds it)
           'total_weight'   : float — sum of MST edge weights
           'num_components' : int   — 1 for a spanning tree, >1 for a forest
 

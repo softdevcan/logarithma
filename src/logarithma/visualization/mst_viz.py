@@ -196,43 +196,30 @@ def plot_kruskal_steps(
         matplotlib.figure.Figure
     """
     _check_matplotlib('plot_kruskal_steps')
-    from logarithma.algorithms.mst.kruskal import _UnionFind
+    from logarithma.algorithms.mst import kruskal_mst
 
     pos = _get_layout(graph, layout)
 
-    # Compute step-by-step Kruskal edges
-    uf = _UnionFind(graph.nodes())
-    sorted_edges = sorted(
-        (data.get('weight', 1), u, v)
-        for u, v, data in graph.edges(data=True)
-    )
-
+    # mst_edges is in the order the algorithm adds them
     steps: List[Tuple[List, Tuple, float]] = []  # (mst_so_far, last_edge, weight)
     mst_so_far: List[Tuple] = []
-    for w, u, v in sorted_edges:
-        if uf.union(u, v):
-            mst_so_far = mst_so_far + [(u, v)]
-            steps.append((list(mst_so_far), (u, v), w))
-            if len(steps) >= max_steps:
-                break
+    for u, v, w in kruskal_mst(graph)['mst_edges'][:max_steps]:
+        mst_so_far = mst_so_far + [(u, v)]
+        steps.append((mst_so_far, (u, v), w))
 
     cols = 3
-    rows = (len(steps) + cols - 1) // cols
+    rows = max(1, (len(steps) + cols - 1) // cols)
     fig, axes = plt.subplots(rows, cols, figsize=(6 * cols, 5 * rows))
     axes_flat = axes.flatten() if hasattr(axes, 'flatten') else [axes]
     fig.suptitle("Kruskal's Algorithm — Step-by-Step", fontsize=14, fontweight='bold')
 
     for i, (mst_edges_so_far, last_edge, last_w) in enumerate(steps):
         ax = axes_flat[i]
-        mst_set = {(min(u, v), max(u, v)) for u, v in mst_edges_so_far}
-        last_norm = (min(last_edge[0], last_edge[1]), max(last_edge[0], last_edge[1]))
+        mst_set = {frozenset(edge) for edge in mst_edges_so_far}
 
-        other = [(u, v) for u, v in graph.edges()
-                 if (min(u, v), max(u, v)) not in mst_set]
-        prev_mst = [(u, v) for u, v in mst_edges_so_far
-                    if (min(u, v), max(u, v)) != last_norm]
-        new_edge = [(u, v) for u, v in mst_edges_so_far
-                    if (min(u, v), max(u, v)) == last_norm]
+        other = [(u, v) for u, v in graph.edges() if frozenset((u, v)) not in mst_set]
+        prev_mst = mst_edges_so_far[:-1]
+        new_edge = [last_edge]
 
         nx.draw_networkx_nodes(graph, pos, ax=ax, node_color=_C_NODE, node_size=500)
         nx.draw_networkx_labels(graph, pos, ax=ax, font_color='white', font_weight='bold', font_size=8)

@@ -387,7 +387,7 @@
         <span class="badge badge-blue">v1.0.0</span>
         <span class="badge badge-green">Python 3.12+</span>
         <span class="badge badge-yellow">MIT License</span>
-        <span class="badge badge-blue">1804 Unit Tests</span>
+        <span class="badge badge-blue">1806 Unit Tests</span>
       </div>
       <div class="hero-actions">
         <a href="#installation" class="btn btn-primary">Get Started</a>
@@ -543,7 +543,7 @@ print(result['distances']['A']['D'])   # same result, faster on sparse graphs</c
         <div class="algo-card">
           <div class="algo-card-name">DFS</div>
           <div class="algo-card-complexity">O(V + E)</div>
-          <div class="algo-card-desc">Depth-first traversal. Cycle detection. Recursive &amp; iterative modes.</div>
+          <div class="algo-card-desc">Depth-first traversal. Cycle detection. No recursion limit.</div>
           <div class="algo-card-usecase"><strong>Use for:</strong> Maze solving, topological ordering, cycle detection, backtracking problems.</div>
         </div>
         <div class="algo-card">
@@ -1006,7 +1006,7 @@ print(result['paths']['E'])      # ['A', 'D', 'E']</code></pre>
     <!-- DFS -->
     <section id="dfs">
       <h2>DFS — Depth-First Search</h2>
-      <p>Explores as deep as possible before backtracking. Supports recursive and iterative modes.</p>
+      <p>Explores as deep as possible before backtracking. Visits in the order of a recursive DFS, without recursion.</p>
       <div class="callout callout-info">
         <div class="callout-icon">🎯</div>
         <div class="callout-body">
@@ -1032,9 +1032,6 @@ G.add_edges_from([('A','B'), ('B','C'), ('C','D'), ('A','D')])
 # DFS traversal order
 visited = dfs(G, 'A')
 # e.g. ['A', 'B', 'C', 'D']
-
-# Iterative mode
-visited = dfs(G, 'A', mode='iterative')
 
 # Find any path (not necessarily shortest)
 path = dfs_path(G, 'A', 'D')
@@ -1835,7 +1832,7 @@ G3 = from_edge_list(edges)</code></pre>
               <li><strong>Stable API</strong>: semantic versioning from here on</li>
               <li><strong>Breaking:</strong> <code>lg.kruskal_mst</code> breaks ties by edge order, as NetworkX does; NaN and non-numeric weights and capacities raise <code>InvalidWeightError</code></li>
               <li>Fixed: <code>flow_dict</code> of <code>lg.max_flow</code> on undirected graphs and with infinite capacities; <code>lg.topological_sort(method='kahn')</code> with parallel edges; <code>lg.bellman_ford</code> and <code>lg.johnson</code> with weights around 1e308</li>
-              <li>1804 unit tests</li>
+              <li>1806 unit tests</li>
             </ul>
           </div>
         </div>

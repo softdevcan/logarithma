@@ -84,7 +84,8 @@ def bfs_path(
         Dictionary with two keys:
             - 'distances': Dict mapping vertices to distances
             - 'paths': Dict mapping vertices to shortest paths (list of vertices)
-                      Empty list for unreachable vertices
+                      (with a target: only its path, an empty list if
+                      it is unreachable)
 
     Raises:
         UnsupportedInputError: If graph is not a NetworkX graph.
@@ -95,9 +96,12 @@ def bfs_path(
         O(V + E), may be faster with target specified
 
     Example:
+        >>> G = nx.Graph([('A', 'B'), ('B', 'C'), ('A', 'D')])
         >>> result = bfs_path(G, 'A', 'C')
-        >>> print(result['distances']['C'])  # Distance: 2
-        >>> print(result['paths']['C'])      # Path: ['A', 'B', 'C']
+        >>> result['distances']['C']
+        2
+        >>> result['paths']['C']
+        ['A', 'B', 'C']
     """
     # Validate input
     validate_graph(graph, "bfs_path")

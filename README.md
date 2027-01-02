@@ -49,7 +49,8 @@ pip builds the Rust core: install a Rust toolchain first (https://rustup.rs).
 
 **Stability:** since 1.0.0 logarithma follows [semantic versioning](https://semver.org): the
 functions in `logarithma.__all__`, `lg.Graph`, the exceptions and the NetworkX backend change
-incompatibly only in a new major version. Not covered: `breaking_barrier_sssp` (experimental),
+incompatibly only in a new major version, and so do the function signatures of `logarithma.utils`
+and `logarithma.visualization` (what the plots look like may change). Not covered: `breaking_barrier_sssp` (experimental),
 names starting with an underscore, which of several equally good answers a function picks where
 its documentation does not say, and following NetworkX when NetworkX itself changes.
 

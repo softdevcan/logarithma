@@ -18,7 +18,7 @@ come only with a new major version (what that covers: README, "Stability").
   of the same total weight and raised a `TypeError` for nodes that do not compare (`1` and `"a"`).
 - `lg.kruskal_mst`, `lg.prim_mst` and `lg.max_flow` raise `InvalidWeightError` for a weight or
   capacity that is NaN, not a number or out of the range of a float. NaN gave arbitrary results
-  before, the others a `TypeError` or `OverflowError`. Total weights and flow values are always
+  before, the others a `TypeError` or `OverflowError`. Total weights and `flow_value` are always
   Python floats (they were NumPy scalars for NumPy weights).
 - `lg.max_flow` computes with floats unless every capacity is an int below 2**96: flows of `Fraction`,
   NumPy or larger int capacities are floats now. With float capacities a flow can differ from
@@ -47,6 +47,8 @@ come only with a new major version (what that covers: README, "Stability").
   given no flow, and very large capacities lost small flows. The flow values were right.
 - `lg.max_flow` with a path of infinite capacity returned `inf` with NaN capacities in the
   residual graph; it now stops at that path, and the flow along it is `inf`.
+- `plot_kruskal_steps` no longer fails for nodes that do not compare, and the flow plots show an
+  undirected edge whose flow runs against the order it was added in.
 - `lg.topological_sort(method="kahn")` raised `NotDAGError` for a graph with parallel edges.
 - `lg.bellman_ford` and `lg.bellman_ford_path` give the right answer when sums of finite weights
   leave the range of a float (weights around `1e308`). A negative cycle could go unreported, with

@@ -49,6 +49,18 @@ def _check_matplotlib(fn_name: str) -> None:
         )
 
 
+def _edge_flows(graph: nx.Graph, flow_dict: Dict[Any, Dict[Any, Any]], capacity: str) -> List[Tuple]:
+    """(u, v, flow, capacity) per edge; an undirected edge points the way its flow goes."""
+    out = []
+    for u, v, data in graph.edges(data=True):
+        flow = flow_dict.get(u, {}).get(v, 0.0)
+        back = 0.0 if graph.is_directed() else flow_dict.get(v, {}).get(u, 0.0)
+        if back > flow:
+            u, v, flow = v, u, back
+        out.append((u, v, flow, data.get(capacity, 1)))
+    return out
+
+
 # ---------------------------------------------------------------------------
 # plot_flow_network
 # ---------------------------------------------------------------------------
@@ -115,12 +127,8 @@ def plot_flow_network(
     edge_colors = []
     edge_labels: Dict[Tuple, str] = {}
 
-    for u, v, data in graph.edges(data=True):
-        cap = data.get(capacity, 1)
-        f = 0.0
-        if flow_dict and u in flow_dict and v in flow_dict[u]:
-            f = flow_dict[u][v]
-
+    flows = _edge_flows(graph, flow_dict, capacity)
+    for u, v, f, cap in flows:
         if cap > 0 and f >= cap:
             edge_colors.append(_C_SATURATED)
         elif f > 0:
@@ -131,7 +139,7 @@ def plot_flow_network(
         edge_labels[(u, v)] = f"{f:.4g}/{cap}"
 
     nx.draw_networkx_edges(
-        graph, pos, ax=ax,
+        graph, pos, ax=ax, edgelist=[(u, v) for u, v, _, _ in flows],
         edge_color=edge_colors, width=2.5,
         arrows=True, arrowsize=20,
         connectionstyle='arc3,rad=0.1' if graph.is_directed() else 'arc3,rad=0.0',
@@ -210,15 +218,14 @@ def plot_flow_paths(
     widths = []
     labels: Dict[Tuple, str] = {}
 
-    for u, v, data in graph.edges(data=True):
-        f = flow_dict.get(u, {}).get(v, 0.0)
+    inactive = []
+    for u, v, f, cap in _edge_flows(graph, flow_dict, capacity):
         if f > 0:
             active_edges.append((u, v))
             widths.append(1.5 + 6 * (f / max_f))
-            cap = data.get(capacity, 1)
             labels[(u, v)] = f"{f:.4g}/{cap}"
-
-    inactive = [(u, v) for u, v in graph.edges() if (u, v) not in active_edges]
+        else:
+            inactive.append((u, v))
     nx.draw_networkx_edges(graph, pos, edgelist=inactive, ax=ax,
                            edge_color=_C_EMPTY, width=1, alpha=0.3,
                            arrows=graph.is_directed(), arrowsize=15)

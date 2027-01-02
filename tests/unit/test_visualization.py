@@ -127,3 +127,44 @@ class TestVisualizationModule:
         
         for func in expected_functions:
             assert hasattr(viz, func), f"{func} not available in visualization module"
+
+
+# ---------------------------------------------------------------------------
+# Plots that read algorithm internals or results edge by edge (v1.0)
+# ---------------------------------------------------------------------------
+
+def _labels(fig):
+    return {t.get_text() for ax in fig.axes for t in ax.texts}
+
+
+def test_kruskal_steps_with_mixed_nodes_and_ties():
+    pytest.importorskip("matplotlib").use("Agg")
+    import matplotlib.pyplot as plt
+
+    from logarithma.visualization import plot_kruskal_steps
+
+    G = nx.Graph()
+    G.add_edge(1, "a", weight=2)
+    G.add_edge("a", 3, weight=2)
+    G.add_edge(1, 3, weight=2)
+    fig = plot_kruskal_steps(G)
+    titles = [ax.get_title() for ax in fig.axes if ax.get_visible()]
+    assert titles == ["Step 1: Add (1–a, w=2)", "Step 2: Add (1–3, w=2)"]
+    plot_kruskal_steps(nx.empty_graph(2))  # no step to show
+    plt.close("all")
+
+
+def test_undirected_flow_against_edge_order_is_drawn():
+    pytest.importorskip("matplotlib").use("Agg")
+    import matplotlib.pyplot as plt
+
+    from logarithma import max_flow
+    from logarithma.visualization import plot_flow_network, plot_flow_paths
+
+    G = nx.Graph()
+    G.add_edge("A", "S", capacity=5)
+    G.add_edge("A", "T", capacity=7)
+    result = max_flow(G, "S", "T")
+    for fig in (plot_flow_network(G, result, "S", "T"), plot_flow_paths(G, result, "S", "T")):
+        assert {"5/5", "5/7"} <= _labels(fig)
+    plt.close("all")
